@@ -50,7 +50,7 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, plainJestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM, PLAIN_JEST_TYPES } from "./jest-setup.ts";
+import { jestSetup, plainJestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM, PLAIN_JEST_RESOLVER, PLAIN_JEST_TYPES } from "./jest-setup.ts";
 import { plainJestPlan } from "./jest-plain-plan.ts";
 import { importSortOutcome, SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 import { effectiveTsconfig, tsconfigRelative } from "./tsconfig-paths.ts";
@@ -4276,7 +4276,11 @@ function typeAndTestSetup(
       written.push(vitestConfig);
     }
   }
-  const jestConfig = ["ts", "mts", "cts", "js", "mjs", "cjs"]
+  const scripts = (parseJsonc(files.read(at("package.json"))) as { scripts?: Record<string, string> }).scripts;
+  const scriptedJest = Object.values(scripts ?? {}).some(script => /\bjest(?=\s).*?(?:\s--config(?=[=\s]|$)|\s-c(?=[=\s]|$))/.test(script));
+  if (scriptedJest)
+    flagged.push({ file: at("package.json"), why: "Jest configs selected through a script (jest --config …) aren't found by the jest.config.* filename scan. The migration left Jest config unchanged; add the generated next/* aliases and check Start/Nitro ESM interoperability manually." });
+  const jestConfig = scriptedJest ? undefined : ["ts", "mts", "cts", "js", "mjs", "cjs"]
     .map((ext) => at(`jest.config.${ext}`))
     .find((path) => files.exists(path));
   let jest: false | "next" | "plain" = false;
@@ -4371,7 +4375,7 @@ function typeAndTestSetup(
       const generated = {
         "config.cjs": plainJestSetup(aliases),
         "config.d.cts": PLAIN_JEST_TYPES,
-        "resolver.cjs": JEST_RESOLVER,
+        "resolver.cjs": PLAIN_JEST_RESOLVER,
         "web-platform.cjs": JEST_WEB_PLATFORM,
         "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
       };
@@ -4384,9 +4388,9 @@ function typeAndTestSetup(
           written.push(path);
         }
         jest = "plain";
-        flagged.push({ file: jestConfig, why: `kept the app's Jest transformer and mappings, and added scoped Start/Nitro ESM transforms and next/* stand-in aliases.${plan.customResolver ? " The existing resolver is retained; add the import export condition to it for @tanstack packages." : ""} Rerun the tests and adapt assertions about Next's old document wrapper or startup runtime branches.` });
+        flagged.push({ file: jestConfig, why: "kept the app's CommonJS ts-jest transformer and mappings, and added scoped Start/Nitro ESM transforms and next/* stand-in aliases. Rerun the tests and adapt assertions about Next's old document wrapper or startup runtime branches." });
       } else {
-        flagged.push({ file: jestConfig, why: "the custom Jest config was left unchanged; add the generated next/* stand-in aliases, allow the import export condition for @tanstack packages, and transform Start/Nitro ESM dependencies in CommonJS projects" });
+        flagged.push({ file: jestConfig, why: "the custom Jest config was left unchanged; only a single-project CommonJS ts-jest config with one recognized transform and no custom resolver is wrapped. Add the generated next/* stand-in aliases and configure the resolver and transform for the Start/Nitro ESM modules your tests import. Configs selected through a script (jest --config …) aren't found by the filename scan." });
       }
     }
   }

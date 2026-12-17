@@ -14,6 +14,20 @@ const NEXT_TRANSPILE_PACKAGES = ["geist"];
 // (cookie-es). Retain h3/h3-v2 and their srvx/rou3 dependencies for older Start
 // server graphs; the pinned Start plugin also uses srvx.
 const START_DEPS = "@tanstack/|(?:nitro|h3|h3-v2|srvx|rou3|seroval(?:-plugins)?|cookie-es)/";
+// Loaded through ESM by the retained ts-jest controller/cache + Nitro fixture.
+// Do not extend this to all @tanstack libraries or to dependencies of an
+// allowlisted package nested below its own node_modules directory.
+const PLAIN_JEST_ESM = [
+  "@tanstack/history", "@tanstack/react-router", "@tanstack/react-start", "@tanstack/react-start-client",
+  "@tanstack/react-start-server", "@tanstack/react-store", "@tanstack/router-core", "@tanstack/start-client-core",
+  "@tanstack/start-fn-stubs", "@tanstack/start-server-core", "@tanstack/start-storage-context", "@tanstack/store",
+  "cookie-es", "h3", "nitro", "rou3", "seroval", "seroval-plugins", "srvx",
+];
+const PLAIN_JEST_IMPORT_ONLY = [
+  "@tanstack/react-start", "@tanstack/react-start/server", "@tanstack/react-start-client/Hydrate", "@tanstack/react-start-server",
+  "@tanstack/start-client-core", "@tanstack/start-client-core/client-rpc", "@tanstack/start-fn-stubs",
+  "@tanstack/start-server-core", "@tanstack/start-storage-context",
+];
 const CSS_MODULE = "^.+\\.module\\.(css|sass|scss)$";
 const JEST_DEFAULT_IGNORES = ["/node_modules/", "\\.pnp\\.[^\\/]+$"];
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -137,13 +151,14 @@ module.exports = startJest;
 
 /** Add the minimum Start interoperability to an existing Jest CommonJS transformer. */
 export function plainJestSetup(paths: Record<string, string>): string {
+  const runtimeJs = `[/]node_modules/(?:${PLAIN_JEST_ESM.map(escape).join("|")})(?![\\s\\S]*[/]node_modules/)/[^\\n]+\\.[cm]?jsx?$`;
   return `// Keep the app's transformer (e.g. ts-jest for its TypeScript). Jest's
 // CommonJS loader needs an import-conditions fallback and a JS transformer for
 // Start's ESM dependencies, including the Nitro instrumentation entry.
-const startDeps = ${JSON.stringify(START_DEPS)};
 const mappings = ${JSON.stringify(jestPathAliases(paths), null, 2)};
-const runtimeJs = \`[/]node_modules/(?:\${startDeps})[^\\\\n]+\\\\.[cm]?jsx?$\`;
-${ALLOW_START_DEPS}
+const runtimeJs = ${JSON.stringify(runtimeJs)};
+const withRuntimeDeps = (patterns) => patterns.map((pattern) =>
+  "^(?![\\\\s\\\\S]*" + runtimeJs + ")(?:[\\\\s\\\\S]*?)(?:" + pattern + ")");
 module.exports = (config) => ({
   ...config,
   moduleNameMapper: { ...config.moduleNameMapper, ...Object.fromEntries(
@@ -151,13 +166,15 @@ module.exports = (config) => ({
   ) },
   resolver: config.resolver ?? require.resolve("./resolver.cjs"),
   setupFiles: [require.resolve("./web-platform.cjs"), ...(config.setupFiles ?? [])],
-  transformIgnorePatterns: withStartDeps(config.transformIgnorePatterns ?? ${JSON.stringify(JEST_DEFAULT_IGNORES)}),
+  transformIgnorePatterns: withRuntimeDeps(config.transformIgnorePatterns ?? ${JSON.stringify(JEST_DEFAULT_IGNORES)}),
   transform: {
-    ...config.transform,
+    // Jest selects the first regex that matches. This one can match only the
+    // verified runtime packages, even if the app also transforms all JS.
     [runtimeJs]: [require.resolve("@swc/jest"), {
       swcrc: false, configFile: false,
       jsc: { target: "es2022", parser: { syntax: "ecmascript", jsx: true } },
     }],
+    ...config.transform,
   },
 });
 `;
@@ -180,11 +197,11 @@ declare function withStartJest(config: Config): Config;
 
 // Preserve the usual Jest conditions (including browser and require) when they
 // resolve. Some Start package subpaths only publish an import branch.
-export const JEST_RESOLVER = `module.exports = (specifier, options) => {
+const jestResolver = (retry: string, prelude = "") => `${prelude}module.exports = (specifier, options) => {
   try {
     return options.defaultResolver(specifier, options);
   } catch (error) {
-    if (!specifier.startsWith("@tanstack/")) throw error;
+    if (!(${retry})) throw error;
     return options.defaultResolver(specifier, {
       ...options,
       conditions: [...(options.conditions ?? []), "import"],
@@ -192,6 +209,11 @@ export const JEST_RESOLVER = `module.exports = (specifier, options) => {
   }
 };
 `;
+export const JEST_RESOLVER = jestResolver(`specifier.startsWith("@tanstack/")`);
+export const PLAIN_JEST_RESOLVER = jestResolver(
+  "importOnly.has(specifier)",
+  `const importOnly = new Set(${JSON.stringify(PLAIN_JEST_IMPORT_ONLY)});\n`,
+);
 
 export const JEST_WEB_PLATFORM = `// Start's transport uses Web Streams, encoding and HTTP constructors. jsdom
 // leaves some of those out. Use Node's implementations only when missing.

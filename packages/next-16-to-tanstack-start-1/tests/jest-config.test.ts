@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
-import { migrate, outputOf } from "./harness.ts";
+import { manifest, migrate, outputOf } from "./harness.ts";
 
 test("replaces a conventional next/jest factory without flattening multi-project config", async () => {
   const files = {
@@ -134,18 +134,23 @@ export default config;
     resolver: string; setupFiles: string[]; transform: Record<string, unknown>;
     transformIgnorePatterns: string[]; moduleNameMapper: Record<string, string>;
   };
-  const transform = { "^.+\\.tsx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }] };
+  const broad = "^.+\\.[jt]sx?$";
+  const transform = { [broad]: ["ts-jest", { tsconfig: "tsconfig.test.json" }] };
   const config = wrap({
     transform, moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1", "^next/cache(?:\\.js)?$": "<rootDir>/my-cache.ts" },
     setupFiles: ["app-polyfills"], transformIgnorePatterns: ["/node_modules/", "/vendor/"],
   });
   assert.equal(config.resolver, "./resolver.cjs");
   assert.deepEqual([...config.setupFiles], ["./web-platform.cjs", "app-polyfills"]);
-  assert.equal(config.transform["^.+\\.tsx?$"], transform["^.+\\.tsx?$"]);
+  assert.equal(config.transform[broad], transform[broad]);
   assert.equal(config.moduleNameMapper["^@/(.*)$"], "<rootDir>/src/$1");
   assert.equal(config.moduleNameMapper["^next/cache(?:\\.js)?$"], "<rootDir>/my-cache.ts");
   const patterns = config.transformIgnorePatterns.map(pattern => new RegExp(pattern));
-  const runtime = new RegExp(Object.keys(config.transform)[1]!);
+  const [firstPattern] = Object.keys(config.transform);
+  const runtime = new RegExp(firstPattern!);
+  assert.equal((config.transform[firstPattern!] as [string, unknown])[0], "@swc/jest");
+  const firstMatch = (path: string) => Object.keys(config.transform).find(pattern => new RegExp(pattern).test(path));
+  assert.equal(firstMatch("/app/src/owned.js"), broad);
   for (const path of [
     "/app/node_modules/nitro/dist/runtime/nitro.mjs",
     "/app/node_modules/@tanstack/react-start/dist/esm/index.js",
@@ -154,21 +159,63 @@ export default config;
     assert.ok(runtime.test(path), path);
     assert.ok(!patterns.some(pattern => pattern.test(path)), path);
   }
-  for (const path of ["/app/node_modules/unrelated/file.js", "/app/vendor/test.js"]) {
+  assert.equal(firstMatch("/app/node_modules/@tanstack/react-start/dist/esm/index.js"), firstPattern);
+  for (const path of [
+    "/app/node_modules/unrelated/file.js",
+    "/app/node_modules/@tanstack/react-query/dist/index.js",
+    "/app/node_modules/@tanstack/react-start/node_modules/unrelated/index.js",
+    "/app/node_modules/@tanstack/react-start/src/uncompiled.ts",
+    "/app/vendor/test.js",
+  ]) {
     assert.ok(!runtime.test(path), path);
     assert.ok(patterns.some(pattern => pattern.test(path)), path);
   }
+  const resolverModule = { exports: {} };
+  runInNewContext(out["src/start/jest/resolver.cjs"]!, { module: resolverModule });
+  const resolve = resolverModule.exports as (specifier: string, options: {
+    conditions: string[];
+    defaultResolver: (specifier: string, options: { conditions: string[] }) => string;
+  }) => string;
+  const original = new Error("require export not found");
+  const options = {
+    conditions: ["require"],
+    defaultResolver: (_specifier: string, opts: { conditions: string[] }) => {
+      if (opts.conditions.includes("import")) return "importable";
+      throw original;
+    },
+  };
+  assert.equal(resolve("@tanstack/react-start/server", options), "importable");
+  for (const specifier of ["@tanstack/react-query", "@tanstack/react-start/unverified-subpath"])
+    assert.throws(() => resolve(specifier, options), error => error === original);
   const { flagged } = await outputOf(files);
   assert.ok(flagged.some(flag => flag.file === "jest.config.js" && /scoped Start\/Nitro ESM/.test(flag.why)));
 });
 
-test("wraps a plain CJS export without removing a custom resolver, and flags unrecognized projects", async () => {
-  const cjs = { "jest.config.cjs": `"use strict";\nmodule.exports = { resolver: "./custom.cjs", transform: { "x": "ts-jest" } };` };
+test("wraps a plain CJS ts-jest export without moving the strict directive", async () => {
+  const cjs = { "jest.config.cjs": `"use strict";\nmodule.exports = { transform: { "^.+\\\\.tsx?$": "ts-jest" } };` };
   assert.match((await migrate(cjs))["jest.config.cjs"]!, /^"use strict";\nmodule\.exports = require\("\.\/src\/start\/jest\/config\.cjs"\)\(\{/);
-  assert.ok((await outputOf(cjs)).flagged.some(flag => flag.why.includes("existing resolver is retained")));
-  const custom = { "jest.config.js": `export default { projects: ["<rootDir>/external"], transform: { "x": "ts-jest" } };` };
-  assert.equal((await migrate(custom))["jest.config.js"], undefined);
-  assert.ok((await outputOf(custom)).flagged.some(flag => /left unchanged.*import export condition/.test(flag.why)));
+});
+
+test("leaves other Jest transforms, config shapes, and script-selected projects alone", async () => {
+  const key = `"^.+\\\\.tsx?$"`;
+  for (const config of [
+    `{ transform: { ${key}: "babel-jest" } }`,
+    `{ transform: { ${key}: ["ts-jest", { "useESM": true }] } }`,
+    `{ transform: { ${key}: ["ts-jest", { ...options }] } }`,
+    `{ transform: { ${key}: "ts-jest" }, resolver: "./app-resolver.cjs" }`,
+    `{ transform: { ${key}: "ts-jest" }, projects: ["<rootDir>/external"] }`,
+    `{ transform: { ${key}: "ts-jest", "jsx$": "babel-jest" } }`,
+  ]) {
+    const files = { "jest.config.js": `export default ${config};` };
+    const out = await migrate(files);
+    assert.equal(out["jest.config.js"], undefined, config);
+    assert.equal(out["src/start/jest/config.cjs"], undefined, config);
+    assert.ok((await outputOf(files)).flagged.some(flag => flag.file === "jest.config.js" && /left unchanged/.test(flag.why)), config);
+  }
+  const packageJson = manifest({ scripts: { test: "jest --config ./configs/jest.cjs" } });
+  const scripted = { "package.json": packageJson, "jest.config.js": `export default { transform: { ${key}: "ts-jest" } };` };
+  assert.equal((await migrate(scripted))["jest.config.js"], undefined);
+  assert.ok((await outputOf(scripted)).flagged.some(flag => flag.file === "package.json" && /--config.*filename scan/.test(flag.why)));
 });
 
 test("the Jest env helper does not copy a catalog reference for a different package", async () => {

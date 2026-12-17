@@ -31,18 +31,21 @@ test("an existing CommonJS ts-jest transform collects migrated cache and instrum
   roots: ["<rootDir>/__tests__"],
   moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1" },
   transformIgnorePatterns: ["/node_modules/", "/skip-vendor/"],
-  transform: { "^.+\\\\.tsx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }] },
+  transform: { "^.+\\\\.[jt]sx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }] },
 };\nexport default config;\n`,
       "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2022", module: "ESNext", moduleResolution: "bundler", jsx: "react-jsx", strict: true, skipLibCheck: true, esModuleInterop: true, paths: { "@/*": ["./src/*"] } } }),
-      "tsconfig.test.json": JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: ["jest", "node"] } }),
+      "tsconfig.test.json": JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { allowJs: true, types: ["jest", "node"] } }),
       "src/app/layout.tsx": LAYOUT,
       "src/app/page.tsx": PAGE,
       "src/controller.ts": `import { NextRequest, NextResponse } from "next/server";\nimport { revalidatePath } from "next/cache";\nexport const invalidate = revalidatePath;\nexport function getDirectory(request: NextRequest) { const dir = request.nextUrl.searchParams.get("path"); return NextResponse.json({ dir }, { status: dir ? 200 : 400 }); }`,
       "src/instrumentation.ts": `export async function register() { return "registered"; }`,
+      "src/owned.js": `export const appMarker = "app-module";`,
       "__tests__/controller.test.ts": `/** @jest-environment node */
 import { NextRequest } from "next/server";
 import { getDirectory, invalidate } from "@/controller";
+import { appMarker } from "@/owned";
 test("cache helper and NextRequest load in the same controller", async () => {
+  expect(appMarker).toBe("app-module");
   expect(typeof invalidate).toBe("function");
   const missing = getDirectory(new NextRequest("http://fixture.test/files"));
   expect(missing.status).toBe(400);
