@@ -13,14 +13,13 @@ const NEXT_TRANSPILE_PACKAGES = ["geist"];
 // (@tanstack/*), Router serialization (seroval, seroval-plugins), and cookies
 // (cookie-es). Retain h3/h3-v2 and their srvx/rou3 dependencies for older Start
 // server graphs; the pinned Start plugin also uses srvx.
-const START_DEPS = "@tanstack/|(?:h3|h3-v2|srvx|rou3|seroval(?:-plugins)?|cookie-es)/";
+const START_DEPS = "@tanstack/|(?:nitro|h3|h3-v2|srvx|rou3|seroval(?:-plugins)?|cookie-es)/";
 const CSS_MODULE = "^.+\\.module\\.(css|sass|scss)$";
+const JEST_DEFAULT_IGNORES = ["/node_modules/", "\\.pnp\\.[^\\/]+$"];
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Emit a standalone replacement for the conventional next/jest({ dir: "./" })
-// wrapper. The migrated export calls startJest.finalize after app post-processing.
-export function jestSetup(paths: Record<string, string | string[]>, options: JestSetupOptions = {}): string {
-  const entries = Object.entries(paths).sort(([a], [b]) => {
+function jestPathAliases(paths: Record<string, string | string[]>) {
+  return Object.fromEntries(Object.entries(paths).sort(([a], [b]) => {
     const prefixLength = (key: string) => key.includes("*") ? key.indexOf("*") : Infinity;
     return prefixLength(b) - prefixLength(a);
   }).map(([key, value]) => {
@@ -31,7 +30,20 @@ export function jestSetup(paths: Record<string, string | string[]>, options: Jes
       ? key.split("*").map(escape).join("(.*)")
       : escape(key) + (key.startsWith("next/") ? "(?:\\.js)?" : "");
     return [`^${regex}$`, targets.length === 1 ? targets[0] : targets];
-  });
+  }));
+}
+
+const ALLOW_START_DEPS = `
+// Keep each ignore pattern, except for Start's ESM packages. Match the nested
+// node_modules path too, so pnpm and flat installations work the same way.
+const startDepsPrefix = \`^(?![\\\\s\\\\S]*[/]node_modules/(?:\${startDeps}))(?:[\\\\s\\\\S]*?)(?:\`;
+const withStartDeps = (patterns) => patterns.map((pattern) =>
+  pattern.startsWith(startDepsPrefix) && pattern.endsWith(")") ? pattern : startDepsPrefix + pattern + ")");
+`;
+
+// Emit a standalone replacement for the conventional next/jest({ dir: "./" })
+// wrapper. The migrated export calls startJest.finalize after app post-processing.
+export function jestSetup(paths: Record<string, string | string[]>, options: JestSetupOptions = {}): string {
   const transpiled = [...new Set([...NEXT_TRANSPILE_PACKAGES, ...(options.transpilePackages ?? [])])];
   const defaultIgnores = [
     `/node_modules/(?!(?:\\.pnpm|${transpiled.map(escape).join("|")})/)`,
@@ -51,7 +63,7 @@ const asset = require.resolve("./asset.cjs");
 const startDeps = ${JSON.stringify(START_DEPS)};
 const defaultIgnores = ${JSON.stringify(defaultIgnores)};
 const baseUrl = ${JSON.stringify(options.baseUrl) ?? "undefined"};
-const mappings = ${JSON.stringify(Object.fromEntries(entries), null, 2)};
+const mappings = ${JSON.stringify(jestPathAliases(paths), null, 2)};
 const swc = (parser) => [require.resolve("@swc/jest"), {
   swcrc: false,
   configFile: false,
@@ -100,12 +112,8 @@ function startJest({ dir }) {
   };
 }
 
-// Keep the app's ignore expression intact, but make it inapplicable to the
-// dependencies that Start resolves only as ESM. This works with pnpm's
-// nested node_modules as well as flat installations.
-const startDepsPrefix = \`^(?![\\\\s\\\\S]*[/]node_modules/(?:\${startDeps}))(?:[\\\\s\\\\S]*?)(?:\`;
-startJest.withStartDeps = (patterns) => patterns.map((pattern) =>
-  pattern.startsWith(startDepsPrefix) && pattern.endsWith(")") ? pattern : startDepsPrefix + pattern + ")");
+${ALLOW_START_DEPS}
+startJest.withStartDeps = withStartDeps;
 
 async function resolveConfig(config) {
   return (await (typeof config === "function" ? config() : config)) ?? {};
@@ -127,6 +135,34 @@ module.exports = startJest;
 `;
 }
 
+/** Add the minimum Start interoperability to an existing Jest CommonJS transformer. */
+export function plainJestSetup(paths: Record<string, string>): string {
+  return `// Keep the app's transformer (e.g. ts-jest for its TypeScript). Jest's
+// CommonJS loader needs an import-conditions fallback and a JS transformer for
+// Start's ESM dependencies, including the Nitro instrumentation entry.
+const startDeps = ${JSON.stringify(START_DEPS)};
+const mappings = ${JSON.stringify(jestPathAliases(paths), null, 2)};
+const runtimeJs = \`[/]node_modules/(?:\${startDeps})[^\\\\n]+\\\\.[cm]?jsx?$\`;
+${ALLOW_START_DEPS}
+module.exports = (config) => ({
+  ...config,
+  moduleNameMapper: { ...config.moduleNameMapper, ...Object.fromEntries(
+    Object.entries(mappings).filter(([key]) => !Object.hasOwn(config.moduleNameMapper ?? {}, key))
+  ) },
+  resolver: config.resolver ?? require.resolve("./resolver.cjs"),
+  setupFiles: [require.resolve("./web-platform.cjs"), ...(config.setupFiles ?? [])],
+  transformIgnorePatterns: withStartDeps(config.transformIgnorePatterns ?? ${JSON.stringify(JEST_DEFAULT_IGNORES)}),
+  transform: {
+    ...config.transform,
+    [runtimeJs]: [require.resolve("@swc/jest"), {
+      swcrc: false, configFile: false,
+      jsc: { target: "es2022", parser: { syntax: "ecmascript", jsx: true } },
+    }],
+  },
+});
+`;
+}
+
 export const JEST_CONFIG_TYPES = `import type { Config } from "jest";
 export = startJest;
 declare function startJest(options: { dir: string }): (config?: startJest.ConfigSource) => () => Promise<Config>;
@@ -135,6 +171,11 @@ declare namespace startJest {
   function withStartDeps(patterns: readonly string[]): string[];
   function finalize(config: ConfigSource): () => Promise<Config>;
 }
+`;
+
+export const PLAIN_JEST_TYPES = `import type { Config } from "jest";
+export = withStartJest;
+declare function withStartJest(config: Config): Config;
 `;
 
 // Preserve the usual Jest conditions (including browser and require) when they

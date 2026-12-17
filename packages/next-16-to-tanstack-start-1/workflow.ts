@@ -50,7 +50,8 @@ import {
   type RouteOption,
 } from "@codemod-models/tanstack-router-1";
 import { STAND_IN_FILES } from "./stand-ins.generated.ts";
-import { jestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM } from "./jest-setup.ts";
+import { jestSetup, plainJestSetup, JEST_CONFIG_TYPES, JEST_NODE_WEB_PLATFORM, JEST_RESOLVER, JEST_WEB_PLATFORM, PLAIN_JEST_TYPES } from "./jest-setup.ts";
+import { plainJestPlan } from "./jest-plain-plan.ts";
 import { importSortOutcome, SORT_WRITTEN_IMPORTS } from "./sort-imports.ts";
 import { effectiveTsconfig, tsconfigRelative } from "./tsconfig-paths.ts";
 
@@ -4226,7 +4227,7 @@ function typeAndTestSetup(
   unusedStandIns: readonly string[] = [],
   nextConfig?: FromStep<NextConfigObject> | null,
   effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
-): Written & { flagged: Flag[]; jest: boolean } {
+): Written & { flagged: Flag[]; jest: false | "next" | "plain" } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
@@ -4278,7 +4279,7 @@ function typeAndTestSetup(
   const jestConfig = ["ts", "mts", "cts", "js", "mjs", "cjs"]
     .map((ext) => at(`jest.config.${ext}`))
     .find((path) => files.exists(path));
-  let jest = false;
+  let jest: false | "next" | "plain" = false;
   if (jestConfig) {
     const text = files.read(jestConfig);
     if (/["']next\/jest(?:\.js)?["']/.test(text)) {
@@ -4359,9 +4360,33 @@ function typeAndTestSetup(
           changes.push(createFile(path, content));
           written.push(path);
         }
-        jest = true;
+        jest = "next";
       } else {
         flagged.push({ file: jestConfig, why: "this app's tests use next/jest; replace that wrapper with a plain Jest config, add a TypeScript/JSX transformer, CSS/image mocks, env loading and moduleNameMapper entries for tsconfig and the generated next/* stand-ins; test Start's ESM dependencies under your Jest resolver" });
+      }
+    } else {
+      const root = parse({ path: jestConfig, text }).root();
+      const support = `${STAND_INS_DIR}/jest`;
+      const plan = plainJestPlan(root, `./${support}/config.cjs`);
+      const generated = {
+        "config.cjs": plainJestSetup(aliases),
+        "config.d.cts": PLAIN_JEST_TYPES,
+        "resolver.cjs": JEST_RESOLVER,
+        "web-platform.cjs": JEST_WEB_PLATFORM,
+        "node-web-platform.cjs": JEST_NODE_WEB_PLATFORM,
+      };
+      if (plan && !Object.keys(generated).some(file => files.exists(at(`${support}/${file}`)))) {
+        changes.push(replace(root, plan.text));
+        written.push(jestConfig);
+        for (const [file, content] of Object.entries(generated)) {
+          const path = at(`${support}/${file}`);
+          changes.push(createFile(path, content));
+          written.push(path);
+        }
+        jest = "plain";
+        flagged.push({ file: jestConfig, why: `kept the app's Jest transformer and mappings, and added scoped Start/Nitro ESM transforms and next/* stand-in aliases.${plan.customResolver ? " The existing resolver is retained; add the import export condition to it for @tanstack packages." : ""} Rerun the tests and adapt assertions about Next's old document wrapper or startup runtime branches.` });
+      } else {
+        flagged.push({ file: jestConfig, why: "the custom Jest config was left unchanged; add the generated next/* stand-in aliases, allow the import export condition for @tanstack packages, and transform Start/Nitro ESM dependencies in CommonJS projects" });
       }
     }
   }
@@ -4523,7 +4548,7 @@ function lintUsers(app: NextApp): Map<string, string> {
 
 function manifestPlan(
   app: NextApp,
-  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: boolean }>,
+  setup: FromStep<Pick<BuildSetup, "facts"> & { jest: false | "next" | "plain" }>,
   replaced: readonly string[],
 ): ManifestPlan {
   const manifest = dependencies().package(app.dir)!;
@@ -4555,12 +4580,14 @@ function manifestPlan(
   if (setup.jest) {
     const nextRange = resolved.next ?? before.dependencies.next ?? before.devDependencies.next;
     for (const [name, version] of Object.entries({
-      // A pnpm catalog entry is keyed by package name. The new package cannot
-      // use next's catalog reference; use its resolved range or the supported major.
-      "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
       "@swc/core": "^1.16.31",
       "@swc/jest": "^0.2.39",
-      "identity-obj-proxy": "^3.0.0",
+      ...(setup.jest === "next" ? {
+        // A pnpm catalog entry is keyed by package name. The new package cannot
+        // use next's catalog reference; use its resolved range or the supported major.
+        "@next/env": nextRange && /^\s*[\^~=]?\s*16\./.test(nextRange) ? nextRange : "^16.0.0",
+        "identity-obj-proxy": "^3.0.0",
+      } : {}),
     }))
       if (!after.dependencies[name] && !after.devDependencies[name])
         after.devDependencies[name] = version;

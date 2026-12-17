@@ -105,6 +105,72 @@ test("reports an actionable gap instead of guessing an arbitrary next/jest root"
   assert.ok(flagged.some((f) => f.file === "example.test.ts" && /no Start stand-in/.test(f.why)));
 });
 
+test("a plain Jest config keeps its app transformer and gets scoped Start ESM handling", async () => {
+  const files = {
+    "jest.config.js": `// configuración
+const config = {
+  preset: "ts-jest",
+  rootDir: ".",
+  testEnvironment: "jsdom",
+  moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1" },
+  transform: { "^.+\\\\.tsx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }] },
+  transformIgnorePatterns: ["/node_modules/", "/vendor/"],
+  setupFiles: ["<rootDir>/polyfills.cjs"],
+};
+export default config;
+`,
+  };
+  const out = await migrate(files);
+  assert.match(out["jest.config.js"]!, /^\/\/ configuración\nimport withStartJest from "\.\/src\/start\/jest\/config\.cjs";/);
+  assert.match(out["jest.config.js"]!, /export default withStartJest\(config\);/);
+  const deps = JSON.parse(out["package.json"]!).devDependencies;
+  assert.ok(deps["@swc/jest"]);
+  assert.equal(deps["@next/env"], undefined);
+  const module = { exports: {} };
+  runInNewContext(out["src/start/jest/config.cjs"]!, {
+    module, require: { resolve: (name: string) => name },
+  });
+  const wrap = module.exports as (config: Record<string, unknown>) => {
+    resolver: string; setupFiles: string[]; transform: Record<string, unknown>;
+    transformIgnorePatterns: string[]; moduleNameMapper: Record<string, string>;
+  };
+  const transform = { "^.+\\.tsx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }] };
+  const config = wrap({
+    transform, moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1", "^next/cache(?:\\.js)?$": "<rootDir>/my-cache.ts" },
+    setupFiles: ["app-polyfills"], transformIgnorePatterns: ["/node_modules/", "/vendor/"],
+  });
+  assert.equal(config.resolver, "./resolver.cjs");
+  assert.deepEqual([...config.setupFiles], ["./web-platform.cjs", "app-polyfills"]);
+  assert.equal(config.transform["^.+\\.tsx?$"], transform["^.+\\.tsx?$"]);
+  assert.equal(config.moduleNameMapper["^@/(.*)$"], "<rootDir>/src/$1");
+  assert.equal(config.moduleNameMapper["^next/cache(?:\\.js)?$"], "<rootDir>/my-cache.ts");
+  const patterns = config.transformIgnorePatterns.map(pattern => new RegExp(pattern));
+  const runtime = new RegExp(Object.keys(config.transform)[1]!);
+  for (const path of [
+    "/app/node_modules/nitro/dist/runtime/nitro.mjs",
+    "/app/node_modules/@tanstack/react-start/dist/esm/index.js",
+    "/app/node_modules/.pnpm/@tanstack+react-start@1/node_modules/@tanstack/react-start/dist/esm/index.js",
+  ]) {
+    assert.ok(runtime.test(path), path);
+    assert.ok(!patterns.some(pattern => pattern.test(path)), path);
+  }
+  for (const path of ["/app/node_modules/unrelated/file.js", "/app/vendor/test.js"]) {
+    assert.ok(!runtime.test(path), path);
+    assert.ok(patterns.some(pattern => pattern.test(path)), path);
+  }
+  const { flagged } = await outputOf(files);
+  assert.ok(flagged.some(flag => flag.file === "jest.config.js" && /scoped Start\/Nitro ESM/.test(flag.why)));
+});
+
+test("wraps a plain CJS export without removing a custom resolver, and flags unrecognized projects", async () => {
+  const cjs = { "jest.config.cjs": `"use strict";\nmodule.exports = { resolver: "./custom.cjs", transform: { "x": "ts-jest" } };` };
+  assert.match((await migrate(cjs))["jest.config.cjs"]!, /^"use strict";\nmodule\.exports = require\("\.\/src\/start\/jest\/config\.cjs"\)\(\{/);
+  assert.ok((await outputOf(cjs)).flagged.some(flag => flag.why.includes("existing resolver is retained")));
+  const custom = { "jest.config.js": `export default { projects: ["<rootDir>/external"], transform: { "x": "ts-jest" } };` };
+  assert.equal((await migrate(custom))["jest.config.js"], undefined);
+  assert.ok((await outputOf(custom)).flagged.some(flag => /left unchanged.*import export condition/.test(flag.why)));
+});
+
 test("the Jest env helper does not copy a catalog reference for a different package", async () => {
   const out = await migrate({
     "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@10.25.0", dependencies: { next: "catalog:", react: "19.2.7", "react-dom": "19.2.7" } }),
