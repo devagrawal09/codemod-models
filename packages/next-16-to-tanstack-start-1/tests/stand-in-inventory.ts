@@ -48,7 +48,7 @@ export const infrastructure = {
   "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
   "runtime-env.ts": ["nitro", "default"],
   "runtime-env-build.ts": ["config", "runtimeEnvBuild"],
-  "runtime-env-bootstrap.mjs": ["config/nitro", "loadRuntimeEnv"],
+  "runtime-env-bootstrap.mjs": ["config/nitro", "loadEnvFiles loadRuntimeEnv"],
   "runtime-env-bootstrap.d.mts": ["types", ""],
   "search.ts": ["rsc", "parseSearch stringifySearch"],
   "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],

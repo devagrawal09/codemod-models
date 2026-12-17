@@ -1007,7 +1007,9 @@ test("the built server loads the .env files when it starts, before the app's mod
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /runtimeEnvBuild\(\)/);
   assert.match(out["src/start/runtime-env-build.ts"]!, /import "\.\/\$\{bootstrapFile\}";/);
-  assert.match(out["src/start/runtime-env-bootstrap.mjs"]!, /\.loadEnvFile\(file\)/);
+  assert.match(out["src/start/runtime-env-bootstrap.mjs"]!, /loadEnvFiles\(process\.cwd\(\), development\)/);
+  assert.match(out["src/start/load-env.ts"]!, /import \{ loadEnvFiles \} from "\.\/runtime-env-bootstrap\.mjs"/);
+  assert.ok(out["vite.config.ts"]!.indexOf('import "./src/start/load-env"') < out["vite.config.ts"]!.indexOf('from "./app.config"'));
 });
 
 test("the built server exits on SIGTERM and SIGINT as next start does (a Nitro plugin)", async () => {

@@ -158,6 +158,77 @@ test("a built server without NODE_ENV loads production dotenv files before app i
   }
 });
 
+test("the build config and server startup expand .env like Next 16.2.0 without changing supplied env", async () => {
+  const { execFileSync } = await import("node:child_process");
+  // Source line and the answer measured with Next's @next/env 16.2.0.
+  const rows = {
+    ".env.production.local": [
+      ["FILE=first", "first"],
+      ["EMPTY=", ""],
+      ["LATER_FILE=[$BASE]", "[]"],
+      ["LATER_DEFAULT=${BASE:-file-default}", "file-default"],
+    ],
+    ".env.local": [
+      ["EARLIER_FILE=[$FILE]", "[first]"],
+    ],
+    ".env.production": [
+      ["PROD=[${FILE}]", "[first]"],
+    ],
+    ".env": [
+      ["FILE=last", "first"],
+      ["PROC=override", "process"],
+      ["EMPTY_PROC=override", ""],
+      ["PROC_REF=[$PROC]", "[process]"],
+      ["BACK=$PROC_REF", "[process]"],
+      ["FORWARD=${AFTER}", "after"],
+      ["AFTER=after", "after"],
+      ["UNDEFINED=[$MISSING]", "[]"],
+      ["DEFAULT=${MISSING:-fallback}", "fallback"],
+      ["DEFAULT_SET=${PROC:-fallback}", "process"],
+      ["DEFAULT_EMPTY=${EMPTY:-fallback}", "fallback"],
+      ["DEFAULT_EMPTY_PROC=${EMPTY_PROC:-fallback}", "fallback"],
+      ["NO_COLON_DEFAULT=${MISSING-fallback}", "-fallback}"],
+      ["ESCAPED=\\$PROC/\\${PROC}", "$PROC/${PROC}"],
+      ["SINGLE='$PROC'", "process"],
+      ['DOUBLE="$PROC"', "process"],
+      ["BACKTICK=`$PROC`", "process"],
+      ["DB_USER=demo", "demo"],
+      ["DB_PASS=dummy", "dummy"],
+      ["DSN=postgres://$DB_USER:$DB_PASS@localhost/app", "postgres://demo:dummy@localhost/app"],
+      ["BASE=https://example.test", "https://example.test"],
+      ["NEXT_PUBLIC_TEST_URL=$BASE/app", "https://example.test/app"],
+      ["PROC_LITERAL=override", "process"], // Next expands even the shell value when a file defines the same key.
+      ["PROC_LITERAL_REF=$PROC_LITERAL", "process"],
+    ],
+  };
+  const expected = Object.fromEntries(Object.values(rows).flat().map(([line, value]) => [line.split("=")[0], value]));
+  const cwd = mkdtempSync(join(tmpdir(), "start-env-expansion-"));
+  try {
+    for (const [file, lines] of Object.entries(rows)) writeFileSync(join(cwd, file), lines.map(([line]) => line).join("\n") + "\n");
+    // Like the generated config: the loader uses the app directory, not the Vite process cwd.
+    const start = join(cwd, "src/start");
+    mkdirSync(start, { recursive: true });
+    for (const file of ["load-env.ts", "runtime-env-bootstrap.mjs"]) {
+      writeFileSync(join(start, file), readFileSync(new URL(`../stand-ins/${file}`, import.meta.url)));
+    }
+    const snapshot = `console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(Object.keys(expected))}.map(key => [key, process.env[key]]))));`;
+    writeFileSync(join(cwd, "config-snapshot.mjs"), snapshot);
+    const env = { NODE_ENV: "production", PROC: "process", EMPTY_PROC: "", PROC_LITERAL: "$PROC" };
+    function run(dir: string, script: string) {
+      return JSON.parse(execFileSync(process.execPath, ["--input-type=module", "--eval", script], { cwd: dir, env, encoding: "utf8" }));
+    }
+    const next = import.meta.resolve("@next/env");
+    assert.deepEqual(run(cwd, `import next from ${JSON.stringify(next)}; next.loadEnvConfig(process.cwd()); ${snapshot}`), expected);
+    // Unlike the pinned expander's rewrite of a supplied value containing a ref,
+    // keep the supplied value itself verbatim. Dependent file values still expand.
+    const startExpected = { ...expected, PROC_LITERAL: "$PROC" };
+    assert.deepEqual(run(cwd, `import { loadRuntimeEnv } from "./src/start/runtime-env-bootstrap.mjs"; loadRuntimeEnv(); await import("./config-snapshot.mjs");`), startExpected);
+    assert.deepEqual(run(start, `import "./load-env.ts"; import "../../config-snapshot.mjs";`), startExpected);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 // PeaNUT generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
 // server that read undefined, so every auth call failed with MissingSecret.
 test("the server-start loader makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
