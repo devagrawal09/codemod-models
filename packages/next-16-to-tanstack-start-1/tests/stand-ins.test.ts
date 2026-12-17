@@ -207,13 +207,11 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
     ["/u?name=b", {}, "n="],
   ] as const)
     assert.deepEqual(await label(path, headers), [200, expected], path + JSON.stringify(headers));
-  // A header key takes params, as on Next.js (x-:name on /k/abc is x-abc).
-  const keyed = await runNextPipeline(new Request("https://example.com/k/abc"), { config: { headers: async () => [{ source: "/k/:name", headers: [{ key: "x-:name", value: "keyed" }] }] } }, () => new Response("ok"));
-  assert.deepEqual([keyed.status, keyed.headers.get("x-abc")], [200, "keyed"]);
-  // A name built from the request is never a reserved header (Next.js 16.2 sets every one; measured), nor an
-  // invalid name (Next.js answers 500): not set, and the response is still served. A written key is as written.
+  // A header whose name has a param in it isn't sent: Next.js 16.2 fills it from the request (measured: /k/abc with
+  // x-:name sends x-abc; :name sends set-cookie, location, CSP, x-middleware-rewrite as the request says), which
+  // lets a request choose the name. The rule's other headers are sent; a written name, reserved or not, is.
   const nameRules = async () => [
-    { source: "/r/:name", headers: [{ key: ":name", value: "evil" }] },
+    { source: "/r/:name", headers: [{ key: ":name", value: "evil" }, { key: "x-written", value: "evil" }] },
     { source: "/k/:name", headers: [{ key: "x-:name", value: "evil" }] },
     { source: "/rq", has: [{ type: "query" as const, key: "n" }], headers: [{ key: ":n", value: "evil" }] },
     { source: "/rh", has: [{ type: "header" as const, key: "x-n" }], headers: [{ key: ":xn", value: "evil" }] },
@@ -229,33 +227,21 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
   console.warn = (line: string) => warnings.push(line);
   try {
     for (const [path, headers, set] of [
-      ["/r/set-cookie", {}, []], // Next.js: set-cookie
-      ["/r/Location", {}, []], // Next.js: location
-      ["/r/X-Frame-Options", {}, []],
-      ["/r/content-security-policy-report-only", {}, []],
-      ["/r/x-middleware-rewrite", {}, []],
-      ["/r/x-next-to-start-page", {}, []],
-      ["/r/x-tsr-serverFn", {}, []],
-      ["/r/x-ok", {}, ["x-ok"]],
-      ["/r/a%20b", {}, ["a%20b"]], // as Next.js: a valid name
-      ["/r/a:b", {}, []], // Next.js: 500
-      ["/k/set-cookie", {}, ["x-set-cookie"]], // a prefix can't reach a reserved name
-      ["/rq?n=SET-COOKIE", {}, []],
-      ["/rq?n=a%20b", {}, []], // Next.js: 500
-      ["/rq?n=%E6%9D%B1", {}, []], // Next.js: 500
-      ["/rq?n=x-ok", {}, ["x-ok"]],
-      ["/rh", { "x-n": "Set-Cookie" }, []],
-      ["/rh", { "x-n": "a b" }, []], // Next.js: 500
-      ["/rc", { cookie: "n=location" }, []],
-      ["/s", {}, ["content-security-policy", "x-frame-options"]], // written by the rule's author: set
+      ["/r/set-cookie", {}, ["x-written"]], // Next.js: set-cookie, x-written
+      ["/r/Location", {}, ["x-written"]], // Next.js: location, x-written
+      ["/r/x-ok", {}, ["x-written"]], // Next.js: x-ok, x-written
+      ["/k/abc", {}, []], // Next.js: x-abc
+      ["/k/accel-redirect", {}, []], // Next.js: x-accel-redirect
+      ["/rq?n=set-cookie", {}, []], // Next.js: set-cookie
+      ["/rh", { "x-n": "Service-Worker-Allowed" }, []], // Next.js: service-worker-allowed
+      ["/rc", { cookie: "n=location" }, []], // Next.js: location
+      ["/s", {}, ["content-security-policy", "x-frame-options"]], // written by the rule's author: sent, as on Next.js
     ] as const)
       assert.deepEqual(await evil(path, headers), [200, set], path + JSON.stringify(headers));
-    // One line per rule and name; the same request again logs nothing new.
-    const logged = warnings.length;
-    await evil("/r/set-cookie");
-    assert.equal(warnings.length, logged);
-    assert.ok(warnings.some((line) => /rule for "\/r\/:name": its key ":name" filled from the request gives "set-cookie", a reserved header; not set/.test(line)));
-    assert.ok(warnings.some((line) => /gives "a:b", not a header name; not set/.test(line)));
+    // One warning per rule and key, naming the source and the key as written: nothing from the request.
+    assert.equal(warnings.filter((line) => line.includes('"/r/:name"')).length, 1);
+    assert.ok(warnings.some((line) => line === '[next-to-start] next.config headers() rule for "/k/:name": the header "x-:name" isn\'t sent, because its name has a param in it (a request would choose the name). Write the name out.'));
+    assert.ok(!warnings.some((line) => /set-cookie|accel|Service-Worker|location/i.test(line)), "no request text in a warning");
   } finally {
     console.warn = warn;
   }

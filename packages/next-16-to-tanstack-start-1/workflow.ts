@@ -3417,7 +3417,7 @@ function buildSetup(
     facts = migrated.facts;
     const computedTargets: { file: string; line: number; why: string }[] = [];
     const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null), computedTargets);
-    computedTargets.push(...fallbackRewriteFlags(configRoot, config.file), ...serverPhaseFlags(configRoot, config.file));
+    computedTargets.push(...fallbackRewriteFlags(configRoot, config.file), ...serverPhaseFlags(configRoot, config.file), ...paramHeaderKeyFlags(configRoot, config.file));
     facts.computedTargets = computedTargets;
     facts.commonJsOnly = commonJsOnlyUses(configRoot);
     facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
@@ -3459,7 +3459,7 @@ function buildSetup(
       const allowed = allowedOriginsFlag(unreadRoot, unread, (path) => (files.exists(path) ? files.read(path) : null));
       if (allowed) facts.unreadAllowedOrigins = { file: unread, ...allowed };
       // What to know when carrying the options by hand.
-      facts.computedTargets = [...fallbackRewriteFlags(unreadRoot, unread), ...serverPhaseFlags(unreadRoot, unread)];
+      facts.computedTargets = [...fallbackRewriteFlags(unreadRoot, unread), ...serverPhaseFlags(unreadRoot, unread), ...paramHeaderKeyFlags(unreadRoot, unread)];
     }
   }
   written.push(at("app.config.ts"));
@@ -9225,6 +9225,29 @@ function fallbackRewriteFlags(root: SgNode, file: string): { file: string; line:
     .findAll({ rule: { any: [{ kind: "pair" }, { kind: "shorthand_property_identifier" }] } })
     .filter((node) => (node.kind() === "pair" ? node.field("key")?.text().replace(/^["']|["']$/g, "") : node.text()) === "fallback" && inRewrites(node))
     .map((node) => ({ file, line: node.range().start.line + 1, why: FALLBACK_REWRITES_GAP }));
+}
+
+/** A headers() rule whose header name has a param in it: not sent (a request would choose the name). */
+const PARAM_HEADER_KEY_GAP =
+  "next.config's headers() names a header with a param in it: the migrated app doesn't send that header. Next.js fills the name from the request, which lets a request choose the header's name (set-cookie, location, an internal header); write the name out.";
+
+/** Each `key` in next.config's headers() whose literal name has a param in it (`key: "x-:name"`), by line. */
+function paramHeaderKeyFlags(root: SgNode, file: string): { file: string; line: number; why: string }[] {
+  const inHeaders = (node: SgNode) => {
+    for (let up = node.parent(); up; up = up.parent()) {
+      const kind = String(up.kind());
+      const name = kind === "method_definition" ? up.field("name")?.text() : kind === "pair" ? up.field("key")?.text() : kind === "variable_declarator" || kind === "function_declaration" ? up.field("name")?.text() : undefined;
+      if (name !== undefined && name.replace(/^["']|["']$/g, "") === "headers") return true;
+    }
+    return false;
+  };
+  return root
+    .findAll({ rule: { kind: "pair" } })
+    .filter((pair) => {
+      const value = pair.field("value");
+      return pair.field("key")?.text().replace(/^["']|["']$/g, "") === "key" && (value?.kind() === "string" || value?.kind() === "template_string") && /:[A-Za-z_]/.test(value.text()) && inHeaders(pair);
+    })
+    .map((pair) => ({ file, line: pair.range().start.line + 1, why: PARAM_HEADER_KEY_GAP }));
 }
 
 /** What a branch on the production server's phase becomes: it never runs (the config is called only at build). */

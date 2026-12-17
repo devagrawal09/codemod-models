@@ -1588,6 +1588,14 @@ test("for (var require …) binds require, module's bracket, optional and aliase
   assert.deepEqual(await why(`module.exports = (phase) => ({ env: { P: phase } });\n`, phase), []);
 });
 
+// A headers() rule naming a header with a param in it isn't sent: flagged at migration, by line.
+test("next.config's headers() with a param in a header's name are flagged at migration", async () => {
+  const lines = async (text: string) =>
+    (await outputOf({ "next.config.js": text })).flagged.filter((f) => f.file === "next.config.js" && /names a header with a param in it/.test(f.why)).map((f) => f.line);
+  assert.deepEqual(await lines(`module.exports = {\n  async headers() {\n    return [\n      { source: "/k/:name", headers: [\n        { key: "x-:name", value: "1" },\n        { key: "x-fixed", value: ":name" },\n      ] },\n    ];\n  },\n};\n`), [5]);
+  assert.deepEqual(await lines(`module.exports = {\n  async headers() {\n    return [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }] }];\n  },\n};\n`), []);
+});
+
 // rewrites() fallback rules aren't applied yet: flagged at migration, by line, wherever rewrites is written.
 test("next.config's rewrites() fallback rules are flagged at migration", async () => {
   const fallbackLines = async (text: string) =>
