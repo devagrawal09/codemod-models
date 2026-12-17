@@ -541,8 +541,9 @@ test("Start's client entry is Start's default hydrateRoot, without the console e
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /start: \{ entry: "start\/next-page-request" \}, client: \{ entry: "start\/client" \}/);
   const client = out["src/start/client.tsx"]!;
-  assert.match(client, /hydrateRoot\(\n {4}document,\n {4}<StrictMode>\n {6}<StartClient \/>\n {4}<\/StrictMode>,\n {4}\{ onCaughtError \},\n {2}\);/);
-  assert.match(client, /if \(isRedirect\(error\) \|\| isNotFound\(error\)\) return;\n {2}console\.error\(error, errorInfo\.componentStack \?\? ""\);/);
+  // hydrateRoot's own option types the callback; React's ErrorInfo isn't that type under exactOptionalPropertyTypes.
+  assert.match(client, /hydrateRoot\(\s*document,\s*<StrictMode>\s*<StartClient \/>\s*<\/StrictMode>,\s*\{\s*onCaughtError: \(error, errorInfo\) => \{/);
+  assert.match(client, /if \(isRedirect\(error\) \|\| isNotFound\(error\)\) return;\s*console\.error\(error, errorInfo\.componentStack \?\? ""\);/);
 });
 
 // Review of 82f1e836: the index route at a catch-all's parent URL gets the layouts on the way to that URL; when they
