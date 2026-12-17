@@ -6,8 +6,9 @@
 // untyped value and type, except the type guards our code narrows with (isRedirect, isNotFound,
 // isValidElement), which keep their real signatures. tests/tools/stand-in-runtime.mjs runs the same check
 // with every package installed.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -135,9 +136,20 @@ function stubModules(files: string[], read: (path: string) => string): string {
 
 test("every stand-in and the generated vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under the strictest flags and codemod-app's", async () => {
   const out = await migrate(FIXTURE);
-  // Inside this package, so modules resolve from the repository's node_modules (vite, srvx, rolldown, @types/node).
-  const dir = mkdtempSync(join(pkg, ".strict-typecheck-"));
+  // In the OS temp directory, never inside the package (a folder in a git worktree changes runtime-file
+  // inference, and one left behind gets committed), with node_modules linked to the repository's so modules
+  // resolve as they do here (vite, srvx, rolldown, @types/node). Removed on failure and on interruption too.
+  const dir = mkdtempSync(join(tmpdir(), "strict-typecheck-"));
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  const onSignal = (signal: NodeJS.Signals) => {
+    cleanup();
+    process.kill(process.pid, signal);
+  };
+  process.once("exit", cleanup);
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   try {
+    symlinkSync(join(pkg, "..", "..", "node_modules"), join(dir, "node_modules"), "dir");
     const written: Record<string, string> = {};
     for (const [path, text] of Object.entries({ ...FIXTURE, ...out })) if (typeof text === "string") written[path] = text;
     // Every stand-in the workflow can write, not only the ones this fixture uses.
@@ -160,6 +172,9 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
     if (process.env.STRICT_TYPECHECK_REPORT) writeFileSync(process.env.STRICT_TYPECHECK_REPORT, report);
     assert.equal(report, "");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    cleanup();
+    process.off("exit", cleanup);
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   }
 });
