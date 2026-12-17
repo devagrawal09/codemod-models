@@ -1435,3 +1435,49 @@ test("canonicalPathOf: a public file's own path for any other spelling of it, un
   assert.equal(canonicalPathOf("/%6Dount/gate/secret.txt", (identity) => identity === "/mount/gate/secret.txt"), "/mount/gate/secret.txt");
   assert.equal(canonicalPathOf("relative/x", () => true), undefined);
 });
+
+// A form's submission reaches the action as a FormData, Files and all, with the call's other arguments in order.
+test("a call whose arguments include a FormData goes as that FormData, and comes back as the same argument list", async () => {
+  const { ACTION_ARGS_FIELD, decodeActionArgs, encodeActionArgs } = await import("../stand-ins/action-args.ts");
+  const form = new FormData();
+  form.append("m", "x");
+  form.append("m", "y");
+  form.append("f", new File(["hello"], "note.txt", { type: "text/plain" }));
+  const state = { count: 1, when: new Date(0), tags: new Set(["a"]), map: new Map([["k", 1n]]), gone: undefined, nan: Number.NaN, inf: -Infinity, zero: -0, $nextToStart: "an app's own key" };
+  // useActionState's (previous state, FormData); a .bind() value before it.
+  const sent = encodeActionArgs(["bound", state, form]);
+  assert.ok(sent instanceof FormData, "sent as a FormData");
+  const [bound, decodedState, decodedForm] = decodeActionArgs(sent);
+  assert.equal(bound, "bound");
+  assert.ok(decodedForm instanceof FormData);
+  assert.deepEqual((decodedForm as FormData).getAll("m"), ["x", "y"], "every value of one name, in order");
+  const file = (decodedForm as FormData).get("f");
+  assert.ok(file instanceof File && file.name === "note.txt" && (await file.text()) === "hello", "a File stays a File");
+  assert.equal((decodedForm as FormData).get(ACTION_ARGS_FIELD), null, "the reserved field isn't the action's");
+  const s = decodedState as typeof state;
+  assert.equal(s.count, 1);
+  assert.ok(s.when instanceof Date && s.when.getTime() === 0);
+  assert.deepEqual([...s.tags], ["a"]);
+  assert.ok(s.map instanceof Map && s.map.get("k") === 1n);
+  assert.ok("gone" in s && s.gone === undefined, "undefined survives");
+  assert.ok(Number.isNaN(s.nan) && s.inf === -Infinity && Object.is(s.zero, -0));
+  assert.equal(s.$nextToStart, "an app's own key", "an object with the tag key itself is escaped");
+  // No FormData: the arguments as they are (Start serializes them). A FormData posted alone: the one argument.
+  assert.deepEqual(encodeActionArgs([1, "a"]), [1, "a"]);
+  const plain = new FormData();
+  plain.set("a", "1");
+  const [only] = decodeActionArgs(plain);
+  assert.ok(only instanceof FormData && only.get("a") === "1");
+  // What can't go, as under Next.js; and what a client can't make the server build.
+  assert.throws(() => encodeActionArgs([() => 1, form]), /A function can't be passed to a server action/);
+  const crafted = new FormData();
+  crafted.set(ACTION_ARGS_FIELD, JSON.stringify({ at: 0, args: [null, { ["__proto__"]: { polluted: true } }] }));
+  const [, object] = decodeActionArgs(crafted);
+  assert.equal(({} as { polluted?: boolean }).polluted, undefined, "no prototype reached");
+  assert.equal(Object.getPrototypeOf(object), Object.prototype);
+  for (const bad of [{ at: 5, args: [null] }, { at: -1, args: [null] }, { at: 0, args: "x" }, { at: 0, args: [null, { $nextToStart: "nope" }] }]) {
+    const raw = new FormData();
+    raw.set(ACTION_ARGS_FIELD, JSON.stringify(bad));
+    assert.throws(() => decodeActionArgs(raw), /Invalid server action arguments/, JSON.stringify(bad));
+  }
+});
