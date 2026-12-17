@@ -55,7 +55,8 @@ function interpolate(value, env, parsed) {
 
 export function loadEnvFiles(dir, development = false) {
   const mode = process.env.NODE_ENV === "test" ? "test" : development ? "development" : "production";
-  const env = Object.assign(Object.create(null), process.env);
+  const env = Object.create(null);
+  for (const [key, value] of Object.entries(process.env)) env[key] = value;
   for (const file of [`.env.${mode}.local`, ...(mode === "test" ? [] : [".env.local"]), `.env.${mode}`, ".env"]) {
     const path = join(dir, file);
     try {
