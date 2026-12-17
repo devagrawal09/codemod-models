@@ -95,8 +95,9 @@ function checkedRule(kind: Kind, rule: unknown): Record<string, unknown> {
     });
   }
   if (kind === "redirect") {
-    // As Next.js: a statusCode wins over permanent, which is required (a boolean) only without one.
-    field("statusCode", (value) => typeof value === "number" && REDIRECT_STATUSES.includes(value), `one of ${REDIRECT_STATUSES.join(", ")}`);
+    // As Next.js: a statusCode wins over permanent, which is required (a boolean) only without one. A falsy one
+    // (0, null, "") is no statusCode: Next.js ignores it, and its getRedirectStatus falls back to permanent.
+    if (record["statusCode"]) field("statusCode", (value) => typeof value === "number" && REDIRECT_STATUSES.includes(value), `one of ${REDIRECT_STATUSES.join(", ")}`);
     if (out["statusCode"] === undefined) field("permanent", (value) => typeof value === "boolean", "true or false", true);
     else if (typeof record["permanent"] === "boolean") out["permanent"] = record["permanent"];
   }
@@ -314,12 +315,28 @@ function checkPatterns(rule: Record<string, unknown>): void {
 }
 
 /** A list of rules, checked; errors name the function, the rule's index (and phase) and the field. */
-function checkedList(name: string, kind: Kind, list: unknown, phase?: string): Record<string, unknown>[] {
+function checkedList(name: string, kind: Kind, list: unknown, basePath: string, phase?: string): Record<string, unknown>[] {
   const where = `next.config's ${name}()${phase ? ` ${phase}` : ""}`;
   if (!Array.isArray(list)) throw new Error(`${where} must return an array (got ${typeOf(list)})`);
   return list.map((rule, index) => {
     try {
-      return checkedRule(kind, rule);
+      const checked = checkedRule(kind, rule);
+      // Next.js checks each rule again once it has put basePath in front (processRoutes): a pattern can only
+      // grow past the limit there.
+      if (basePath && checked["basePath"] !== false) {
+        const source = checked["source"] as string;
+        const destination = checked["destination"] as string | undefined;
+        try {
+          checkPatterns({
+            ...checked,
+            source: `${basePath}${source === "/" ? "" : source}`,
+            ...(destination?.startsWith("/") ? { destination: `${basePath}${destination === "/" ? "" : destination}` } : {}),
+          });
+        } catch (error) {
+          throw new Error(`${(error as Error).message}, with basePath ${JSON.stringify(basePath)} in front`);
+        }
+      }
+      return checked;
     } catch (error) {
       throw new Error(`${where} rule ${index}: ${(error as Error).message}`);
     }
@@ -327,17 +344,17 @@ function checkedList(name: string, kind: Kind, list: unknown, phase?: string): R
 }
 
 /** A function's result as Next.js accepts it: rewrites() may also return { beforeFiles, afterFiles, fallback }. */
-function checkedResult(name: (typeof FUNCTIONS)[number], result: unknown): unknown {
-  if (name === "headers") return checkedList(name, "header", result);
-  if (name === "redirects") return checkedList(name, "redirect", result);
-  if (Array.isArray(result)) return checkedList(name, "rewrite", result);
+function checkedResult(name: (typeof FUNCTIONS)[number], result: unknown, basePath: string): unknown {
+  if (name === "headers") return checkedList(name, "header", result, basePath);
+  if (name === "redirects") return checkedList(name, "redirect", result, basePath);
+  if (Array.isArray(result)) return checkedList(name, "rewrite", result, basePath);
   if (!result || typeof result !== "object") throw new Error(`next.config's rewrites() must return an array or { beforeFiles, afterFiles, fallback } (got ${typeOf(result)})`);
   const phases = result as Record<string, unknown>;
   const unknown = Object.keys(phases).filter((key) => !["beforeFiles", "afterFiles", "fallback"].includes(key));
   if (unknown.length) throw new Error(`next.config's rewrites() returned an object with invalid field${unknown.length > 1 ? "s" : ""}: ${unknown.map((key) => `\`${key}\``).join(", ")}`);
-  // As Next.js: a phase that's null or undefined is empty.
+  // As Next.js (`rewrites.beforeFiles || []`): a phase that's null, undefined, false or otherwise falsy is empty.
   const out: Record<string, unknown> = {};
-  for (const phase of ["beforeFiles", "afterFiles", "fallback"]) if (phases[phase] != null) out[phase] = checkedList(name, "rewrite", phases[phase], phase);
+  for (const phase of ["beforeFiles", "afterFiles", "fallback"]) if (phases[phase]) out[phase] = checkedList(name, "rewrite", phases[phase], basePath, phase);
   return out;
 }
 
@@ -370,7 +387,7 @@ export async function bakeNextConfig(config: NextConfig): Promise<Record<string,
       return;
     }
     try {
-      out[name] = checkedResult(name, result.value);
+      out[name] = checkedResult(name, result.value, typeof config.basePath === "string" ? config.basePath : "");
     } catch (error) {
       failures.push({ message: (error as Error).message, cause: error });
     }

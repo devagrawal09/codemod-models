@@ -1470,7 +1470,8 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
     // module's other spellings (flagged at migration): app.config.ts has no CommonJS module, so the build fails, loudly.
     ["module[\"require\"]", { "next.config.js": `const data = module["require"]("./data.json");\nmodule.exports = {\n${headersOf("data.a")}};\n`, "data.json": `{ "a": "bracket" }\n` }, /module is not defined/],
     // A source pattern Next.js can't parse fails its build; it fails this one too, named.
-    ["a header source that doesn't parse", { "next.config.js": `module.exports = {\n  async headers() {\n    return [{ source: "/:path(", headers: [{ key: "x-n", value: "1" }] }];\n  },\n};\n` }, /next\.config's headers\(\) rule 0: `source` parse failed/],
+    // (the review's bad-route-source fixture, which next build refuses.)
+    ["a header source that doesn't parse", { "next.config.js": `module.exports = {\n  async headers() {\n    return [{\n      source: "/unfinished(",\n      headers: [{ key: "x-extra", value: "bad-source" }],\n    }];\n  },\n};\n` }, /next\.config's headers\(\) rule 0: `source` parse failed \(Unbalanced pattern at 11\)/],
     // A rule Next.js refuses fails the build, named by function, index and field.
     ["a header value that isn't a string", { "next.config.js": `module.exports = {\n  async headers() {\n    return [{ source: "/", headers: [{ key: "x-n", value: 1 }] }];\n  },\n};\n` }, /next\.config's headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a number\)/],
   ] as const) {

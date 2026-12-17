@@ -160,26 +160,62 @@ export function requestPath(pathname: string): { path: string } | { redirect: st
   return { path };
 }
 
-function hasMatches(request: Request, url: URL, has: Has): boolean {
-  let value: string | null | undefined;
-  if (has.type === "header") value = request.headers.get(has.key ?? "");
-  else if (has.type === "query") value = url.searchParams.get(has.key ?? "");
-  else if (has.type === "host") value = url.hostname;
-  else {
-    const cookie = (request.headers.get("cookie") ?? "").split(";").map((c) => c.trim().split("="));
-    value = cookie.find(([k]) => k === has.key)?.[1];
+/** A cookie's value as Next.js's cookie parser reads it: the first of that name, trimmed, unquoted, decoded. */
+function cookieValue(header: string, name: string): string | undefined {
+  for (const part of header.split(";")) {
+    const at = part.indexOf("=");
+    if (at < 0 || part.slice(0, at).trim() !== name) continue;
+    let value = part.slice(at + 1).trim();
+    if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    try {
+      return value.includes("%") ? decodeURIComponent(value) : value;
+    } catch {
+      return value;
+    }
   }
-  if (value === null || value === undefined) return false;
-  return has.value === undefined || new RegExp(`^${has.value}$`).test(value);
+  return undefined;
+}
+
+/**
+ * Next.js's matchHas (next/dist/shared/lib/router/utils/prepare-destination): the params a rule's `has` and
+ * `missing` give its destination, or null when they don't match. A `has` with no value matches a present,
+ * non-empty value and gives it as a param named after the key's letters; one with a value is an anchored
+ * regex against it (a query's last value) and gives its named groups (a host's whole match, as `host`, when it has
+ * none). The host is the Host header's, without its port, lowercased.
+ */
+function hasParams(request: Request, url: URL, has: readonly Has[] = [], missing: readonly Has[] = []): Record<string, string> | null {
+  const params: Record<string, string> = {};
+  const matches = (item: Has) => {
+    let key = item.key ?? "";
+    let value: string | string[] | undefined;
+    if (item.type === "header") {
+      key = key.toLowerCase();
+      value = request.headers.get(key) ?? undefined;
+    } else if (item.type === "cookie") value = cookieValue(request.headers.get("cookie") ?? "", key);
+    else if (item.type === "query") {
+      const all = url.searchParams.getAll(key);
+      value = all.length > 1 ? all : all[0];
+    } else if (item.type === "host") value = (request.headers.get("host") ?? url.host).split(":", 1)[0]!.toLowerCase();
+    if (!item.value && value) {
+      params[key.replace(/[^A-Za-z]/g, "")] = String(value);
+      return true;
+    }
+    if (!value) return false;
+    const found = (Array.isArray(value) ? value[value.length - 1]! : value).match(new RegExp(`^${item.value}$`));
+    if (!found) return false;
+    if (found.groups) Object.assign(params, found.groups);
+    else if (item.type === "host" && found[0]) params["host"] = found[0];
+    return true;
+  };
+  return has.every(matches) && !missing.some(matches) ? params : null;
 }
 
 function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
   const { regex } = compileSource(rule.source);
   const match = regex.exec(pathname);
   if (!match) return null;
-  if (rule.has && !rule.has.every((h) => hasMatches(request, url, h))) return null;
-  if (rule.missing && rule.missing.some((h) => hasMatches(request, url, h))) return null;
-  return { ...match.groups };
+  const fromHas = hasParams(request, url, rule.has, rule.missing);
+  return fromHas && { ...match.groups, ...fromHas };
 }
 
 function fill(destination: string, params: Record<string, string>): string {

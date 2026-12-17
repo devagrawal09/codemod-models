@@ -134,6 +134,33 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
   assert.deepEqual(response.headers.getSetCookie().sort(), ["NEXT_LOCALE=fr; Path=/", "b=2"]);
 });
 
+// has and missing as Next.js's matchHas reads them: what they match gives the destination its params.
+test("next.config rules' has and missing match as Next.js's matchHas, and give the destination params", async () => {
+  const rewrites = [
+    { source: "/blog/:slug", destination: "/p/:slug/:lang/:tenant/:xlang", has: [{ type: "cookie" as const, key: "lang" }, { type: "host" as const, value: "(?<tenant>[a-z]+)\\.example\\.com" }, { type: "header" as const, key: "X-Lang" }] },
+    { source: "/q", destination: "/q/:v", has: [{ type: "query" as const, key: "v", value: "(?<v>.*)" }] },
+    { source: "/h", destination: "/h/:host", has: [{ type: "host" as const, value: "docs\\.example\\.com" }] },
+    { source: "/m", destination: "/m-missing", missing: [{ type: "header" as const, key: "x-skip" }] },
+  ];
+  const run = async (path: string, headers: Record<string, string>, origin = "https://docs.example.com") => {
+    let seen = "";
+    await runNextPipeline(new Request(`${origin}${path}`, { headers }), { config: { rewrites: async () => ({ beforeFiles: rewrites }) } }, (request) => {
+      seen = new URL(request.url).pathname;
+      return new Response("ok");
+    });
+    return seen;
+  };
+  // A cookie's value decoded and unquoted (the first of its name), the host without its port, a header key's letters.
+  assert.equal(await run("/blog/hi", { cookie: 'other=1; lang="fr%2DCA"; lang=en', "x-lang": "de" }, "https://Acme.example.com:3000"), "/p/hi/fr-CA/acme/de");
+  // A query's last value; a host matched with no group is the host param.
+  assert.equal(await run("/q?v=a&v=b", {}), "/q/b");
+  assert.equal(await run("/h", {}), "/h/docs.example.com");
+  // An empty value is no value: a has doesn't match it, and a missing isn't refused by it.
+  assert.equal(await run("/blog/hi", { cookie: "lang=", "x-lang": "de" }, "https://acme.example.com"), "/blog/hi");
+  assert.equal(await run("/m", { "x-skip": "" }), "/m-missing");
+  assert.equal(await run("/m", { "x-skip": "1" }), "/m");
+});
+
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {
   const original = new Request("https://example.com/start", {
     headers: { "x-original": "old", "x-unselected": "leave out" },
@@ -1335,7 +1362,20 @@ test("next.config's functions are called on the config, and their rules are chec
   // Patterns Next.js accepts: a repeated parameter, a custom pattern, a group, an external destination.
   for (const rule of [{ source: "/docs/:path*", destination: "/d/:path*" }, { source: "/:lang(en|de)/x", destination: "/x?l=:lang" }, { source: "/old{/:rest}?", destination: "/" }, { source: "/ext/:p", destination: "https://example.com/:q" }])
     await bakeNextConfig({ rewrites: () => [rule] } as never);
-  // A phase that's null, undefined or empty is empty, and only a non-empty fallback is warned about.
+  // A falsy statusCode is no statusCode, as Next.js reads it: permanent decides, and is then required.
+  assert.deepEqual((await bakeNextConfig({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 0, permanent: true }, { source: "/c", destination: "/d", statusCode: null, permanent: false }] } as never))["redirects"], [{ source: "/a", destination: "/b", permanent: true }, { source: "/c", destination: "/d", permanent: false }]);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", statusCode: 0 }] }, /redirects\(\) rule 0: `permanent` is missing/);
+  await rejects({ redirects: () => [{ source: "/a", destination: "/b", statusCode: "308" }] }, /`statusCode` must be one of/);
+  // Checked again with basePath in front, as Next.js's processRoutes does: only then over the limit.
+  // The source's regex is its length plus 12 (^, the escaped first /, the optional trailing delimiter); "/docs-base"
+  // adds 11.
+  const long = "/" + "a".repeat(4080);
+  await bakeNextConfig({ rewrites: () => [{ source: long, destination: "/" }] } as never);
+  await rejects({ basePath: "/docs-base", rewrites: () => [{ source: long, destination: "/" }] }, /rewrites\(\) rule 0: `source` exceeds max built length of 4096, with basePath "\/docs-base" in front/);
+  await bakeNextConfig({ basePath: "/docs-base", rewrites: () => [{ source: long, destination: "https://example.com/", basePath: false }] } as never);
+  // A phase that's null, undefined, false or empty is empty, and only a non-empty fallback is warned about.
+  assert.deepEqual((await bakeNextConfig({ rewrites: () => ({ beforeFiles: false, afterFiles: 0, fallback: "" }) } as never))["rewrites"], {});
+  await rejects({ rewrites: () => ({ beforeFiles: true }) }, /rewrites\(\) beforeFiles must return an array \(got a boolean\)/);
   const phases = await bakeNextConfig({ rewrites: () => ({ beforeFiles: null, afterFiles: undefined, fallback: null }) } as never);
   assert.deepEqual(phases["rewrites"], {});
   assert.deepEqual(bakeWarnings(phases), []);
