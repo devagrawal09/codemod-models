@@ -2173,8 +2173,12 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
     const files: Record<string, string> = {
       "package.json": JSON.stringify({ name: "phase-branch", private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
       "app/layout.tsx": documentLayout,
-      "app/page.tsx": `export default function Page() { return <p id="v">PHASE-${"{"}process.env.CONFIG_PHASE}</p>; }\n`,
-      "next.config.js": `const { appendFileSync } = require("node:fs");\nconst { PHASE_PRODUCTION_SERVER } = require("next/constants");\nmodule.exports = (phase) => {\n  appendFileSync(require("node:path").join(__dirname, "phases.log"), phase + "\\n");\n  const server = phase === PHASE_PRODUCTION_SERVER;\n  return {\n    env: { CONFIG_PHASE: server ? "server" : "build" },\n    async headers() {\n      return [{ source: "/", headers: [{ key: "x-phase", value: phase }, { key: "x-server-branch", value: String(server) }] }];\n    },\n  };\n};\n`,
+      ".env": "CONFIG_PHASE=dummy-file-phase\nNEXT_PUBLIC_CONFIG_PHASE=dummy-file-public\n",
+      "app/page.tsx": `import { Client } from "./client";\nexport default function Page() { return <><p id="v">{"SERVER_PHASE_" + process.env.CONFIG_PHASE}</p><Client /></>; }\n`,
+      "app/client.tsx": `"use client";\nexport function Client() { return <p>{process.env.NEXT_PUBLIC_CONFIG_PHASE}</p>; }\n`,
+      "app/probe/route.ts": `export const dynamic = "force-dynamic";\nexport function GET() {\n  return Response.json({ static: process.env.CONFIG_PHASE, dynamic: Reflect.get(process.env, "CONFIG_PHASE"), absent: Reflect.get(process.env, "CONFIG_PHASE_SERVER_ONLY") ?? null, serverOnly: process.env.CONFIG_PHASE_SERVER_ONLY });\n}\n`,
+      "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() { const response = NextResponse.next(); response.headers.set("x-proxy-phase", process.env.CONFIG_PHASE ?? "missing"); return response; }\n`,
+      "next.config.js": `const { appendFileSync } = require("node:fs");\nconst { PHASE_PRODUCTION_SERVER } = require("next/constants");\nmodule.exports = (phase) => {\n  appendFileSync(require("node:path").join(__dirname, "phases.log"), phase + "\\n");\n  const server = phase === PHASE_PRODUCTION_SERVER;\n  const realEnv = process.env.CONFIG_PHASE;\n  return {\n    env: { CONFIG_PHASE: server ? "server" : "build", NEXT_PUBLIC_CONFIG_PHASE: server ? "CLIENT_PHASE_server-public" : "CLIENT_PHASE_build-public", CONFIG_PHASE_SERVER_ONLY: "DUMMY-CONFIG-SERVER-ONLY-MARKER", CONFIG_PHASE_UNUSED: "DUMMY-CONFIG-UNUSED-MARKER" },\n    async headers() {\n      return [{ source: "/", headers: [{ key: "x-phase", value: phase }, { key: "x-server-branch", value: String(server) }, { key: "x-config-real-env", value: realEnv }] }];\n    },\n  };\n};\n`,
     };
     for (const [path, body] of Object.entries(files)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -2186,9 +2190,20 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
       let seen: unknown[] = [];
       await withBuiltServer(root, { framework }, async (origin: string) => {
         const home = await request(origin, "/");
-        // (next.config's env isn't inlined into the migrated app at all, a separate gap: only the headers are compared.)
-        seen = [home.status, home.headers["x-phase"], home.headers["x-server-branch"]];
+        const probe = await request(origin, "/probe");
+        assert.equal(probe.status, 200);
+        seen = [
+          home.status, home.headers["x-phase"], home.headers["x-server-branch"], home.headers["x-config-real-env"],
+          home.headers["x-proxy-phase"], home.body.includes("SERVER_PHASE_build"), home.body.includes("CLIENT_PHASE_build-public"),
+          JSON.parse(probe.body),
+        ];
       });
+      const publicDir = framework === "next" ? ".next/static" : ".output/public";
+      const assets = filesUnder(join(root, publicDir));
+      assert.ok(assets.some(file => /\.m?js$/.test(file)));
+      assert.ok(assets.some(file => /\.m?js$/.test(file) && readFileSync(file, "utf8").includes("CLIENT_PHASE_build-public")));
+      for (const file of assets)
+        assert.doesNotMatch(readFileSync(file, "utf8"), /DUMMY-CONFIG-(?:UNUSED|SERVER-ONLY)-MARKER/, file);
       return seen;
     };
     const before = phases().length;
@@ -2205,7 +2220,9 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
     process.stderr.write(`phase branch, migrated: ${JSON.stringify(start)}\n`);
     // Next.js serves the build's headers() and env from next start too (they're in its build output); the
     // migrated app serves the same. The flag covers what next start's own load of the config would change.
-    assert.deepEqual(start, [200, "phase-production-build", "false"], "the migrated app: the build phase's result");
+    assert.deepEqual(start, [200, "phase-production-build", "false", "dummy-file-phase", "build", true, true, {
+      static: "build", dynamic: "dummy-file-phase", absent: null, serverOnly: "DUMMY-CONFIG-SERVER-ONLY-MARKER",
+    }], "the migrated app: the build phase's result");
     assert.deepEqual(next, start, "the same as next start");
     assert.ok(nextPhases.includes("phase-production-server"), `next start loads the config with the server phase: ${nextPhases.join(", ")}`);
   } finally {

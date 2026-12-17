@@ -10065,6 +10065,7 @@ function viteConfigText({
     ),
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
+    'import { appEnv } from "./src/start/app-env";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
@@ -10091,6 +10092,7 @@ function viteConfigText({
     // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
     "serverFunctionPages()",
     ...startVite.plugins,
+    'appEnv(appConfig as { env?: Record<string, unknown> }, "app.config.ts")',
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
     `...devServer({ appDir: fileURLToPath(new URL(".", import.meta.url)), replacedModules: Object.keys(replacedModules), nextPeers: ${JSON.stringify(nextPeers)} })`,
@@ -10200,13 +10202,6 @@ const workerPackageTraces = serverResolve.external.filter((p) => serverFileAsset
 // Runtime consumers such as Twoslash need the physical compiler and declarations, not only bundled JS.
 workerPackageTraces.push(...${JSON.stringify(runtimePackages)}.filter(resolvableFromApp).map((p) => p + "*"));` : ""}
 
-// Next.js inlines NEXT_PUBLIC_ variables into browser code at build time.
-const publicEnv = Object.fromEntries(
-  Object.entries(process.env)
-    .filter(([key]) => key.startsWith("NEXT_PUBLIC_"))
-    .map(([key, value]) => [\`process.env.\${key}\`, JSON.stringify(value)]),
-);
-
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 const basePath = (appConfig as { basePath?: string }).basePath || "";
@@ -10226,7 +10221,7 @@ ${alias}
     ],
   },
   environments: {
-    client: { define: { ...publicEnv, "process.env": "{}" } },
+    client: { define: { "process.env": "{}" } },
     ssr: { resolve: serverResolve, build: serverBuild },
     rsc: { resolve: serverResolve, build: serverBuild },
   },

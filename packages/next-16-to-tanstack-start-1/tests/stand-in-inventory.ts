@@ -16,6 +16,7 @@ export const infrastructure = {
   "action-references.rsc.ts": ["rsc", "registerActionReference installActionCallback"],
   "action-references.ts": ["rsc", "registerActionReference installActionCallback"],
   "action-args.ts": ["rsc", "ACTION_ARGS_FIELD encodeActionArgs decodeActionArgs"],
+  "app-env.ts": ["config", "appEnv"],
   "actions.ts": ["rsc", "setActionRouter ACTION_ARGS_FIELD encodeActionArgs decodeActionArgs runAction serverAction"],
   "client-navigation.tsx": ["ssr", "NavigationError"],
   "client-stylesheets.ts": ["config", "clientStylesheetNames"],
