@@ -3613,7 +3613,12 @@ function buildSetup(
       `./${STAND_INS_DIR}/next/request`,
     );
     facts = migrated.facts;
-    const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null));
+    const computedTargets: { file: string; line: number; why: string }[] = [];
+    const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null), computedTargets);
+    computedTargets.push(...fallbackRewriteFlags(configRoot, config.file), ...serverPhaseFlags(configRoot, config.file), ...paramHeaderKeyFlags(configRoot, config.file));
+    facts.computedTargets = computedTargets;
+    facts.commonJsOnly = commonJsOnlyUses(configRoot);
+    facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
     if (allowedOrigins) facts.unreadableServerActions = allowedOrigins;
     buildStatements = migrated.buildStatements;
     buildImports = migrated.buildImports;
@@ -3651,6 +3656,8 @@ function buildSetup(
       };
       const allowed = allowedOriginsFlag(unreadRoot, unread, (path) => (files.exists(path) ? files.read(path) : null));
       if (allowed) facts.unreadAllowedOrigins = { file: unread, ...allowed };
+      // What to know when carrying the options by hand.
+      facts.computedTargets = [...fallbackRewriteFlags(unreadRoot, unread), ...serverPhaseFlags(unreadRoot, unread), ...paramHeaderKeyFlags(unreadRoot, unread)];
     }
   }
   written.push(at("app.config.ts"));
@@ -3729,6 +3736,7 @@ function buildSetup(
         serverFileAssetPackages: inventory.serverFileAssetPackages,
         nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
+        runtimeConfig,
       }),
     ),
     createFile(
@@ -3738,19 +3746,19 @@ function buildSetup(
         code.actionModules.map((m) =>
           relativePath(`${START_SRC}/server.ts`, m).replace(/\.[jt]sx?$/, ""),
         ),
-        `.${runtimeConfig}`,
+        NEXT_CONFIG_AT_BUILD,
       ),
     ),
     ...(proxyFile ? [
       createFile(
         at(`${STAND_INS_DIR}/proxy-pipeline.ts`),
-        proxyPipelineText(proxyImport.startsWith("./") ? `.${proxyImport}` : `../${proxyImport}`, `../.${runtimeConfig}`),
+        proxyPipelineText(proxyImport.startsWith("./") ? `.${proxyImport}` : `../${proxyImport}`, NEXT_CONFIG_AT_BUILD),
       ),
       createFile(at(`${STAND_INS_DIR}/static-proxy-entry.ts`), staticProxyEntryText),
     ] : []),
     createFile(
       at(`${STAND_INS_DIR}/base-path-middleware.ts`),
-      basePathMiddlewareText(`../.${runtimeConfig}`),
+      basePathMiddlewareText(NEXT_CONFIG_AT_BUILD),
     ),
     createFile(at(`${START_SRC}/router.tsx`), routerText),
   );
@@ -3784,6 +3792,17 @@ function buildSetup(
         ? [{ file: config.file, line: facts.unreadableServerActions.line, why: facts.unreadableServerActions.why }]
         : []),
       ...(facts.unreadConfig ? [facts.unreadConfig] : []),
+      ...(facts.computedTargets ?? []),
+      ...(config ? (facts.commonJsOnly ?? []).map(({ name, line }) => ({
+        file: config.file,
+        line,
+        why: `next.config uses ${name}, which CommonJS has and app.config.ts (an ES module, with require from createRequire) doesn't: ${name === "require.main" ? "it isn't the server's entry module there" : "it's undefined there"}; rewrite that part of app.config.ts`,
+      })) : []),
+      ...(config ? (facts.esmOnlyRequires ?? []).map((name) => ({
+        file: config.file,
+        line: 1,
+        why: `next.config requires ${name}, a package with only an ES module entry: require() can't load it in app.config.ts (the build fails). Load it with await import(${JSON.stringify(name)}) there.`,
+      })) : []),
       ...(facts.unreadAllowedOrigins ? [facts.unreadAllowedOrigins] : []),
       ...turbo.flagged,
       ...(config && facts.mdx && !facts.mdx.options
@@ -8522,7 +8541,12 @@ const ALLOWED_ORIGINS_MODULE = "allowed-origins";
  * allowedOrigins at all (deliberately over-broad), the run flags it, with the list as a suggestion when it's a
  * plain array of string literals. A local import it can't read or parse is named; nothing here throws.
  */
-function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => string | null): { line: number; why: string } | null {
+function allowedOriginsFlag(
+  root: SgNode,
+  file: string,
+  read: (path: string) => string | null,
+  computed: { file: string; line: number; why: string }[] = [],
+): { line: number; why: string } | null {
   const readable = (path: string) => {
     try {
       return read(path);
@@ -8538,7 +8562,27 @@ function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => 
     const current = queue.shift()!;
     if (/allowedOrigins/.test(current.text)) mentioned = true;
     if (!current.root) continue;
-    for (const source of current.root.findAll({ rule: { kind: "string", inside: { any: [{ kind: "import_statement" }, { kind: "call_expression" }, { kind: "export_statement" }] } } })) {
+    // A require(), require.resolve() or import() whose target isn't a literal: it can't be followed or carried.
+    for (const call of current.root.findAll({ rule: { kind: "call_expression" } })) {
+      const callee = call.field("function")?.text() ?? "";
+      if (!/^(?:require|require\.resolve|import)$/.test(callee)) continue;
+      const first = call.field("arguments")?.children().find((child) => child.isNamed() && child.kind() !== "comment");
+      const literal = first?.kind() === "string" || (first?.kind() === "template_string" && !first.find({ rule: { kind: "template_substitution" } }));
+      if (first && !literal)
+        computed.push({
+          file: current.file,
+          line: call.range().start.line + 1,
+          why: `${callee}(${first.text().slice(0, 60)}) has a computed target the migration can't trace, so what it loads isn't checked or carried: if app.config.ts needs it, make it a literal path or check it by hand`,
+        });
+    }
+    // import and export statements, and literal require("…"), require.resolve("…") and import("…") calls.
+    const specifiers = current.root.findAll({ rule: { kind: "string" } }).filter((node) => {
+      const parent = node.parent();
+      if (parent?.kind() === "import_statement" || parent?.kind() === "export_statement") return true;
+      const call = parent?.kind() === "arguments" ? parent.parent() : null;
+      return call?.kind() === "call_expression" && /^(?:require|require\.resolve|import)$/.test(call.field("function")?.text() ?? "");
+    });
+    for (const source of specifiers) {
       const spec = source.text().slice(1, -1);
       if (!spec.startsWith("./") && !spec.startsWith("../")) continue;
       const parts: string[] = [];
@@ -8558,7 +8602,13 @@ function allowedOriginsFlag(root: SgNode, file: string, read: (path: string) => 
       if (visited.has(path)) continue;
       visited.add(path);
       let parsed: SgNode | null = null;
-      if (!path.endsWith(".json")) {
+      if (path.endsWith(".json")) {
+        try {
+          JSON.parse(text);
+        } catch {
+          unchecked.push(spec);
+        }
+      } else {
         try {
           parsed = parse({ path, text }).root();
           if (hasSyntaxError(parsed)) {
@@ -8601,6 +8651,39 @@ function hasSyntaxError(root: SgNode): boolean {
   return false;
 }
 
+/**
+ * The packages app.config's literal require("…") calls name that have no CommonJS entry: `"type": "module"` (or
+ * only .mjs targets) and no `require` condition or .cjs target in `exports`. Found from the app's node_modules or
+ * a parent's (a workspace). require() of one fails when app.config loads.
+ */
+function esmOnlyRequires(appConfig: string, appDir: string): string[] {
+  const names = [...appConfig.matchAll(/\brequire\(\s*["']([^"'./][^"']*)["']\s*\)/g)]
+    .map(([, spec]) => (spec!.startsWith("@") ? spec!.split("/").slice(0, 2) : spec!.split("/").slice(0, 1)).join("/"))
+    .filter((name) => !name.startsWith("node:"));
+  const out: string[] = [];
+  for (const name of [...new Set(names)]) {
+    let manifest = null as { type?: string; main?: string; exports?: unknown } | null;
+    for (let dir = appDir; ; dir = dir.split("/").slice(0, -1).join("/")) {
+      const path = `${dir ? `${dir}/` : ""}node_modules/${name}/package.json`;
+      try {
+        if (files.exists(path)) {
+          manifest = JSON.parse(files.read(path)) as typeof manifest;
+          break;
+        }
+      } catch {
+        break;
+      }
+      if (!dir) break;
+    }
+    if (!manifest) continue;
+    const exportsText = JSON.stringify(manifest.exports ?? null);
+    const commonJs = /"require"\s*:/.test(exportsText) || /\.cjs"/.test(exportsText) || /\.cjs$/.test(manifest.main ?? "");
+    const esm = manifest.type === "module" || (manifest.exports !== undefined && !/\.c?js"/.test(exportsText.replace(/\.cjs"/g, "")) && /\.mjs"/.test(exportsText));
+    if (esm && !commonJs) out.push(name);
+  }
+  return out;
+}
+
 /** A key as the object has it: an identifier, or a string literal's value; null for a computed key. */
 function decodedKey(pair: SgNode): string | null {
   const key = pair.field("key");
@@ -8619,6 +8702,12 @@ interface ConfigFacts {
   /** A next.config the model couldn't read: flagged with the keys it shows. */
   unreadConfig?: { file: string; line: number; why: string };
   unreadAllowedOrigins?: { file: string; line: number; why: string };
+  /** require()/import() calls with computed targets in next.config or the local files it loads. */
+  computedTargets?: { file: string; line: number; why: string }[];
+  /** CommonJS-only features the config uses through free names (module.require, require.main). */
+  commonJsOnly?: { name: string; line: number }[];
+  /** Packages app.config require()s that have only an ES module entry. */
+  esmOnlyRequires?: string[];
   /** next.config mentions serverActions.allowedOrigins, which isn't carried over (allowedOriginsFlag). */
   unreadableServerActions?: { line: number; why: string };
   runtimeFiles?: boolean;
@@ -9352,19 +9441,225 @@ function migrateNextConfig(
 function withoutCommonJsGlobals(text: string): string {
   if (!/\b(?:__dirname|__filename|require)\b/.test(text)) return text;
   const root = parse({ path: "app.config.ts", text }).root();
-  const declared = new Set([
-    ...root.findAll({ rule: { kind: "identifier", inside: { kind: "variable_declarator", field: "name" } } }),
-    ...root.findAll({ rule: { kind: "identifier", inside: { any: [{ kind: "required_parameter" }, { kind: "import_specifier" }, { kind: "import_clause" }] } } }),
-  ].map((id) => id.text()));
+  const declared = boundNames(root);
   const edits = root
     .findAll({ rule: { kind: "identifier", regex: "^__(?:dirname|filename)$" } })
     .filter((id) => !declared.has(id.text()))
     .map((id) => id.replace(id.text() === "__dirname" ? "import.meta.dirname" : "import.meta.filename"));
+  // app.config runs only when the app builds (the built server gets its evaluated options), so __dirname is the
+  // directory it's in, next.config's, as under `next build`.
   const out = edits.length ? root.commitEdits(edits) : text;
-  // A require() left in the config (inside the object, a function, a branch, require.resolve): app.config gets a
-  // real one, so every call behaves as it did in next.config: lazily, conditionally, from app.config's directory.
-  const requires = !declared.has("require") && root.find({ rule: { kind: "identifier", regex: "^require$" } });
-  return requires ? `import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);\n${out}` : out;
+  // A reference to the module's free `require` (top level, inside the object, a function, a branch,
+  // require.resolve): app.config gets a real one, so every such call behaves as it did in next.config: lazily,
+  // conditionally, from app.config's directory. Decided per reference, as JavaScript resolves names: a `require`
+  // bound in an inner scope (a parameter, a catch clause, a block's const) shadows only there; one bound at module
+  // scope (its own function, its own createRequire, an import, a hoisted var) means the config has its own, and
+  // nothing is added. The helper's name is one no identifier in the file has.
+  if (!freeRequireReferences(root).length) return out;
+  const taken = new Set(root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }, { kind: "type_identifier" }] } }).map((id) => id.text()));
+  let helper = "__nextToStartCreateRequire";
+  for (let n = 2; taken.has(helper); n++) helper = `__nextToStartCreateRequire${n}`;
+  return `import { createRequire as ${helper} } from "node:module";\nconst require = ${helper}(import.meta.url);\n${out}`;
+}
+
+/** Scope-creating node kinds, for resolving a name as JavaScript does. */
+const FUNCTION_SCOPES = ["function_declaration", "generator_function_declaration", "function_expression", "function", "generator_function", "arrow_function", "method_definition"];
+const BLOCK_SCOPES = ["statement_block", "for_statement", "for_in_statement", "switch_body", "catch_clause", "class_body"];
+
+/** Where a binding occurrence of an identifier puts its name: the scope node, or null when it isn't a binding. */
+function bindingScope(id: SgNode): SgNode | null {
+  const parent = id.parent();
+  if (!parent) return null;
+  const kind = String(parent.kind());
+  const same = (node: SgNode | null | undefined) => !!node && node.range().start.index === id.range().start.index && node.kind() === id.kind();
+  const enclosing = (kinds: string[], from: SgNode) => {
+    for (let node = from.parent(); node; node = node.parent()) if (kinds.includes(String(node.kind())) || node.kind() === "program") return node;
+    return null;
+  };
+  const isNode = (node: SgNode | null | undefined, other: SgNode) =>
+    !!node && node.range().start.index === other.range().start.index && node.range().end.index === other.range().end.index && node.kind() === other.kind();
+  // Climb out of destructuring patterns to the declaring construct. A default value on the way (`{ a = require }`,
+  // `(r = require) => …`) is a reference, not a binding.
+  let site: SgNode = id;
+  let up: SgNode | null = parent;
+  for (;;) {
+    const upKind = String(up?.kind() ?? "");
+    if (["assignment_pattern", "object_assignment_pattern"].includes(upKind) && isNode(up!.field("right"), site)) return null;
+    if (["required_parameter", "optional_parameter"].includes(upKind) && isNode(up!.field("value"), site)) return null;
+    if (!up || !["object_pattern", "array_pattern", "pair_pattern", "assignment_pattern", "rest_pattern", "shorthand_property_identifier_pattern", "object_assignment_pattern"].includes(upKind)) break;
+    // A pair's key (`{ require: r }`) names a property, not a binding.
+    if (upKind === "pair_pattern" && isNode(up.field("key"), site)) return null;
+    site = up;
+    up = up.parent();
+  }
+  const upKind = String(up?.kind() ?? "");
+  // for (var require of …), for (const { require } in …): a declaration; for (require of …) assigns.
+  if (upKind === "for_in_statement" && isNode(up!.field("left"), site)) {
+    const declared = up!.field("kind")?.text();
+    if (!declared) return null;
+    if (declared !== "var") return up;
+    const scope = enclosing(FUNCTION_SCOPES, up!);
+    return scope?.kind() === "program" ? scope : (scope?.field("body") ?? scope);
+  }
+  if (upKind === "variable_declarator" && (same(up?.field("name")) || site !== id)) {
+    const declaration = up?.parent();
+    const isVar = declaration?.kind() === "variable_declaration";
+    if (!isVar) return enclosing(BLOCK_SCOPES, declaration!);
+    // A function's var lives in its body: a parameter's default value doesn't see it.
+    const scope = enclosing(FUNCTION_SCOPES, declaration!);
+    return scope?.kind() === "program" ? scope : (scope?.field("body") ?? scope);
+  }
+  if (["function_declaration", "generator_function_declaration", "class_declaration"].includes(kind) && same(parent.field("name"))) return enclosing([...BLOCK_SCOPES, ...FUNCTION_SCOPES], parent);
+  if (["function_expression", "function", "generator_function", "class"].includes(kind) && same(parent.field("name"))) return parent;
+  if (["formal_parameters", "required_parameter", "optional_parameter"].includes(upKind) || ["formal_parameters", "required_parameter", "optional_parameter"].includes(kind)) return enclosing(FUNCTION_SCOPES, site);
+  if (kind === "arrow_function" && same(parent.field("parameter"))) return parent;
+  if (kind === "catch_clause" || upKind === "catch_clause") return enclosing(["catch_clause"], site) ?? parent;
+  if (["import_specifier", "import_clause", "namespace_import"].includes(kind)) return enclosing([], parent);
+  return null;
+}
+
+/** The references to `require` that resolve to the module's free (unbound) `require`. */
+function freeRequireReferences(root: SgNode): SgNode[] {
+  const occurrences = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }, { kind: "shorthand_property_identifier_pattern" }], regex: "^require$" } });
+  const scopes: SgNode[] = [];
+  const references: SgNode[] = [];
+  for (const id of occurrences) {
+    // `const { require } = …` binds it; `({ require })` in an expression reads it.
+    const scope = id.kind() === "shorthand_property_identifier" ? null : bindingScope(id);
+    if (scope) scopes.push(scope);
+    else references.push(id);
+  }
+  const contains = (outer: SgNode, inner: SgNode) => outer.range().start.index <= inner.range().start.index && outer.range().end.index >= inner.range().end.index;
+  return references.filter((ref) => !scopes.some((scope) => contains(scope, ref)));
+}
+
+/** What rewrites() `fallback` rules become: not applied yet (the build warns too, with the rules it got). */
+const FALLBACK_REWRITES_GAP =
+  "next.config's rewrites() returns `fallback` rules: the migrated app doesn't apply them yet. Next.js runs them when no page, file or dynamic route serves the URL; here that URL answers 404. Serve those paths with a page or route (a catch-all), or proxy.ts.";
+
+/** A `fallback` key in next.config's rewrites (a method, a property, a function it's assigned): flagged by line. */
+function fallbackRewriteFlags(root: SgNode, file: string): { file: string; line: number; why: string }[] {
+  const inRewrites = (node: SgNode) => {
+    for (let up = node.parent(); up; up = up.parent()) {
+      const kind = String(up.kind());
+      const name = kind === "method_definition" ? up.field("name")?.text() : kind === "pair" ? up.field("key")?.text() : kind === "variable_declarator" || kind === "function_declaration" ? up.field("name")?.text() : undefined;
+      if (name !== undefined && name.replace(/^["']|["']$/g, "") === "rewrites") return true;
+    }
+    return false;
+  };
+  return root
+    .findAll({ rule: { any: [{ kind: "pair" }, { kind: "shorthand_property_identifier" }] } })
+    .filter((node) => (node.kind() === "pair" ? node.field("key")?.text().replace(/^["']|["']$/g, "") : node.text()) === "fallback" && inRewrites(node))
+    .map((node) => ({ file, line: node.range().start.line + 1, why: FALLBACK_REWRITES_GAP }));
+}
+
+/** A headers() rule whose header name has a param in it: not sent (a request would choose the name). */
+const PARAM_HEADER_KEY_GAP =
+  "next.config's headers() names a header with a param in it: the migrated app doesn't send that header. Next.js fills the name from the request, which lets a request choose the header's name (set-cookie, location, an internal header); write the name out.";
+
+/** Each `key` in next.config's headers() whose literal name has a param in it (`key: "x-:name"`), by line. */
+function paramHeaderKeyFlags(root: SgNode, file: string): { file: string; line: number; why: string }[] {
+  const inHeaders = (node: SgNode) => {
+    for (let up = node.parent(); up; up = up.parent()) {
+      const kind = String(up.kind());
+      const name = kind === "method_definition" ? up.field("name")?.text() : kind === "pair" ? up.field("key")?.text() : kind === "variable_declarator" || kind === "function_declaration" ? up.field("name")?.text() : undefined;
+      if (name !== undefined && name.replace(/^["']|["']$/g, "") === "headers") return true;
+    }
+    return false;
+  };
+  return root
+    .findAll({ rule: { kind: "pair" } })
+    .filter((pair) => {
+      const value = pair.field("value");
+      return pair.field("key")?.text().replace(/^["']|["']$/g, "") === "key" && (value?.kind() === "string" || value?.kind() === "template_string") && /:[A-Za-z_]/.test(value.text()) && inHeaders(pair);
+    })
+    .map((pair) => ({ file, line: pair.range().start.line + 1, why: PARAM_HEADER_KEY_GAP }));
+}
+
+/** What a branch on the production server's phase becomes: it never runs (the config is called only at build). */
+const SERVER_PHASE_GAP =
+  "next.config reads the production server's phase (PHASE_PRODUCTION_SERVER, \"phase-production-server\"), and that branch won't run: the migrated app calls the config once, when it builds, with PHASE_PRODUCTION_BUILD (PHASE_DEVELOPMENT_SERVER in vite dev), and the built server uses that result, as Next.js's standalone output does. Under `next start`, Next.js loads it again with this phase for its server's own options (its headers(), redirects(), rewrites() and env still come from the build, as here). Move what the branch sets into the build's, or read the value at request time in the app.";
+
+/** Every line where next.config reads PHASE_PRODUCTION_SERVER, by its constant or its string value. */
+function serverPhaseFlags(root: SgNode, file: string): { file: string; line: number; why: string }[] {
+  const lines = new Set<number>();
+  for (const node of root.findAll({ rule: { any: [{ kind: "identifier", regex: "^PHASE_PRODUCTION_SERVER$" }, { kind: "property_identifier", regex: "^PHASE_PRODUCTION_SERVER$" }, { kind: "string_fragment", regex: "^phase-production-server$" }] } })) {
+    const parent = String(node.parent()?.kind() ?? "");
+    // Its import or destructuring from next/constants names it; a use reads it.
+    if (["import_specifier", "pair_pattern"].includes(parent)) continue;
+    if (node.kind() === "property_identifier" && parent !== "member_expression") continue;
+    lines.add(node.range().start.line + 1);
+  }
+  return [...lines].sort((a, b) => a - b).map((line) => ({ file, line, why: SERVER_PHASE_GAP }));
+}
+
+/** CommonJS features app.config.ts, an ES module, doesn't have, used through the module's free names. */
+function commonJsOnlyUses(root: SgNode): { name: string; line: number }[] {
+  const uses: { name: string; line: number }[] = [];
+  const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
+  const line = (node: SgNode) => node.range().start.line + 1;
+  // CommonJS's module, unless the config binds its own; and names it's copied to (`const m = module`).
+  const aliases = new Set<string>();
+  if (!boundNames(root).has("module")) aliases.add("module");
+  for (const declarator of root.findAll({ rule: { kind: "variable_declarator" } })) {
+    const value = declarator.field("value");
+    const name = declarator.field("name");
+    if (value?.kind() !== "identifier" || value.text() !== "module" || !aliases.has("module") || !name) continue;
+    if (name.kind() === "identifier") aliases.add(name.text());
+    // const { require: r, id } = module: each key is a read of module's property.
+    if (name.kind() === "object_pattern")
+      for (const part of name.children()) {
+        const key = part.kind() === "pair_pattern" ? part.field("key")?.text().replace(/^["'`]|["'`]$/g, "") : part.kind() === "shorthand_property_identifier_pattern" ? part.text() : part.kind() === "object_assignment_pattern" ? part.field("left")?.text() : undefined;
+        if (key && key !== "exports") uses.push({ name: `module.${key}`, line: line(part) });
+      }
+  }
+  // module.x, module?.x, module["x"], module[`x`] (and require.main, require["main"] through the free require).
+  const property = (node: SgNode): string | undefined => {
+    if (node.kind() === "member_expression") return node.field("property")?.text();
+    const index = node.field("index");
+    if (!index) return undefined;
+    if (["string", "template_string"].includes(String(index.kind())) && !index.children().some((part) => part.kind() === "template_substitution"))
+      return index.children().find((part) => part.kind() === "string_fragment")?.text() ?? "";
+    return `[${index.text()}]`;
+  };
+  for (const access of root.findAll({ rule: { any: [{ kind: "member_expression" }, { kind: "subscript_expression" }] } })) {
+    const object = access.field("object");
+    if (object?.kind() !== "identifier") continue;
+    const key = property(access);
+    if (key === undefined) continue;
+    const named = (base: string) => (key.startsWith("[") ? `${base}${key}` : `${base}.${key}`);
+    if (aliases.has(object.text()) && key !== "exports")
+      uses.push({ name: object.text() === "module" ? named("module") : `${named("module")} (through ${object.text()})`, line: line(access) });
+    if (object.text() === "require" && key === "main" && free.has(object.range().start.index)) uses.push({ name: "require.main", line: line(access) });
+  }
+  return uses.sort((a, b) => a.line - b.line);
+}
+
+/** Every name the module binds anywhere: declarations, imports, parameters, catch clauses, destructuring. */
+function boundNames(root: SgNode): Set<string> {
+  const names = new Set<string>();
+  const binders = ["function_declaration", "generator_function_declaration", "class_declaration", "function_expression", "class"];
+  for (const id of root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier_pattern" }] } })) {
+    const parent = id.parent();
+    if (!parent) continue;
+    const kind = String(parent.kind());
+    const isField = (field: string) => {
+      const node = parent.field(field);
+      return !!node && node.range().start.index === id.range().start.index && node.kind() === id.kind();
+    };
+    // A default value (`(dir = __dirname) => …`, `{ a = __dirname }`) reads the name.
+    if ((["assignment_pattern", "object_assignment_pattern"].includes(kind) && isField("right")) || (["required_parameter", "optional_parameter"].includes(kind) && isField("value"))) continue;
+    if (
+      (kind === "variable_declarator" && isField("name")) ||
+      (binders.includes(kind) && isField("name")) ||
+      id.kind() === "shorthand_property_identifier_pattern" ||
+      ["import_specifier", "import_clause", "namespace_import", "formal_parameters", "required_parameter", "optional_parameter", "catch_clause", "array_pattern", "rest_pattern", "assignment_pattern", "pair_pattern"].includes(kind) ||
+      (kind === "arrow_function" && isField("parameter")) ||
+      (kind === "for_in_statement" && isField("left") && !!parent.field("kind"))
+    )
+      names.add(id.text());
+  }
+  return names;
 }
 
 const CONFIG_FUNCTION_KINDS = [
@@ -9374,9 +9669,10 @@ const CONFIG_FUNCTION_KINDS = [
 ];
 
 /**
- * A CommonJS next.config's top-level `const x = require("m")` and `const { a, b: c } = require("m")`
- * as imports, since app.config.ts is an ES module: next/constants goes to its stand-in, other
- * next/* modules and the wrappers' packages go (as their imports do). Other shapes stay.
+ * A CommonJS next.config's top-level `const x = require("m")` of next/* modules and of the wrappers' packages
+ * goes (as their imports do), and `require("next/constants")` becomes an import of its stand-in, a TypeScript
+ * module only an import loads. Every other require() stays a call: app.config gets a real require
+ * (withoutCommonJsGlobals), so it runs as it did in next.config.
  */
 function requiresAsImports(
   root: SgNode,
@@ -9384,6 +9680,8 @@ function requiresAsImports(
   wrappers: readonly string[],
 ): TextEdit[] {
   const edits: TextEdit[] = [];
+  // Only calls of the module's free require: a require the config binds itself does what it does.
+  const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
   for (const child of root.children()) {
     if (
       child.kind() !== "lexical_declaration" &&
@@ -9399,7 +9697,8 @@ function requiresAsImports(
     if (
       !name ||
       value?.kind() !== "call_expression" ||
-      value.field("function")?.text() !== "require"
+      value.field("function")?.text() !== "require" ||
+      !free.has(value.field("function")!.range().start.index)
     )
       continue;
     const arg = value
@@ -9436,11 +9735,10 @@ function requiresAsImports(
       });
       if (names.every(Boolean)) clause = `{ ${names.join(", ")} }`;
     }
-    if (!clause) continue;
-    const from = source === "next/constants" ? constantsImport : source;
+    if (!clause || source !== "next/constants") continue;
     edits.push({
       ...range(child),
-      text: `import ${clause} from ${JSON.stringify(from)};`,
+      text: `import ${clause} from ${JSON.stringify(constantsImport)};`,
     });
   }
   return edits;
@@ -9593,6 +9891,8 @@ function dropUnused(text: string, droppedWrappers: readonly string[] = []): stri
 }
 
 interface ViteConfigInput {
+  /** The module the built server's config comes from (app.config, or app.runtime.config without build-only plugins). */
+  runtimeConfig?: string;
   facts: ConfigFacts;
   buildStatements: string[];
   buildImports: string[];
@@ -9725,6 +10025,7 @@ function viteConfigText({
   serverFileAssetPackages,
   nextPeers,
   clientReferenceFiles,
+  runtimeConfig = "./app.config",
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -9770,6 +10071,7 @@ function viteConfigText({
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
     'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
     ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : []),
+    'import { nextConfigAtBuild } from "./src/start/next-config-at-build";',
   ];
   const plugins = [
     "forwardedHeadersDev()",
@@ -9778,6 +10080,8 @@ function viteConfigText({
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
+    // next.config's runtime options, evaluated once as the app builds, as Next.js does (src/start/next-config-at-build.ts).
+    `nextConfigAtBuild(() => import(${JSON.stringify(runtimeConfig)}))`,
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
     "sourceModuleUrls()",
@@ -10725,6 +11029,9 @@ export default createServerEntry({
   },
 });
 `;
+
+/** next.config as the built server uses it: evaluated once when the app builds (src/start/next-config-at-build.ts). */
+const NEXT_CONFIG_AT_BUILD = "virtual:next-to-start/config";
 
 const basePathMiddlewareText = (configImport: string) => `// Nitro normally redirects an unmounted URL into its baseURL before Start can see it.
 import appConfig from ${JSON.stringify(configImport)};
