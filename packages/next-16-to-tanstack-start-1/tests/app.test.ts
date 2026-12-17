@@ -1115,6 +1115,17 @@ test("a dynamic Next import inside a server action is rewritten before wrapping 
   assert.doesNotMatch(actions, /^import (?!type\b).*\.next-action-implementation\.server"/m);
 });
 
+// A rest parameter takes every argument: a .bind() value and a form's FormData both reach it.
+test("an action with a rest parameter passes on every argument", async () => {
+  const out = await migrate({
+    "app/actions.ts": `"use server";\n\nexport async function record(...args: unknown[]) {\n  return args.length;\n}\nexport async function pair(label: string, ...rest: unknown[]) {\n  return label + rest.length;\n}\nexport async function one(formData: FormData) {\n  return formData.get("a");\n}\n`,
+  });
+  const actions = out["app/actions.ts"]!;
+  assert.match(actions, /serverAction<typeof implementation\["record"\]>\(record\$fn, Infinity, record\$action\);/);
+  assert.match(actions, /serverAction<typeof implementation\["pair"\]>\(pair\$fn, Infinity, pair\$action\);/);
+  assert.match(actions, /serverAction<typeof implementation\["one"\]>\(one\$fn, 1, one\$action\);/);
+});
+
 test("an action built by a library call is a server action that passes on every argument", async () => {
   const out = await migrate({
     "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,

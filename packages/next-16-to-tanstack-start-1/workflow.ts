@@ -6326,6 +6326,8 @@ interface ServerActionExport {
 
 function parameterCount(params: SgNode): number {
   if (params.kind() === "identifier") return 1;
+  // (...args): every argument the call has (a .bind() value, a form's FormData) goes to the server.
+  if (params.children().some((c) => c.kind() === "rest_pattern" || c.field("pattern")?.kind() === "rest_pattern")) return Infinity;
   return params
     .children()
     .filter(
