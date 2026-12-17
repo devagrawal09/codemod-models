@@ -9910,10 +9910,39 @@ return ${config.trimEnd()};
 `;
 }
 
+/** Inferred runtime files per directory a build copies before it stops and asks for review. */
+const RUNTIME_FILES_PER_DIRECTORY = 256;
+
+/**
+ * The per-directory limit vite.config starts with: the default, or, when a directory the app reads
+ * already holds more matching files (a blog's posts), twice the largest such directory, so the app
+ * builds as it does on Next.js and the limit still catches a directory that grows past what was reviewed.
+ */
+function runtimeFilesLimit(reads: readonly FromStep<RuntimeAssetRead>[]): { limit: number; largest?: { key: string; files: number } } {
+  const matched = new Map<string, Set<string>>();
+  for (const read of reads) {
+    const key = read.packageDirectory ?? read.directory ?? read.file;
+    if (!key) continue;
+    const files = matched.get(key) ?? new Set<string>();
+    for (const file of read.files) files.add(file);
+    matched.set(key, files);
+  }
+  let largest: { key: string; files: number } | undefined;
+  for (const [key, files] of matched) if (files.size > (largest?.files ?? RUNTIME_FILES_PER_DIRECTORY)) largest = { key, files: files.size };
+  if (!largest) return { limit: RUNTIME_FILES_PER_DIRECTORY };
+  return { limit: Math.ceil((largest.files * 2) / RUNTIME_FILES_PER_DIRECTORY) * RUNTIME_FILES_PER_DIRECTORY, largest };
+}
+
 function runtimeFileReadsText(reads: readonly FromStep<RuntimeAssetRead>[], workspaceDepth: number, traceRoutes: readonly string[]): string {
+  const { limit, largest } = runtimeFilesLimit(reads);
+  const raised = largest
+    ? `// ${largest.key}/ held ${largest.files} matching files at migration, over the default of ${RUNTIME_FILES_PER_DIRECTORY} per directory: the limit
+// leaves room for it to double. The [runtime files] lines of the build log list what ships; review them.
+`
+    : "";
   return `// Select server inputs at build time, not at migration time.
 // Only raise the inference limit after reviewing the directory. Use include for intentional extra data.
-const runtimeFiles = { maxFilesPerDirectory: 256, include: [] as string[], onLimit: "error" as "error" | "warn" };
+${raised}const runtimeFiles = { maxFilesPerDirectory: ${limit}, include: [] as string[], onLimit: "error" as "error" | "warn" };
 type RuntimeRead = { module: string; call: string; argument: string; file?: string; directory?: string; extension?: string;
   glob?: "cwd" | "pattern"; listing?: string; moduleRelative?: boolean; packagePrefix?: string; packageDirectory?: string; require?: boolean };
 const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
@@ -10206,7 +10235,7 @@ function runtimeFileReads(): Plugin {
           this.error("[runtime files] " + read.argument + " isn't an argument of " + read.call + " in runtimeReads in vite.config.ts");
         for (const node of matches) {
           const text = code.slice(node.start, node.end);
-          const arg = argument >= 0 ? (node.arguments as SyntaxNode[] | undefined)?.[argument] : undefined;
+          const arg = argument >= 0 ? syntaxArguments(node)[argument] : undefined;
           const argText = arg ? code.slice(arg.start, arg.end) : "";
           let replacement: string;
           if (read.packagePrefix && read.packageDirectory) {
@@ -10427,10 +10456,14 @@ export function __nextToStartLoadPackage(request, files, sync) {
 const SYNTAX_MATCHES = String.raw`
 // Reads the migration planned, found by their syntax rather than their text: the app's formatter may have
 // changed a module's quotes, spacing, line breaks or parentheses since the migration read it.
-type SyntaxNode = { type: string; start: number; end: number; arguments?: unknown; callee?: unknown; expression?: unknown; [key: string]: unknown };
+type SyntaxNode = { type: string; start: number; end: number; arguments?: unknown; source?: unknown; callee?: unknown; expression?: unknown; [key: string]: unknown };
 type SyntaxParse = (code: string, options: { lang: "js" | "jsx" | "ts" | "tsx" }) => unknown;
 type SyntaxEdit = { start: number; end: number; text: string };
-const syntaxLang = (file: string) => (file.endsWith(".tsx") ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : file.endsWith(".jsx") ? "jsx" : "js");
+// Next.js compiles JSX in .js and .mjs modules too, so every JavaScript module is read as JSX.
+const syntaxLang = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : "jsx");
+// import(...) is an ImportExpression in ESTree: its argument is source, not arguments.
+const syntaxArguments = (node: SyntaxNode): SyntaxNode[] =>
+  node.type === "ImportExpression" ? [node.source as SyntaxNode] : ((node.arguments as SyntaxNode[] | undefined) ?? []);
 const unparenthesized = (node: SyntaxNode): SyntaxNode =>
   node.type === "ParenthesizedExpression" ? unparenthesized(node.expression as SyntaxNode) : node;
 function syntaxKey(node: SyntaxNode): string {
@@ -10474,7 +10507,7 @@ function syntaxArgumentIndex(parse: SyntaxParse, snippet: string, argument: stri
   const call = syntaxExpression(parse, snippet, file);
   const target = syntaxExpression(parse, argument, file);
   if (!call || !target) return -1;
-  return ((call.arguments as SyntaxNode[] | undefined) ?? []).findIndex((arg) => syntaxKey(arg) === syntaxKey(target));
+  return syntaxArguments(call).findIndex((arg) => syntaxKey(arg) === syntaxKey(target));
 }
 function applySyntaxEdits(code: string, edits: SyntaxEdit[]): string {
   let out = code;

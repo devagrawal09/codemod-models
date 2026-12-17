@@ -1092,6 +1092,38 @@ export async function GET() { return Response.json(await readdir(join(process.cw
   });
 });
 
+test("builds as generated, as next build does: a read directory already over 256 files, JSX in an .mjs module, a template-string import() of a workspace package", options, async () => {
+  // nodejs.org: next build passes; the migrated build stopped at the per-directory limit (1296 pages), at
+  // the server-function page scan reading lib .mjs as plain JS, and at runtimeReads' import(...) argument.
+  const content: Record<string, string> = {};
+  for (let i = 0; i < 300; i++) content[`content/p${i}.md`] = `post ${i}`;
+  await builtApp({
+    "package.json": JSON.stringify({ ...JSON.parse(manifest("builds-as-generated")), workspaces: ["packages/*"], dependencies: { ...JSON.parse(manifest("x")).dependencies, msgs: "*" } }),
+    "packages/msgs/package.json": JSON.stringify({ name: "msgs", version: "1.0.0", type: "module", exports: { "./*": ["./src/*", "./src/*.json"] } }),
+    "packages/msgs/src/locales/en.json": JSON.stringify({ hi: "hello in en" }),
+    "app/layout.tsx": documentLayout,
+    "lib.mjs": "export function Hello() {\n  return <b>hello from .mjs</b>;\n}\n",
+    "app/page.tsx": `import { Hello } from "../lib.mjs";\nexport default function Home() {\n  return <Hello />;\n}\n`,
+    "app/posts/[slug]/page.tsx": `import { readFile } from "node:fs/promises";\nimport { join } from "node:path";\nexport default async function Post({ params }: { params: Promise<{ slug: string }> }) {\n  const { slug } = await params;\n  const text = await readFile(join(process.cwd(), "content", \`\${slug}.md\`), "utf8");\n  return <pre>{text}</pre>;\n}\n`,
+    "app/msgs/[lang]/page.tsx": `export default async function Page({ params }: { params: Promise<{ lang: string }> }) {\n  const { lang } = await params;\n  const { default: messages } = await import(\`msgs/locales/\${lang}.json\`);\n  return <p>{messages.hi}</p>;\n}\n`,
+    ...content,
+  }, async dir => {
+    const config = readFileSync(join(dir, "vite.config.ts"), "utf8");
+    assert.match(config, /\/\/ content\/ held 300 matching files at migration[^]*?const runtimeFiles = \{\s*maxFilesPerDirectory: 768,/);
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const home: Response = await request(origin, "/");
+      assert.equal(home.status, 200, home.body.slice(0, 300));
+      assert.match(home.body, /<b>hello from \.mjs<\/b>/);
+      const post: Response = await request(origin, "/posts/p299");
+      assert.equal(post.status, 200, post.body.slice(0, 300));
+      assert.match(post.body, /<pre>post 299<\/pre>/);
+      const msgs: Response = await request(origin, "/msgs/en");
+      assert.equal(msgs.status, 200, msgs.body.slice(0, 300));
+      assert.match(msgs.body, /<p>hello in en<\/p>/);
+    });
+  });
+});
+
 test("runtime file inference uses parent repo excludes and falls back when Git is missing or broken", options, async () => {
   const gitOnly = ["info.txt", "global.txt"];
   const ignored = ["root.txt", "nested/hide.txt", "tracked.txt", "parent.txt"];

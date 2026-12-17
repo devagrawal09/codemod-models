@@ -90,7 +90,8 @@ interface Node {
 }
 
 const RUNTIME = "server-function-pages-runtime";
-const langOf = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : file.endsWith(".jsx") ? "jsx" : "js");
+// Next.js compiles JSX in .js and .mjs modules too, so every JavaScript module is read as JSX.
+const langOf = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : "jsx");
 const nameOf = (node: unknown): string | null => {
   const n = node as Node | null;
   return !n ? null : n.type === "Identifier" ? (n.name as string) : n.type === "Literal" ? String(n.value) : null;
