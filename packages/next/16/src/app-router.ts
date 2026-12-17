@@ -442,6 +442,94 @@ export function proxyFile(app: AppRouterApp): ConventionFile {
   return selectConvention(app, found, "Next.js only allows one request boundary");
 }
 
+/** Copy a value understood by Next's extractExportedConstValue, preserving literal escapes. */
+function staticConst(node: SgNode | null): string | null {
+  if (!node) return null;
+  const children = node.children().filter(child => child.isNamed() && child.kind() !== "comment");
+  switch (node.kind()) {
+    case "string":
+    case "true":
+    case "false":
+    case "null":
+    case "regex":
+      return node.text();
+    case "number":
+      return node.text().endsWith("n") ? null : node.text();
+    case "identifier":
+    case "undefined":
+      return node.text() === "undefined" ? "void 0" : null;
+    case "template_string":
+      return children.some(child => child.kind() === "template_substitution") ? null : node.text();
+    case "parenthesized_expression":
+    case "as_expression":
+    case "satisfies_expression":
+      return staticConst(children[0] ?? null);
+    case "type_assertion":
+      return staticConst(children.at(-1) ?? null);
+    case "array": {
+      // Keep commas for holes, which Next reads as undefined.
+      const elements = node.children().filter(child => child.kind() !== "comment").map(child =>
+        child.isNamed() ? staticConst(child) : child.text());
+      return elements.some(element => element === null) ? null : elements.join("");
+    }
+    case "object": {
+      const properties: string[] = [];
+      for (const child of children) {
+        if (child.kind() !== "pair") return null;
+        const key = child.field("key");
+        const value = staticConst(child.field("value"));
+        if (!key || !["property_identifier", "string"].includes(String(key.kind())) || value === null) return null;
+        properties.push(`${key.text()}:${value}`);
+      }
+      return `{${properties.join(",")}}`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The selected request module's handler name and static config; never read its runtime config. */
+export function proxyModule(file: string): { handler: "proxy" | "middleware"; config: string | null; flag: Flag | null } {
+  const handler = file.split("/").at(-1)!.startsWith("middleware.") ? "middleware" : "proxy";
+  const root = parse({ path: file, text: files.read(file), language: languageOfPath(file) ?? "tsx" }).root();
+  // Let the app's compiler diagnose invalid syntax rather than claiming the export is absent.
+  const pending = [root];
+  while (pending.length) {
+    const node = pending.pop()!;
+    const children = node.children();
+    if (node.kind() === "ERROR" || (!children.length && node.kind() !== "program" && node.text() === ""))
+      return { handler, config: null, flag: null };
+    pending.push(...children);
+  }
+  const exports = findExports(root).filter(entry => !/^export\s+type\b/.test(entry.node.text()) &&
+    !/^(?:interface_declaration|type_alias_declaration)$/.test(entry.valueNode?.kind() ?? ""));
+  const cannotBeHandler = new Set([
+    "array", "class", "class_declaration", "false", "null", "number", "object",
+    "regex", "string", "template_string", "true", "undefined",
+  ]);
+  const mayBeHandler = (value: SgNode | null) => {
+    let node = value;
+    while (node && ["as_expression", "satisfies_expression", "parenthesized_expression", "type_assertion"].includes(String(node.kind()))) {
+      const children = node.children().filter(child => child.isNamed() && child.kind() !== "comment");
+      node = (node.kind() === "type_assertion" ? children.at(-1) : children[0]) ?? null;
+    }
+    // Re-exports and computed values cannot be proven here. The generated pipeline
+    // requires a function at startup; it must never fall through with no handler.
+    return !node || !cannotBeHandler.has(String(node.kind()));
+  };
+  if (!exports.some(entry => (entry.name === handler || entry.name === "default") && mayBeHandler(entry.valueNode)))
+    throw new Error(`${file}: Next.js requires a named ${handler} or default request handler export. Nothing was written`);
+
+  const entry = exports.find(entry => entry.name === "config");
+  const declaration = entry?.node.field("declaration");
+  const config = declaration?.kind() === "lexical_declaration" && declaration.child(0)?.text() === "const"
+    ? staticConst(entry?.valueNode ?? null) : null;
+  const flag = config === null && (entry || root.children().some(child => child.kind() === "export_statement" && child.child(1)?.kind() === "*"))
+    ? { file, line: (entry?.node.range().start.line ?? 0) + 1, why: "config.matcher is not a statically readable, directly exported const config; the request boundary matches all paths, as in Next.js" }
+    : null;
+  return { handler, config, flag };
+}
+
 /** The instrumentation file, relative to the target; null without one. */
 export function instrumentationFile(app: AppRouterApp): ConventionFile {
   const found = conventionFiles(app, ["instrumentation"]);

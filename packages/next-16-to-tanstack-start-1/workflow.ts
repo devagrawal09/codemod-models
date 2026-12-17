@@ -444,7 +444,7 @@ export default async function nextToTanStackStart({
     shell({ cwd: app.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
   );
   await step("Check the request boundary and instrumentation Next.js runs are both moved", () =>
-    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout, code.instrumentation));
+    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout));
 
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => {
     const contested = code.wholeFileWrites.find((file) => otherWrites.includes(file));
@@ -459,7 +459,6 @@ export default async function nextToTanStackStart({
     const created = written.filter((path) => !pathExists(path));
     commitChanges([
       ...plannedChanges,
-      ...(code.instrumentation ? [replaceWholeFile(code.instrumentation.path, code.instrumentation.text)] : []),
       ...dockerfiles.outputs.flatMap((dockerfile) =>
         dockerfile.replaced.map(({ path, text }) =>
           replaceWholeFile(path, text),
@@ -1392,13 +1391,12 @@ function otherEndingStop(candidates: readonly string[], what: string, why: strin
 
 /**
  * Re-read the actual config and disk instead of trusting inventory or writer facts. Compare the candidate
- * to the generated request and startup wiring, and the instrumentation replacement the write step will use.
+ * to the generated server entry and Nitro plugins that the write step will use.
  */
 function checkConventionFilesMoved(
   app: Pick<NextApp, "dir">,
   changes: readonly CommitChange[],
   physical: string | undefined,
-  instrumentation: { path: string; text: string } | null,
 ): { checked: string[] } {
   const { pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
   const uncertain = pageExtensionsUnknown ?? pageExtensionsAssumed;
@@ -1427,6 +1425,7 @@ function checkConventionFilesMoved(
   const server = generated("src/server.ts");
   const pipeline = generated(`${STAND_INS_DIR}/proxy-pipeline.ts`);
   const staticEntry = generated(`${STAND_INS_DIR}/static-proxy-entry.ts`);
+  const instrumentation = generated(INSTRUMENTATION_ENTRY);
   const viteConfigs = ["vite.config.ts", "vite.config.mts"].flatMap(path => {
     const config = generated(path);
     return config ? [config] : [];
@@ -1467,19 +1466,18 @@ function checkConventionFilesMoved(
     throw new Error("The migration planned a request boundary where Next.js runs none. Nothing was written");
   }
   if (hook) {
-    const root = instrumentation?.path === hook ? parse({ path: hook, text: instrumentation.text, language: "tsx" }).root() : null;
-    const pluginNames = root?.children().filter(statement => statement.kind() === "import_statement" &&
-      statement.field("source")?.text().slice(1, -1) === "nitro")
-      .flatMap(statement => statement.findAll({ rule: { kind: "import_specifier" } }))
-      .filter(spec => spec.field("name")?.text() === "definePlugin")
-      .map(spec => (spec.field("alias") ?? spec.field("name"))?.text());
-    const exportsPlugin = root?.children().some(statement => {
-      const value = statement.field("value");
-      return statement.kind() === "export_statement" && statement.children().some(child => child.kind() === "default") &&
-        value?.kind() === "call_expression" && pluginNames?.includes(value.field("function")?.text());
-    });
-    if (!exportsPlugin || !hasPlugin(fromApp(app, hook)))
-      stop(hook, "instrumentation file", "the planned Nitro plugins and rewrites do not register it");
+    const source = relativePath(at(INSTRUMENTATION_ENTRY), hook);
+    const callback = instrumentation?.find("export default definePlugin($CALLBACK);")?.getMatch("CALLBACK");
+    const calls = callback?.findAll({ rule: { kind: "call_expression" } }) ?? [];
+    const loadsSource = calls.some(call => call.field("function")?.text() === "import" &&
+      call.field("arguments")?.children().some(arg => arg.kind() === "string" && arg.text().slice(1, -1) === source) &&
+      call.ancestors().some(node => node.kind() === "variable_declarator" && node.field("name")?.text() === "hooks"));
+    if (!hasPlugin(INSTRUMENTATION_ENTRY) || !importsFrom(instrumentation, "nitro", "{ definePlugin }") ||
+        !loadsSource ||
+        !calls.some(call => call.field("function")?.text() === "hooks.register" && call.parent()?.kind() === "await_expression") ||
+        !calls.some(call => call.field("function")?.text() === "nitroApp.hooks.hook") ||
+        !calls.some(call => call.field("function")?.text() === "hooks.onRequestError"))
+      stop(hook, "instrumentation file", "the planned Nitro startup plugin does not load and register it");
   } else if (instrumentation) {
     throw new Error("The migration planned instrumentation where Next.js runs none. Nothing was written");
   }
@@ -2261,6 +2259,7 @@ function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitCo
 /** Start's source directory, and where the stand-ins for next/* modules go, both under the app. */
 const START_SRC = "src";
 const STAND_INS_DIR = `${START_SRC}/start`;
+const INSTRUMENTATION_ENTRY = `${STAND_INS_DIR}/instrumentation-entry.ts`;
 /** The folder of this package the stand-ins are copied from, and the one that is only written for router tests. */
 const STAND_IN_TEMPLATES = "stand-ins";
 const TEST_ROUTER_FILE = "next/test-router.tsx";
@@ -3381,7 +3380,6 @@ function standInModules(
 
 /** What `appCode` found in the modules it rewrote, relative to the app. */
 interface AppCode {
-  readonly instrumentation: { path: string; text: string } | null;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
   /** Repository paths exclusively owned by the action or instrumentation writer. */
@@ -3581,7 +3579,7 @@ function serverClientHookFlags(
  * The app's own modules, rewritten: next/* imports point at the stand-ins, a `"use server"`
  * module's exports become server functions that keep their call signature, React's `cache`
  * becomes the per-request cache, bare-specifier worker URLs become Vite worker imports, and
- * instrumentation.ts becomes a Nitro plugin. `except` names modules another writer rewrites in
+ * instrumentation.ts stays a normal module for the generated Nitro startup plugin. `except` names modules another writer rewrites in
  * full: the root layout (`fileRoutes`) and the router tests (`routerTests`).
  */
 function appCode(
@@ -3618,7 +3616,6 @@ function appCode(
   const standInsDir = inApp(app, STAND_INS_DIR);
   const skipped = new Set(options.except ?? []);
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
-  let instrumentation: AppCode["instrumentation"] = null;
   const actionModules: string[] = [];
   // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
   // match from Start's filename rule, including indirectly imported modules.
@@ -3760,8 +3757,7 @@ function appCode(
       wholeFileWrites.push(implementation.path);
     }
     if (!edits.length) continue;
-    if (isInstrumentation) instrumentation = { path, text: root.commitEdits(edits) };
-    else changes.push(...edits);
+    changes.push(...edits);
     written.push(path);
     if (implementation || isInstrumentation) wholeFileWrites.push(path);
   }
@@ -3769,7 +3765,6 @@ function appCode(
     changes,
     written,
     wholeFileWrites,
-    instrumentation,
     actionModules,
     clientReferenceFiles,
     navigation,
@@ -3852,6 +3847,7 @@ interface BuildFacts {
   /** Whether the app's package.json says `"type": "module"`. */
   esModules: boolean;
   proxyFile: string | null;
+  instrumentationFile: string | null;
   tailwind: string | null;
   assetReads: { inlined: InlinedRead[]; flagged: Flag[]; runtimeFlags: Flag[]; runtimePackages: string[]; runtimeAssets: RuntimeAssetRead[] };
   serverExternals: string[];
@@ -4013,7 +4009,7 @@ function buildSetup(
   rscHandlers: readonly string[] = [],
   tsconfigPaths: Readonly<Record<string, readonly string[]>> = {},
 ): Written & BuildSetup {
-  const { instrumentation } = code;
+  const { instrumentationFile } = inventory;
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const packageAliases = Object.fromEntries(
@@ -4140,6 +4136,7 @@ function buildSetup(
     changes.push(createFile(entry, rscRequestsText(entry, rscHandlers, proxyFile ? at(proxyFile) : null)));
     written.push(entry);
   }
+  const boundary = proxyFile ? next().proxyModule(at(proxyFile)) : null;
   changes.push(
     createFile(
       viteConfig,
@@ -4160,7 +4157,7 @@ function buildSetup(
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
-          ...(instrumentation ? [fromApp(app, instrumentation.path)] : []),
+          ...(instrumentationFile ? [INSTRUMENTATION_ENTRY] : []),
         ],
         inlinedReads: assets.inlined.map((asset) => ({
           ...asset,
@@ -4191,13 +4188,17 @@ function buildSetup(
         NEXT_CONFIG_AT_BUILD,
       ),
     ),
-    ...(proxyFile ? [
+    ...(boundary ? [
       createFile(
         at(`${STAND_INS_DIR}/proxy-pipeline.ts`),
-        proxyPipelineText(NEXT_CONFIG_AT_BUILD),
+        proxyPipelineText(NEXT_CONFIG_AT_BUILD, boundary),
       ),
       createFile(at(`${STAND_INS_DIR}/static-proxy-entry.ts`), staticProxyEntryText),
     ] : []),
+    ...(instrumentationFile ? [createFile(
+      at(INSTRUMENTATION_ENTRY),
+      instrumentationEntryText(relativePath(at(INSTRUMENTATION_ENTRY), instrumentationFile)),
+    )] : []),
     createFile(
       at(`${STAND_INS_DIR}/base-path-middleware.ts`),
       basePathMiddlewareText(NEXT_CONFIG_AT_BUILD),
@@ -4206,6 +4207,7 @@ function buildSetup(
   );
   written.push(
     ...(proxyFile ? [at(`${STAND_INS_DIR}/proxy-pipeline.ts`), at(`${STAND_INS_DIR}/static-proxy-entry.ts`)] : []),
+    ...(instrumentationFile ? [at(INSTRUMENTATION_ENTRY)] : []),
     viteConfig,
     at(`${START_SRC}/server.ts`),
     at(`${STAND_INS_DIR}/base-path-middleware.ts`),
@@ -4225,6 +4227,7 @@ function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...sharedActionFlags(inventory.proxyFile ? files.read(at(inventory.proxyFile)) : null, actionPages),
+      ...(boundary?.flag ? [boundary.flag] : []),
       ...assets.flagged,
       ...assets.runtimeFlags,
       ...(facts.runtimeFiles ? runtimeFilesLimitFlags(assets.runtimeAssets, viteConfig) : []),
@@ -6952,136 +6955,6 @@ function instrumentationConditionFlags(root: SgNode, file: string): Flag[] {
 }
 
 /**
- * instrumentation.ts becomes a Nitro runtime plugin: `register()` runs when the server starts (Node.js
- * only, so its NEXT_RUNTIME check goes) and `onRequestError` hangs off Nitro's "error" hook.
- */
-function migrateInstrumentation(root: SgNode, file: string, supportDir: string): Edit[] {
-  const edits: Edit[] = [];
-  let register = false;
-  let onRequestError = false;
-  for (const statement of root
-    .children()
-    .filter((c) => c.kind() === "export_statement")) {
-    const declaration = statement.field("declaration");
-    const name =
-      declaration?.field("name")?.text() ??
-      declaration
-        ?.find({ rule: { kind: "variable_declarator" } })
-        ?.field("name")
-        ?.text();
-    if (name === "register") register = true;
-    if (name === "onRequestError") onRequestError = true;
-    if (name !== "register" || !declaration) continue;
-    for (const check of declaration.findAll({
-      rule: { kind: "if_statement" },
-    })) {
-      const condition = check.field("condition")?.text() ?? "";
-      const runtime = /process\.env\.NEXT_RUNTIME\s*===?\s*["'](\w+)["']/.exec(
-        condition,
-      )?.[1];
-      if (
-        !runtime ||
-        !/^\(\s*process\.env\.NEXT_RUNTIME\s*===?\s*["']\w+["']\s*\)$/.test(
-          condition,
-        )
-      )
-        continue;
-      const consequence = check.field("consequence");
-      if (runtime !== "nodejs") {
-        edits.push(
-          check.field("alternative")
-            ? replace(
-                check,
-                check
-                  .field("alternative")!
-                  .children()
-                  .filter((c) => c.isNamed())
-                  .map((c) => c.text())
-                  .join("\n"),
-              )
-            : remove(check),
-        );
-        continue;
-      }
-      const body =
-        consequence?.kind() === "statement_block"
-          ? consequence
-              .children()
-              .filter((c) => c.isNamed())
-              .map((c) => c.text())
-              .join("\n")
-          : (consequence?.text() ?? "");
-      edits.push(replace(check, body));
-    }
-  }
-  if (!register && !onRequestError) return edits;
-  const plugin = ensureImport(root, { from: "nitro", name: "definePlugin" });
-  if (plugin.edit) edits.push(plugin.edit);
-  const startup = register ? ensureImport(root, {
-    from: relativePath(file, `${supportDir}/instrumentation-startup`),
-    name: "instrumentationStartup",
-  }) : null;
-  if (startup?.edit) edits.push(startup.edit);
-  const lines = [
-    "",
-    "// Written by the Next.js to TanStack Start codemod: Nitro runs this plugin when the server starts.",
-    `export default ${plugin.name}(async (${onRequestError || register ? "nitroApp" : ""}) => {`,
-    ...(register
-      ? [
-          "  // As next start does when register() fails: log the hook error and answer requests with a",
-          "  // generic 500 while the server keeps running. The plugin doesn't reject:",
-          "  // Nitro's async-plugin gate leaves a rejected plugin's promise unhandled ([unhandledRejection]).",
-          "  // Wrapped before the first await, so requests Nitro holds until register() settles get it too.",
-          `  const outcome = ${startup!.name}(nitroApp);`,
-          "  const h3 = nitroApp.h3;",
-          "  if (h3) {",
-          "    const onRequest = h3.config.onRequest;",
-          "    h3.config.onRequest = (event) => {",
-          "      if (outcome.error) throw outcome.error;",
-          "      return onRequest?.(event);",
-          "    };",
-          "    const onError = h3.config.onError;",
-          "    h3.config.onError = (error, event) => {",
-          "      // H3 wraps the thrown Error with the original as the cause.",
-          "      if (outcome.error && (error === outcome.error || error.cause === outcome.error)) {",
-          '        return new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 });',
-          "      }",
-          "      return onError?.(error, event);",
-          "    };",
-          "  }",
-          "  try {",
-          "    await register();",
-          "  } catch (error) {",
-          '    const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "register() rejected";',
-          "    outcome.error = new Error(`An error occurred while loading instrumentation hook: ${detail}`, { cause: error });",
-          "    if (!h3) throw outcome.error;",
-          "    console.error(outcome.error);",
-          "  }",
-        ]
-      : []),
-    ...(onRequestError
-      ? [
-          '  nitroApp.hooks.hook("error", (error, { event }) => {',
-          "    const request = event?.req;",
-          "    void onRequestError(",
-          "      error,",
-          '      { path: request ? new URL(request.url).pathname : "", method: request?.method ?? "", headers: Object.fromEntries(request?.headers ?? []) },',
-          '      { routerKind: "App Router", routePath: request ? new URL(request.url).pathname : "", routeType: "render" },',
-          "    );",
-          "  });",
-        ]
-      : []),
-    "});",
-  ];
-  const last = root
-    .children()
-    .filter((c) => c.kind() !== "comment")
-    .at(-1)!;
-  edits.push(insertAfter(last, lines.join("\n")));
-  return edits;
-}
-
-/**
  * `new Worker(new URL("pkg/worker", import.meta.url))`: webpack resolves the bare specifier, Vite only
  * relative ones. Vite's `?worker` import builds the worker and gives a constructor.
  */
@@ -7286,7 +7159,7 @@ function serverActionExports(root: SgNode, file: string) {
 /**
  * Every rewrite of one module of the app: next/* imports to the stand-ins, server actions to
  * server functions, React's `cache` to the per-request cache, worker URLs to Vite worker imports,
- * and, for instrumentation.ts, the Nitro plugin.
+ * and leaves instrumentation.ts as a regular server module for the Nitro startup plugin.
  */
 function moduleEdits(
   root: SgNode,
@@ -7346,7 +7219,7 @@ function moduleEdits(
       flags = exports.flags;
     } else {
       migrated = (removeDirective.length ? `import "${START_MODULES.serverOnly}";\n` : "") +
-        intermediate.commitEdits([...removeDirective, ...migrateInstrumentation(intermediate, file, supportDir)]);
+        intermediate.commitEdits(removeDirective);
     }
     if (migrated === original) return { edits: [], native };
     const edit = replace(parse({ text: original, path: file, language: "tsx" }).root(), migrated);
@@ -11854,21 +11727,69 @@ ${[...new Set(handlers)].map(source => `  ${JSON.stringify(source)}: () => impor
 };
 `;
 
-const proxyPipelineText = (configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
+const proxyPipelineText = (
+  configImport: string,
+  boundary: { handler: "proxy" | "middleware"; config: string | null },
+) => `import appConfig from ${JSON.stringify(configImport)};
 // @ts-ignore Resolved by the generated Vite plugin in both the Start and Nitro builds.
 import { proxyModule } from ${JSON.stringify(RSC_PROXY)};
-import { type Pipeline, type Proxy, type ProxyMatcher } from "./next/request";
+import { type Pipeline, type Proxy${boundary.config === null ? "" : ", type ProxyMatcher"} } from "./next/request";
+const handlers = proxyModule as unknown as { default?: Proxy; proxy?: Proxy; middleware?: Proxy };
+const proxy = handlers.${boundary.handler} || handlers.default;
+if (typeof proxy !== "function") throw new TypeError("The migrated ${boundary.handler} must export a request handler");
+${boundary.config === null ? "" : `// Next reads a statically extractable export const config, not the live module export.
+const matcher = ((${boundary.config}) as unknown as { matcher?: ProxyMatcher | ProxyMatcher[] } | null | undefined)?.matcher;
+`}export const pipeline: Pipeline = { config: appConfig, proxy${boundary.config === null ? "" : ", matcher"} };
+`;
 
-// proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.
-const { default: defaultProxy, proxy: namedProxy, middleware, config: proxyConfig } = proxyModule as unknown as {
-  default?: Proxy;
-  proxy?: Proxy;
-  middleware?: Proxy;
-  config?: { matcher?: ProxyMatcher | ProxyMatcher[] };
+/** The exact selected module supplies the hooks, including named and star re-exports. */
+const instrumentationEntryText = (source: string) => `import { definePlugin } from "nitro";
+import { instrumentationStartup } from "./instrumentation-startup";
+type Instrumentation = {
+  register?: () => unknown;
+  onRequestError?: (error: unknown, request: { path: string; method: string; headers: Record<string, string> }, context: {
+    routerKind: "App Router"; routePath: string; routeType: "render";
+  }) => unknown;
 };
-const proxy = defaultProxy ?? namedProxy ?? middleware;
-if (proxy !== undefined && typeof proxy !== "function") throw new TypeError("The migrated proxy must export a request handler");
-export const pipeline: Pipeline = { config: appConfig, proxy, matcher: proxyConfig?.matcher };
+export default definePlugin(async (nitroApp) => {
+  // Install the failure guard before the first await so both held and later requests see a 500.
+  const outcome = instrumentationStartup(nitroApp);
+  const h3 = nitroApp.h3;
+  if (h3) {
+    const onRequest = h3.config.onRequest;
+    h3.config.onRequest = (event) => {
+      if (outcome.error) throw outcome.error;
+      return onRequest?.(event);
+    };
+    const onError = h3.config.onError;
+    h3.config.onError = (error, event) => {
+      if (outcome.error && (error === outcome.error || error.cause === outcome.error)) {
+        return new Response(new TextEncoder().encode("Internal Server Error"), { status: 500 });
+      }
+      return onError?.(error, event);
+    };
+  }
+  try {
+    // Next sets this before evaluating the hook, including any modules it re-exports.
+    process.env.NEXT_RUNTIME = "nodejs";
+    // @ts-ignore Keep the exact filename Next selected.
+    const hooks = await import(${JSON.stringify(source)}) as unknown as Instrumentation;
+    await hooks.register?.();
+    nitroApp.hooks.hook("error", (error, { event }) => {
+      const request = event?.req;
+      void hooks.onRequestError?.(
+        error,
+        { path: request ? new URL(request.url).pathname : "", method: request?.method ?? "", headers: Object.fromEntries(request?.headers ?? []) },
+        { routerKind: "App Router", routePath: request ? new URL(request.url).pathname : "", routeType: "render" },
+      );
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : typeof error === "string" ? error : "register() rejected";
+    outcome.error = new Error("An error occurred while loading instrumentation hook: " + detail, { cause: error });
+    if (!h3) throw outcome.error;
+    console.error(outcome.error);
+  }
+});
 `;
 
 const serverEntryText = (

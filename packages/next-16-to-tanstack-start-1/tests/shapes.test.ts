@@ -439,7 +439,7 @@ test("uncertain pageExtensions: proxy.ts and instrumentation.ts are moved and fl
   const register = `export async function register() {\n  console.log("registered");\n}\n`;
   const wired = await migrate({ ...unreadable, "proxy.ts": proxy, "instrumentation.ts": register });
   assert.match(wired["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
-  assert.ok(Object.values(wired).some((text) => /instrumentation/.test(String(text)) && /register/.test(String(text))), "instrumentation.ts is moved to a Nitro plugin");
+  assert.match(wired["src/start/instrumentation-entry.ts"]!, /import\("\.\.\/\.\.\/instrumentation\.ts"\)/);
   const { flagged } = await outputOf({ ...unreadable, "proxy.ts": proxy, "instrumentation.ts": register });
   assert.ok(flagged.some((f) => /proxy\.ts is moved as the request boundary anyway/.test(f.why)), JSON.stringify(flagged));
   assert.ok(flagged.some((f) => /instrumentation\.ts is moved as the instrumentation file anyway/.test(f.why)), JSON.stringify(flagged));
@@ -492,7 +492,7 @@ test("an inventory that plans no proxy or instrumentation for an app that has th
   for (const blanked of [{ proxyFile: null }, { instrumentationFile: null }]) {
     const run = await runWorkflow(WORKFLOW, { host: "quickjs", target, params, given: { [INVENTORY]: { ...inventory, ...blanked } } as never });
     assert.equal(run.status, "failed", JSON.stringify(blanked));
-    assert.match(String(run.step(CHECK).error ?? run.error), "proxyFile" in blanked ? /src\/proxy\.ts: Next\.js runs this request boundary, but the planned server and public-file guard do not both run its pipeline[^]*Nothing was written/ : /src\/instrumentation\.ts: Next\.js runs this instrumentation file, but the planned Nitro plugins and rewrites do not register it/);
+    assert.match(String(run.step(CHECK).error ?? run.error), "proxyFile" in blanked ? /src\/proxy\.ts: Next\.js runs this request boundary, but the planned server and public-file guard do not both run its pipeline[^]*Nothing was written/ : /src\/instrumentation\.ts: Next\.js runs this instrumentation file, but the planned Nitro startup plugin does not load and register it/);
     assert.deepEqual(Object.keys(run.changes), []);
   }
 });
@@ -518,7 +518,8 @@ test("the pre-write audit rejects wrong proxy imports and missing Nitro startup 
   for (const [file, correct, wrong, error] of [
     ["src/start/proxy-pipeline.ts", "proxy.page.ts\"", "proxy.ts\"", /proxy\.page\.ts: Next\.js runs this request boundary/],
     ["src/server.ts", "runNextPipeline(request, pipeline,", "runNextPipeline(request, {},", /proxy\.page\.ts: Next\.js runs this request boundary/],
-    ["vite.config.ts", '"./instrumentation.page.ts"', '"./instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
+    ["vite.config.ts", '"./src/start/instrumentation-entry.ts"', '"./instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
+    ["src/start/instrumentation-entry.ts", '"../../instrumentation.page.ts"', '"../../instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
   ] as const) {
     const changes = setup.changes.map(change => change.path === file && change.text
       ? { ...change, text: change.text.replace(correct, wrong) }
@@ -538,7 +539,7 @@ test("the pre-write audit also checks the generated vite.config.mts in a CommonJ
     "src/instrumentation.ts": `export function register() {}`,
   }, "src/app");
   assert.match(out["vite.config.mts"]!, /src\/start\/static-proxy-entry\.ts/);
-  assert.match(out["vite.config.mts"]!, /src\/instrumentation\.ts/);
+  assert.match(out["vite.config.mts"]!, /src\/start\/instrumentation-entry\.ts/);
 });
 
 test("the physical audit sees symlink candidates the file inventory doesn't list", async () => {

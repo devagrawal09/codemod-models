@@ -221,7 +221,8 @@ function startNitroPlugins(app: { h3: { config: { onRequest?: (event: unknown) =
 // The Sol review: when register() rejected, the built server answered 500 as next start does, but
 // Nitro also logged [unhandledRejection], which next start doesn't (it catches its prepare() rejection).
 test("a register() that rejects: held and later requests fail with the hook's error, logged once, and nothing is left unhandled", async () => {
-  const dir = written(await migrate({ "instrumentation.ts": `export async function register() {\n  await new Promise((r) => setTimeout(r, 20));\n  throw new Error("db down");\n}\n` }));
+  const source = { "instrumentation.ts": `export async function register() {\n  await new Promise((r) => setTimeout(r, 20));\n  throw new Error("db down");\n}\n` };
+  const dir = written({ ...source, ...await migrate(source) });
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => unhandled.push(reason);
   process.on("unhandledRejection", onUnhandled);
@@ -229,9 +230,9 @@ test("a register() that rejects: held and later requests fail with the hook's er
   const consoleError = console.error;
   console.error = (...args: unknown[]) => logged.push(args[0]);
   try {
-    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "instrumentation.ts")).href)).default);
+    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "src/start/instrumentation-entry.ts")).href)).default);
     const handled: string[] = [];
-    const app = { h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
+    const app = { hooks: { hook() {} }, h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
     startNitroPlugins(app, [plugin]);
     // A request while register() runs is held, then fails with its error.
     const held = Promise.resolve(app.h3.config.onRequest("held")).then(() => "answered", (error: Error) => error.message);
@@ -250,11 +251,12 @@ test("a register() that rejects: held and later requests fail with the hook's er
 });
 
 test("a register() that resolves leaves requests to the app", async () => {
-  const dir = written(await migrate({ "instrumentation.ts": `export async function register() {\n  globalThis.__registered = true;\n}\n` }));
+  const source = { "instrumentation.ts": `export async function register() {\n  globalThis.__registered = true;\n}\n` };
+  const dir = written({ ...source, ...await migrate(source) });
   try {
-    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "instrumentation.ts")).href)).default);
+    const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "src/start/instrumentation-entry.ts")).href)).default);
     const handled: string[] = [];
-    const app: { h3: { config: { onRequest: (event: unknown) => unknown } }; ready?: Promise<void> } = { h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
+    const app: { hooks: { hook(): void }; h3: { config: { onRequest: (event: unknown) => unknown } }; ready?: Promise<void> } = { hooks: { hook() {} }, h3: { config: { onRequest: (event: unknown) => { handled.push(String(event)); } } } };
     startNitroPlugins(app, [plugin]);
     await app.h3.config.onRequest("held");
     await new Promise((r) => setTimeout(r, 0));
@@ -263,6 +265,40 @@ test("a register() that resolves leaves requests to the app", async () => {
     assert.equal((globalThis as { __registered?: boolean }).__registered, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("named and star instrumentation re-exports run through the generated startup plugin", async () => {
+  for (const statement of ['export { register, onRequestError } from "./hooks.ts";', 'export * from "./hooks.ts";']) {
+    const sources = {
+      "instrumentation.ts": statement,
+      "hooks.ts": `export const register = () => { if (process.env.NEXT_RUNTIME === "nodejs") globalThis.__registered = true; };
+export const onRequestError = () => { globalThis.__reported = true; };`,
+    };
+    const dir = written({ ...sources, ...await migrate(sources) });
+    const seen = globalThis as { __registered?: boolean; __reported?: boolean };
+    const prior = process.env.NEXT_RUNTIME;
+    try {
+      delete seen.__registered;
+      delete seen.__reported;
+      delete process.env.NEXT_RUNTIME;
+      const plugin = await withStubs(dir, async () => (await import(pathToFileURL(join(dir, "src/start/instrumentation-entry.ts")).href)).default);
+      let onError: ((error: Error, context: { event: undefined }) => void) | undefined;
+      await plugin({ hooks: { hook(name: string, callback: typeof onError) {
+        assert.equal(name, "error");
+        onError = callback;
+      } } });
+      assert.equal(seen.__registered, true, statement);
+      assert.ok(onError);
+      onError(new Error("test"), { event: undefined });
+      assert.equal(seen.__reported, true, statement);
+    } finally {
+      delete seen.__registered;
+      delete seen.__reported;
+      if (prior === undefined) delete process.env.NEXT_RUNTIME;
+      else process.env.NEXT_RUNTIME = prior;
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 

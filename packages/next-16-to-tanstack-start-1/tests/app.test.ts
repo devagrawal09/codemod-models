@@ -165,7 +165,7 @@ test("the server entry and public asset handler share proxy.ts's named export", 
   const out = await migrate({
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
   });
-  assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = handlers\.proxy \|\| handlers\.default;/);
   assert.match(out["src/start/proxy-pipeline.ts"]!, /from "virtual:next-to-start\/rsc-proxy"/);
   assert.match(out["vite.config.ts"]!, /import\.meta\.viteRsc\.loadModule\("rsc", "next-requests"\)/);
   assert.match(out["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
@@ -173,6 +173,32 @@ test("the server entry and public asset handler share proxy.ts's named export", 
   assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
   assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
   assert.match(out["src/start/static-proxy-entry.ts"]!, /export default staticProxy\(inventory, pipeline, request\);/);
+});
+
+test("a proxy re-export wins over the default; matcher comes from a static direct const, never a runtime export", async () => {
+  const files = {
+    "proxy.ts": `export default function fallback() {};\nexport { gate as proxy, config } from "./auth";`,
+    "auth.ts": `export function gate() {};\nexport const config = { matcher: ["/other"] };`,
+  };
+  const module = (await migrate(files))["src/start/proxy-pipeline.ts"]!;
+  assert.match(module, /const proxy = handlers\.proxy \|\| handlers\.default;/);
+  assert.match(module, /if \(typeof proxy !== "function"\) throw/);
+  assert.doesNotMatch(module, /const matcher|\/other/);
+  assert.ok((await outputOf(files)).flagged.some(({ why }) => /config\.matcher.*matches all paths/.test(why)));
+  const direct = await migrate({ "middleware.ts": `export default function fallback() {};\nexport function middleware() {};\nexport const config = { matcher: ["/secret"] } as const;` });
+  assert.match(direct["src/start/proxy-pipeline.ts"]!, /const proxy = handlers\.middleware \|\| handlers\.default;/);
+  assert.match(direct["src/start/proxy-pipeline.ts"]!, /const matcher = [^\n]*"\/secret"/);
+  const computed = { "proxy.ts": `export function proxy() {};\nexport const config = { matcher: ["/other"].slice() };` };
+  assert.doesNotMatch((await migrate(computed))["src/start/proxy-pipeline.ts"]!, /const matcher|\/other/);
+  assert.ok((await outputOf(computed)).flagged.some(({ why }) => /config\.matcher.*matches all paths/.test(why)));
+});
+
+test("empty or handler-less proxy files stop before the write; unparsable source stays for the build to diagnose", async () => {
+  for (const source of ["", "/* no handler */", "export function middleware() {}", "export const proxy = undefined;", "export default ({}) satisfies object;"]) {
+    await assert.rejects(migrate({ "proxy.ts": source }), /proxy\.ts: Next\.js requires a named proxy or default request handler export\. Nothing was written/);
+  }
+  const invalid = await migrate({ "proxy.ts": `export function (` });
+  assert.match(invalid["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
 });
 
 test("an intercept inside a parallel slot is flagged separately and a link still targets the real page", async () => {
@@ -1659,11 +1685,12 @@ export async function register() {
 }`,
     "setup.ts": "export {}",
   });
-  const plugin = out["instrumentation.ts"]!;
+  const plugin = out["src/start/instrumentation-entry.ts"]!;
   assert.match(plugin, /definePlugin/);
-  assert.match(plugin, /await register\(\)/);
-  assert.match(plugin, /await import\("\.\/setup"\)/);
-  assert.doesNotMatch(plugin, /use server|createServerFn|NEXT_RUNTIME/);
+  assert.match(plugin, /await hooks\.register\?\.\(\)/);
+  assert.match(plugin, /process\.env\.NEXT_RUNTIME = "nodejs"/);
+  assert.match(out["instrumentation.ts"]!, /await import\("\.\/setup"\)/);
+  assert.doesNotMatch(out["instrumentation.ts"]!, /use server|createServerFn/);
 });
 
 test("shared lint configs retain a Next lint plugin they still import", async () => {
@@ -1755,14 +1782,14 @@ test("server.ts imports the modules whose server actions became server functions
 // The Nitro plugin's behavior, run, is in tests/generated.test.ts.
 test("instrumentation.ts's register() runs in a Nitro plugin", async () => {
   const out = await migrate({ "instrumentation.ts": `export async function register() {\n  await connect();\n}\n` });
-  assert.match(out["instrumentation.ts"]!, /^import \{ definePlugin \} from "nitro";/);
-  assert.match(out["instrumentation.ts"]!, /export default definePlugin\(async \(nitroApp\) => \{/);
+  assert.match(out["src/start/instrumentation-entry.ts"]!, /^import \{ definePlugin \} from "nitro";/);
+  assert.match(out["src/start/instrumentation-entry.ts"]!, /export default definePlugin\(async \(nitroApp\) => \{/);
 });
 
 test("an onRequestError hook keeps the plugin's nitroApp, which it hooks into", async () => {
   const out = await migrate({ "instrumentation.ts": `export async function register() {}\nexport async function onRequestError(error: unknown) {\n  console.error(error);\n}\n` });
-  assert.match(out["instrumentation.ts"]!, /definePlugin\(async \(nitroApp\) => \{/);
-  assert.match(out["instrumentation.ts"]!, /nitroApp\.hooks\.hook\("error"/);
+  assert.match(out["src/start/instrumentation-entry.ts"]!, /definePlugin\(async \(nitroApp\) => \{/);
+  assert.match(out["src/start/instrumentation-entry.ts"]!, /nitroApp\.hooks\.hook\("error"/);
 });
 
 test("instrumentation flags installed packages with a react-server export condition", async () => {

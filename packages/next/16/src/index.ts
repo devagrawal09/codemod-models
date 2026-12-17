@@ -85,6 +85,7 @@ export function next(options: project.NextOptions = {}) {
     sourceFiles: appRouter.sourceFiles,
     usesEsModules: appRouter.usesEsModules,
     proxyFile: appRouter.proxyFile,
+    proxyModule: appRouter.proxyModule,
     instrumentationFile: appRouter.instrumentationFile,
     nextConfig: appRouter.nextConfig,
     packagesImportingNext: appRouter.packagesImportingNext,
