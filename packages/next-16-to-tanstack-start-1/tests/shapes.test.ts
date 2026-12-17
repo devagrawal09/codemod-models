@@ -93,8 +93,12 @@ test("a required catch-all page or route handler answers its bare URL with a 404
     "app/files/[...rest]/route.ts": `export async function GET(_request: Request, { params }: { params: Promise<{ rest: string[] }> }) {\n  return new Response((await params).rest.join("/"));\n}\n`,
     "app/docs/[[...slug]]/page.tsx": page("Docs"),
   });
-  assert.match(out["src/routes/shop/$.tsx"]!, /\n  beforeLoad: \(\{ params \}\) => \{\n    if \(!params\._splat\) throw notFound\(\);\n  \},\n/);
-  assert.match(out["src/routes/shop/$.tsx"]!, /import \{ createFileRoute, notFound \} from "@tanstack\/react-router";/);
+  // The bare URL is no page: the root's 404, the same rule as a layout's URL with no page (src/start/no-page.ts).
+  const shop = out["src/routes/shop/$.tsx"] ?? "";
+  assert.match(shop, /\n  beforeLoad: \(\{ matches \}\) => noPageNotFound\(matches\),\n/);
+  assert.match(shop, /import \{ noPageNotFound \} from "\.\.\/\.\.\/start\/no-page";/);
+  assert.match(shop, /staticData: \{ nextToStartPage: "splat", nextToStartParams: /);
+  assert.match(out["src/routes/docs/$.tsx"] ?? "", /staticData: \{ nextToStartPage: true, /);
   assert.match(out["src/routes/files/$/route.ts"]!, /GET: \(\{ request, params, pathname \}\) => \(params\._splat \? appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(nextParams\(params, pathname, \[\["rest","splat",1\]\], "handler"\)\) \} as unknown as Parameters<typeof GET>\[1\]\)\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
   // An optional catch-all serves its bare URL.
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);

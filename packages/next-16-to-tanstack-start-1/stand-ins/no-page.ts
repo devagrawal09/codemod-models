@@ -2,13 +2,25 @@
 import { notFound, rootRouteId } from "@tanstack/react-router";
 
 /**
- * A URL no page serves (only a layout) is Next.js's root 404, and none of the layouts above it run.
- * The migration writes an index route there marked `staticData: { nextToStartNoPage: true }`. Every
- * beforeLoad that can run before it (that index's own and each layout guard's) starts with this, so
- * the root's not-found is thrown before any layout's guard, metadata or loader runs.
+ * A URL no page serves is Next.js's root 404, and none of the layouts above it run. That is a layout's
+ * own URL, a URL nothing matches (the router then matches the deepest layout it can), and a required
+ * catch-all's bare URL. The migration marks each page route `staticData: { nextToStartPage: true }`
+ * (`"splat"` for a required catch-all, a page only with a non-empty splat), and every beforeLoad that
+ * can run before the page's (each layout guard's, the index under a layout with no page, and the
+ * required catch-all's) starts with this. Unless the deepest match is a page, the root's not-found
+ * is thrown before any layout's guard, metadata or loader runs: it fails closed.
  */
-export function noPageNotFound(matches: readonly { staticData?: unknown }[]): void {
-  const data = matches.at(-1)?.staticData;
-  if (typeof data === "object" && data !== null && "nextToStartNoPage" in data && data.nextToStartNoPage === true)
-    throw notFound({ routeId: rootRouteId });
+export function noPageNotFound(matches: readonly { staticData?: unknown; params?: unknown }[]): void {
+  const last = matches.at(-1);
+  if (!isPage(last)) throw notFound({ routeId: rootRouteId });
+}
+
+function isPage(match: { staticData?: unknown; params?: unknown } | undefined): boolean {
+  const data = match?.staticData;
+  if (typeof data !== "object" || data === null || !("nextToStartPage" in data)) return false;
+  if (data.nextToStartPage === true) return true;
+  if (data.nextToStartPage !== "splat") return false;
+  const params = match?.params;
+  return typeof params === "object" && params !== null && "_splat" in params
+    && typeof params._splat === "string" && params._splat !== "";
 }

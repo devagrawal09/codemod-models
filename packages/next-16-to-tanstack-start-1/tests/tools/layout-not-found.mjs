@@ -93,10 +93,61 @@ export default async function Layout({children}) { ${ran(`parent:${id}`)} return
       guardRows.push(`/${id}/section`);
     }
   }
-  const links = [...rows, ...metaRows, ...guardRows];
+  // URLs no page serves under a throwing layout, whatever the router matches for them: Next answers
+  // its root 404 and runs nothing of the layout.
+  const unmatchedRows = [];
+  for (const boundary of ["root", "parent", "own", "all", "error"])
+    unmatchedRows.push(`/meta-${boundary}/section/nonexistent`, `/meta-${boundary}/section/leaf/extra`);
+  unmatchedRows.push("/meta-nested/section/inner/nonexistent");
+  // A dynamic throwing layout below a parent not-found: it throws for "bad" and for a slug ending in
+  // "bad"; its metadata, guard and page print the slug they got, so an encoded slug is compared too.
+  files["app/d/layout.tsx"] = `export const dynamic = "force-dynamic";
+export default async function Layout({children}) { ${ran("parent:d")} return <section data-fixture="parent">{children}</section> }`;
+  files["app/d/not-found.tsx"] = missing("parent");
+  files["app/d/[slug]/layout.tsx"] = `${guard}
+export const dynamic = "force-dynamic";
+export async function generateMetadata({ params }) { const { slug } = await params; console.error("RAN:meta:d:" + encodeURIComponent(slug)); return { title: "D-TITLE-" + slug + " SECRET-RECORD-d" }; }
+export default async function Layout({children, params}) { const { slug } = await params; console.error("RAN:guard:d:" + encodeURIComponent(slug));
+  if (slug.endsWith("bad")) notFound();
+  return <section data-fixture="d" data-value={"layout:" + slug}>{children}</section>
+}`;
+  files["app/d/[slug]/page.tsx"] = `export const dynamic = "force-dynamic";
+export default async function Page({ params }) { const { slug } = await params; console.error("RAN:page:d:" + encodeURIComponent(slug)); return <p data-fixture="page" data-value={"page:" + slug}>page</p> }`;
+  unmatchedRows.push("/d/bad/nonexistent", "/d/ok/nonexistent");
+  const paramRows = ["/d/bad", "/d/a%2Fbad", "/d/a%2Fb", "/d/a%20b"];
+  // A guard that fails with an error, not notFound(): its metadata must not run after it.
+  // (It can also call notFound(), so the migration runs it as a guard before its children.)
+  files["app/gerr/layout.tsx"] = `${guard}
+export const dynamic = "force-dynamic";
+export async function generateMetadata() { ${ran("meta:gerr")} return { title: "GERR-TITLE SECRET-RECORD-gerr" }; }
+export default async function Layout({children}) { ${ran("guard:gerr")}
+  const state = await Promise.resolve("failing");
+  if (state === "missing") notFound();
+  if (state === "failing") throw new Error("GUARD-FAILURE");
+  return <section>{children}</section>
+}`;
+  files["app/gerr/leaf/page.tsx"] = blockedPage("gerr");
+  // A throwing layout over a route handler (Next runs the handler, not the layout) and over a
+  // required catch-all (its bare URL is no page).
+  files["app/rh/layout.tsx"] = throwing("child", "rh");
+  files["app/rh/api/route.ts"] = `export const dynamic = "force-dynamic";
+export async function GET() { ${ran("handler:rh")} return new Response("RH-HANDLER"); }`;
+  files["app/rq/layout.tsx"] = throwing("child", "rq");
+  files["app/rq/[...slug]/page.tsx"] = blockedPage("rq");
+  // A required catch-all's bare URL with no guard above it, under a parent not-found.
+  files["app/rp/layout.tsx"] = `export const dynamic = "force-dynamic";
+export default async function Layout({children}) { ${ran("parent:rp")} return <section data-fixture="parent">{children}</section> }`;
+  files["app/rp/not-found.tsx"] = missing("parent");
+  files["app/rp/[...slug]/page.tsx"] = `export const dynamic = "force-dynamic";
+export default function Page() { ${ran("page:rp")} return <p data-fixture="page">page</p> }`;
+  const otherRows = ["/gerr/leaf", "/rh/api", "/rh/nonexistent", "/rq", "/rq/x", "/rp", "/rp/x"];
+  // Requested after each row: once its line is in the server's log, every line the row printed is.
+  files["app/sync/route.ts"] = `export const dynamic = "force-dynamic";
+export async function GET(request) { console.error("SYNC:" + new URL(request.url).searchParams.get("n")); return new Response("ok"); }`;
+  const links = [...rows, ...metaRows, ...guardRows, ...unmatchedRows, ...paramRows, ...otherRows];
   files["app/page.tsx"] = `import Link from "next/link";
 export default function Home() { return <nav>${links.map(path => `<Link prefetch={false} href="${path}">${path}</Link>`).join("")}</nav> }`;
-  return { files, rows, metaRows, guardRows };
+  return { files, rows, metaRows, guardRows, unmatchedRows, paramRows, otherRows };
 }
 
 /**
@@ -104,11 +155,13 @@ export default function Home() { return <nav>${links.map(path => `<Link prefetch
  * fixture's `RAN:` lines printed while it was answered (requests run one at a time), and
  * whether a blocked record, data or page appears anywhere in the answer.
  */
-export async function layoutNotFoundHttp(origin, rows, log) {
+let syncs = 0;
+
+export async function layoutNotFoundHttp(origin, rows, log, { timeout = 15_000 } = {}) {
   const out = {};
   for (const path of rows) {
     const before = log?.().length ?? 0;
-    const { status, body } = await request(origin, path);
+    const { status, body } = await request(origin, path, { signal: AbortSignal.timeout(timeout) });
     const head = body.split("</head>", 1)[0];
     out[path] = {
       status,
@@ -118,11 +171,23 @@ export async function layoutNotFoundHttp(origin, rows, log) {
       noindex: /<meta[^>]+name="robots"[^>]+content="noindex"/.test(head),
     };
     if (log) {
-      await new Promise(resolve => setTimeout(resolve, 50));
+      // The server's stderr reaches us after the response: wait for the line /sync prints, which
+      // the server writes after every line this row printed.
+      const sync = `SYNC:${++syncs}`;
+      const synced = await request(origin, `/sync?n=${syncs}`, { signal: AbortSignal.timeout(timeout) });
+      assert.equal(synced.status, 200, `/sync after ${path}`);
+      for (const start = Date.now(); !log().slice(before).includes(sync);) {
+        if (Date.now() - start > 30_000) throw new Error(`${path}: the server never printed ${sync}`);
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const printed = log().slice(before).split(sync, 1)[0] ?? "";
       Object.assign(out[path], {
         // Next can stream a 404's <title> after </head>: the browser still shows the first one.
         title: body.match(/<title>([^<]*)<\/title>/)?.[1] ?? null,
-        ran: [...new Set([...log().slice(before).matchAll(/RAN:([\w:-]+)/g)].map(match => match[1]))].sort(),
+        // What a layout and a page rendered of their params (data-value), and a handler's plain body.
+        values: [...new Set([...body.matchAll(/ data-value="([^"]*)"/g)].map(match => match[1]))],
+        plain: body.startsWith("<") ? null : body,
+        ran: [...new Set([...printed.matchAll(/RAN:([\w:%.-]+)/g)].map(match => match[1]))].sort(),
         secretRecord: body.includes("SECRET-RECORD"),
         blockedData: /BLOCKED-(DATA|PAGE)-/.test(body),
       });
@@ -140,6 +205,8 @@ export async function layoutNotFoundDocuments(dir, origin, paths) {
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
+    // A busy machine can take longer than Playwright's 30s default to load or hydrate.
+    page.setDefaultTimeout(90_000);
     for (const path of paths) {
       const response = await page.goto(origin + path);
       await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
@@ -167,6 +234,8 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
       return url.origin === origin ? route.continue() : route.abort();
     });
     const page = await context.newPage();
+    // A busy machine can take longer than Playwright's 30s default to load or hydrate.
+    page.setDefaultTimeout(90_000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {

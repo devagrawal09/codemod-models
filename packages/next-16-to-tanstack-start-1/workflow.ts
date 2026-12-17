@@ -4544,16 +4544,21 @@ function boundaries(
     });
   };
   // `[...slug]` needs at least one segment in Next.js; TanStack's `$` also matches none (`/shop`).
+  // That bare URL is no page: Next.js's root 404, as noPageNotFound answers any URL no page serves.
   if (route.kind === "page" && route.params.some((p) => p.from === "splat")) {
-    imports.add(ROUTER_PACKAGE, "notFound");
+    imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
+    options.push({ name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" });
+  }
+  // nextToStartPage: a page serves this URL (with a non-empty splat for a required catch-all). A layout
+  // guard runs only then (src/start/no-page.ts); any other URL is the root 404 first, as in Next.js.
+  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from nextToStartParams.
+  if (route.kind === "page") {
+    const page = route.params.some((p) => p.from === "splat") ? '"splat"' : "true";
     options.push({
-      name: "beforeLoad",
-      value: "({ params }) => {\n    if (!params._splat) throw notFound();\n  }",
+      name: "staticData",
+      value: `{ nextToStartPage: ${page}${readsSegments(route) ? `, nextToStartParams: ${paramSpec(route)}` : ""} }`,
     });
   }
-  // useParams() (src/start/next/navigation.ts) reads Next.js's params of the page it is on from this.
-  if (route.kind === "page" && readsSegments(route))
-    options.push({ name: "staticData", value: `{ nextToStartParams: ${paramSpec(route)} }` });
   add(route.pending, "Pending", "pendingComponent");
   add(route.error, "RouteError", "errorComponent");
   const attached = !route.notFoundTarget || route.notFoundTarget === route.id;
