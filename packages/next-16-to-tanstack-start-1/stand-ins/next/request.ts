@@ -5,6 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 
 import { PAGE_LOCATION_HEADER } from "./page-headers";
 import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
+import type { ParamSegment } from "./route-params";
 
 export interface Header {
   key: string;
@@ -523,7 +524,11 @@ export async function runNextPipeline(
     startUrl.pathname += "/";
     current = new Request(startUrl, current);
   }
-  return withHeaders(await handle(current), responseHeaders);
+  const bare = withoutBase(startUrl.pathname, config.basePath ?? "") ?? startUrl.pathname;
+  const prefix = current.headers.get(PATH_PREFIX_HEADER);
+  // The router strips basePath before applying the prefix rewrite (src/start/path-prefix.ts).
+  const routePath = prefix && bare !== prefix && !bare.startsWith(`${prefix}/`) ? prefix + bare : bare;
+  return withHeaders(await matchedPath.run(routePath, () => handle(current)), responseHeaders);
 }
 
 
@@ -552,6 +557,15 @@ const shared = globalThis as typeof globalThis & {
   __nextToStartPublicContinuations?: WeakSet<Request>;
 };
 const pageHeaders = (shared.__nextToStartPageHeaders ??= new AsyncLocalStorage<Headers>());
+const paramScope = globalThis as { __nextToStartMatchedPath?: AsyncLocalStorage<string> };
+const matchedPath = (paramScope.__nextToStartMatchedPath ??= new AsyncLocalStorage<string>());
+
+/** The encoded path of the route we actually serve, with the base mount removed. */
+export function matchedRoutePath(): string {
+  const pathname = matchedPath.getStore();
+  if (pathname === undefined) throw new Error("No matched route path");
+  return pathname;
+}
 
 export function bindPublicAssets(assets: NonNullable<typeof shared.__nextToStartPublicAssets>): void {
   shared.__nextToStartPublicAssets = assets;
@@ -605,6 +619,10 @@ function pathSegments(pathname: string): string[] | null {
  * `/` or `\` in an encoded segment.
  */
 export function localPage(hint: string | null | undefined, origin: string): URL | null {
+  return localPageURL(hint, origin, false);
+}
+
+function localPageURL(hint: string | null | undefined, origin: string, allowEncodedSeparators: boolean): URL | null {
   if (!hint || !hint.startsWith("/") || /^\/[/\\]/.test(hint) || /[\\\u0000-\u001f\u007f]/.test(hint)) return null;
   let url: URL;
   try {
@@ -613,7 +631,8 @@ export function localPage(hint: string | null | undefined, origin: string): URL 
     return null;
   }
   const form = requestPath(url.pathname);
-  if (url.origin !== origin || url.username || url.password || !form || !("path" in form) || !pathSegments(url.pathname)) return null;
+  if (url.origin !== origin || url.username || url.password || !form || !("path" in form)) return null;
+  if (!pathSegments(url.pathname) && (!allowEncodedSeparators || /^\/(?:%2f|%5c){2}/i.test(url.pathname))) return null;
   url.hash = "";
   return url;
 }
@@ -630,6 +649,8 @@ export type PageChecks = {
   headers: Headers;
   /** What proxy.ts set on its response (cookies), for the call's answer. */
   responseHeaders: Headers;
+  /** Encoded route path for this checked call, without basePath. */
+  routePath?: string;
 };
 
 /** Which pages include each server action, from the build (or the dev server): src/start/server-function-pages.ts. */
@@ -708,7 +729,7 @@ function isAction(id: string | undefined): boolean {
 /** What pageChecks asks of the app's router (src/router.tsx's getRouter()): the match the app renders with. */
 export interface RouteMatcher {
   getMatchedRoutes(pathname: string): readonly [ReadonlyArray<{ id: string }>, Record<string, string>, { id: string } | undefined];
-  routesById: Record<string, { fullPath: string; children?: unknown; options?: { staticData?: { nextToStartNoPage?: boolean } } }>;
+  routesById: Record<string, { fullPath: string; children?: unknown; options?: { staticData?: { nextToStartNoPage?: boolean; nextToStartParams?: readonly ParamSegment[] } } }>;
   buildLocation(options: { to: string; params: Record<string, string> }): { pathname: string };
 }
 
@@ -749,6 +770,25 @@ function canonicalPath(router: RouteMatcher, match: { found: string; params: Rec
   }
   const again = exactMatch(router, pathname);
   return again?.found === match.found && agrees(again.params, match.params) ? pathname : null;
+}
+
+/**
+ * Rebuilding a matched splat from Router params drops the original encoded
+ * segment boundaries. Preserve the canonical input only for a generated
+ * dynamic page whose static segments agree exactly with the router's route.
+ */
+function matchedParamPath(router: RouteMatcher, pathname: string): { path: string; match: NonNullable<ReturnType<typeof exactMatch>> } | null {
+  const form = requestPath(pathname);
+  if (!form || !("path" in form)) return null;
+  // Excluding malformed escapes and UTF-8 also excludes a hint the request
+  // URL could accept syntactically but Next's parameter decoder could not.
+  try { decodeURIComponent(pathname); } catch { return null; }
+  const match = exactMatch(router, form.path);
+  const route = match && router.routesById[match.found];
+  if (!match || !route || !route.options?.staticData?.nextToStartParams?.length) return null;
+  const parts = form.path.split("/");
+  if (!route.fullPath.replace(/\/$/, "").split("/").every((part, index) => part.startsWith("$") || parts[index] === part)) return null;
+  return { path: pathname, match };
 }
 
 /** TanStack Router's id for the root route (src/routes/__root.tsx). */
@@ -821,11 +861,17 @@ export async function pageChecks(
   const basePath = pipeline?.config.basePath ?? "";
   const pages = serverFunctionPages();
   const router = fn.router ?? null;
-  const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
+  const hint = request.headers.get(PAGE_LOCATION_HEADER);
+  const candidate = localPageURL(hint, call.origin, true);
+  const bareCandidate = candidate && withoutBase(candidate.pathname, basePath);
+  const dynamicHint = router && bareCandidate ? matchedParamPath(router, bareCandidate) : null;
+  // Encoded separators are only admitted as a canonical URL of an actual
+  // dynamic page. Unmatched hints and static pages keep the previous guard.
+  const hinted = dynamicHint ? candidate : localPage(hint, call.origin);
   const hintedBare = hinted && withoutBase(hinted.pathname, basePath);
-  const hintedMatch = hintedBare && router ? exactMatch(router, hintedBare) : null;
+  const hintedMatch = dynamicHint?.match ?? (hintedBare && router ? exactMatch(router, hintedBare) : null);
   // The page the browser names, as the router rebuilds its match (with the client's search string).
-  const hintedPath = hinted && hintedMatch && router ? canonicalPath(router, hintedMatch, call.origin) : null;
+  const hintedPath = dynamicHint?.path ?? (hinted && hintedMatch && router ? canonicalPath(router, hintedMatch, call.origin) : null);
   const hintedPage = hinted && hintedPath !== null ? new URL(basePath + (hintedPath === "/" && basePath ? "" : hintedPath) + hinted.search, call.origin) : null;
   // A URL of this app that no page matches renders the root layout and the not-found UI, as under Next.js:
   // the root layout's actions are called from it too (a header, a user menu). They run there for that URL,
@@ -878,7 +924,8 @@ export async function pageChecks(
       page = new URL(basePath + (own === "/" && basePath ? "" : own), call.origin);
     }
   }
-  const none: PageChecks = { redirect: null, headers, responseHeaders: new Headers() };
+  const routePath = withoutBase(page.pathname, basePath) ?? page.pathname;
+  const none: PageChecks = { redirect: null, headers, responseHeaders: new Headers(), routePath };
   if (!pipeline) return none;
   const { config, proxy } = pipeline;
   const pageRequest = new Request(page, { method: request.method, headers });
@@ -916,12 +963,12 @@ export async function pageChecks(
     if (key === "set-cookie") responseHeaders.append(key, value);
     else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
   }
-  return { redirect: null, headers: passed, responseHeaders };
+  return { redirect: null, headers: passed, responseHeaders, routePath };
 }
 
 /** Runs `run` with `headers` as what headers() reports (src/start/next/headers.ts reads them). */
-export function withPageHeaders<T>(headers: Headers, run: () => T): T {
-  return pageHeaders.run(headers, run);
+export function withPageHeaders<T>(headers: Headers, run: () => T, routePath?: string): T {
+  return pageHeaders.run(headers, routePath === undefined ? run : () => matchedPath.run(routePath, run));
 }
 
 /**
