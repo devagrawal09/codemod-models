@@ -279,7 +279,7 @@ test("inherited Next config drives route and convention inventory but is never w
   assert.equal(run.status, "succeeded", run.error);
   assert.equal(run.changes["next.config.mjs"], undefined);
   assert.equal(run.files["next.config.mjs"], rootConfig);
-  assert.match(run.changes["apps/web/src/start/proxy-pipeline.ts"]!, /"\.\.\/proxy\.page\.ts"/);
+  assert.match(run.changes["apps/web/src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/proxy\.page\.ts";/);
   assert.match(run.changes["apps/web/src/start/instrumentation-entry.ts"]!, /"\.\.\/instrumentation\.page\.ts"/);
   assert.match(run.changes["apps/web/app.config.ts"]!, /"\.\.\/\.\.\/config\/env\.mjs"/);
   assert.match(run.changes["apps/web/src/routes/index.tsx"]!, /page\.page/);
