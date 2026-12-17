@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { get, type IncomingHttpHeaders, type OutgoingHttpHeaders } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -58,6 +59,71 @@ const manifest = (name: string) =>
   JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
+
+test("forwarded headers match Next's Node defaults at both the proxy and the handler", options, async () => {
+  const fields = ["for", "host", "port", "proto"] as const;
+  // Fetch rewrites Host, so send the exact wire headers this test compares.
+  const send = (url: URL, headers: OutgoingHttpHeaders) =>
+    new Promise<{ status: number | undefined; headers: IncomingHttpHeaders; body: string }>((done, fail) => {
+      const req = get(url, { headers, timeout: 15000 }, response => {
+        let body = "";
+        response.setEncoding("utf8").on("data", chunk => { body += chunk; });
+        response.on("end", () => done({ body, headers: response.headers, status: response.statusCode }));
+        response.on("error", fail);
+      });
+      req.on("timeout", () => req.destroy(new Error("forwarded header request timed out")));
+      req.on("error", fail);
+    });
+  const forwarded = (peer: string, host: string, port: string, proto: string) => ({
+    "x-forwarded-for": peer, "x-forwarded-host": host, "x-forwarded-port": port, "x-forwarded-proto": proto,
+  });
+  await builtApp({
+    "package.json": manifest("forwarded-headers"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": text("Home"),
+    "app/api/see/route.ts": `export function GET(request: Request) { return Response.json(Object.fromEntries([...request.headers].filter(([key]) => key.startsWith("x-forwarded-")))); }`,
+    "public/test.txt": "public",
+    "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export function proxy(request: NextRequest) {
+  const response = NextResponse.next();
+  for (const key of ${JSON.stringify(fields)}) {
+    const value = request.headers.get("x-forwarded-" + key);
+    response.headers.set("x-proxy-saw-" + key, value === "" ? "empty" : value ?? "absent");
+  }
+  return response;
+}`,
+  }, async (dir) => {
+    for (const framework of ["start", "dev"]) await withBuiltServer(dir, { framework }, async (origin: string) => {
+      const { host, port } = new URL(origin);
+      const supplied = forwarded("192.0.2.11, 192.0.2.12", "edge.test", "9443", "https");
+      const proxy = forwarded("192.0.2.20", "front.test", "443", "https");
+      const lan = framework === "dev" ? "peanut.localhost" : "peanut.test";
+      const internal = framework === "dev" ? "internal.localhost" : "internal.test";
+      // Measured with Next 16.4.6 on loopback HTTP, including a real loopback reverse proxy:
+      // request              forwarded-for         host           port           proto
+      // direct               127.0.0.1             Host           listener       http
+      // direct w/ LAN Host   127.0.0.1             LAN Host       listener       http
+      // direct supplied      supplied (unchanged)  supplied       supplied       supplied
+      // direct partial       127.0.0.1             LAN Host       listener       supplied
+      // direct empty         empty                 empty          empty          empty
+      // proxied              proxy-supplied        proxy-supplied proxy-supplied proxy-supplied
+      const cases = [
+        [{}, forwarded("127.0.0.1", host, port, "http")],
+        [{ host: lan }, forwarded("127.0.0.1", lan, port, "http")],
+        [{ host: `${lan}:${port}`, ...supplied }, supplied],
+        [{ host: lan, "x-forwarded-proto": "https" }, forwarded("127.0.0.1", lan, port, "https")],
+        [forwarded("", "", "", ""), forwarded("", "", "", "")],
+        [{ host: `${internal}:${port}`, ...proxy }, proxy],
+      ] as const;
+      for (const [headers, expected] of cases) for (const path of ["/api/see", "/test.txt"]) {
+        const response = await send(new URL(path, origin), headers);
+        assert.equal(response.status, 200, `${framework} ${path}`);
+        if (path === "/api/see") assert.deepEqual(JSON.parse(response.body), expected);
+        for (const key of fields) assert.equal(response.headers[`x-proxy-saw-${key}`], expected[`x-forwarded-${key}`] || "empty", `${framework} ${path}: ${key}`);
+      }
+    });
+  });
+});
 
 test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));

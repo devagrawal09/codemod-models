@@ -3678,6 +3678,8 @@ function buildSetup(
         // request (static-proxy.ts refuses to start then).
         nitroPlugins: [
           ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy-entry.ts`] : []),
+          // Wrap the public-file guard as well as the dynamic handler.
+          `${STAND_INS_DIR}/forwarded-headers-nitro.ts`,
           `${STAND_INS_DIR}/runtime-env.ts`,
           `${STAND_INS_DIR}/exit-on-signal.ts`,
           `${STAND_INS_DIR}/server-function-pages-runtime.ts`,
@@ -9705,13 +9707,14 @@ function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { actionReferenceEnvironments, devServer, flightControlDigests } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
     'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
     ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : []),
   ];
   const plugins = [
+    "forwardedHeadersDev()",
     ...(facts.proxyAssets ? ["staticProxyDev(basePath)"] : []),
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
