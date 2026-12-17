@@ -2,6 +2,6 @@
 // before all of its dependencies, so they can read env at module evaluation time.
 import { loadRuntimeEnv } from "./runtime-env-bootstrap.mjs";
 
-if (import.meta.env.DEV) loadRuntimeEnv(true);
+if (import.meta.env?.DEV) loadRuntimeEnv(true);
 
 export default function runtimeEnv() {}

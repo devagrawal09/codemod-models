@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { definePlugin } from "nitro";
-import { fillForwardedHeaders } from "./forwarded-headers";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { fillForwardedHeaders } from "./forwarded-headers.ts";
 
 export default definePlugin((nitro) => {
   const fetch = nitro.fetch;
