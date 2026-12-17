@@ -1104,7 +1104,7 @@ test("server function calls: the checks run for a URL the app's router says the 
   const pipeline = (config: object, withProxy = true) =>
     runNextPipeline(new Request(rpc), { config: { redirects: async () => [{ source: "/old", destination: "/new", permanent: false }], ...config }, ...(withProxy ? { proxy: proxy as never } : {}) }, () => new Response("fn"));
   await pipeline({});
-  const check = (hint: string | null, filename: string, params: Record<string, string> = {}, more: { name?: string; id?: string; method?: string; headers?: Record<string, string> } = {}) =>
+  const check = (hint: string | null, filename: string, params?: Record<string, string>, more: { name?: string; id?: string; method?: string; headers?: Record<string, string> } = {}) =>
     pageChecks(new Request(rpc, { method: more.method ?? "GET", headers: { ...(hint === null ? {} : { [PAGE_LOCATION_HEADER]: hint }), cookie: "session=s", ...more.headers } }), { id: more.id, filename, name: more.name, params, router });
   const pathname = async (...args: Parameters<typeof check>) => (await check(...args)).headers.get("x-pathname");
 
@@ -1128,6 +1128,14 @@ test("server function calls: the checks run for a URL the app's router says the 
   const org = "src/routes/_protected/organizations/$orgSlug/settings/index.tsx";
   assert.equal(await pathname("/organizations/mine/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings");
   assert.equal(await pathname("/organizations/theirs/settings?tab=1", org, { orgSlug: "theirs" }), "/organizations/theirs/settings?tab=1");
+  // The generated root loaders take no child params, but still run the mounted page's policy.
+  const root = "src/routes/__root.tsx";
+  Object.assign(router.routesById.__root__!, { children: true });
+  for (const name of ["loadRoot", "loadDocumentAttributes"]) {
+    assert.equal(await pathname("/organizations/mine/settings?tab=1", root, undefined, { name }), "/organizations/mine/settings?tab=1");
+    await assert.rejects(check(null, root, undefined, { name }), refused(/isn't part of the page/));
+    await assert.rejects(check("/organizations/mine/settings", root, { orgSlug: "theirs" }, { name }), refused(/isn't part of the page/));
+  }
   // Overlapping routes: the router gives /docs/intro to $slug, so it isn't the catch-all's page, and the
   // catch-all called with params naming it is refused.
   const slug = "src/routes/docs/$slug/index.tsx";

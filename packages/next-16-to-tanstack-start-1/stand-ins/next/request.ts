@@ -974,7 +974,10 @@ export async function pageChecks(
     if (!routeId) throw refuse("function", `${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
     if (!router) throw refuse("function", `the app's router isn't available to check a call of ${fn.filename}`);
     const params = stringParams(fn.params);
-    if (hintedPage && hintedMatch?.ids.includes(routeId) && agrees(hintedMatch.params, params)) page = hintedPage;
+    // Generated root loaders take no page params: the root itself has no dynamic segments.
+    const parameterlessRoot = routeId === ROOT_ROUTE_ID && fn.params === undefined &&
+      (fn.name === "loadRoot" || fn.name === "loadDocumentAttributes");
+    if (hintedPage && hintedMatch?.ids.includes(routeId) && (parameterlessRoot || agrees(hintedMatch.params, params))) page = hintedPage;
     // A URL of this app no page matches renders the root layout around the 404, as under Next.js (only the root:
     // every other layout throws the root's not-found before it loads, src/start/no-page.ts). So the root route's
     // own functions run there (its loader, and the <html> attributes its beforeLoad asks for on each navigation),

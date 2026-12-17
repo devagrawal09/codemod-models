@@ -27,12 +27,13 @@ The guarded-layout control starts on `/room/a?q=old`. A native `pushState` to `/
 
 - **Back across a real navigation:** Next restored the shallow entry's original tree from cache. Start restored that same tree, hooks, and app state, but re-fetched the original route; Forward also re-fetched. This keeps TanStack's normal loading policy and is functionally correct, though it can cost an extra request. It does not affect request-free Back/Forward between shallow entries on the same tree.
 - **Explicit navigation to an unmatched URL:** Next requested Flight and rendered 404. Start's router already knows the route is unmatched and reaches the same visible 404 locally. This avoids work without changing the document reload result or weakening route guards.
+- **Action after a shallow push to a proxy-blocked URL:** Next posts to the visible `/other`, gets a `307` to `/login`, and repeats the POST there. The action runs at `/login` and returns `ok:a`; with no revalidation the mounted room stays on screen. Start posts to a server function with the mounted `/room/a?q=old` page hint, so `/other`'s proxy rule does not run for the action itself. The action runs and returns the same value without a redirect. A revalidating action then loads the visible URL, so its proxy rule can redirect that load.
 
 The executable expectations are in [`tests/tools/history-parity.mjs`](../tests/tools/history-parity.mjs).
 
 ### Review rows pending replay on the merged branch
 
-- After shallow pushes to `/other` and `/room/b?q=old`, call the mounted room's action, then in a separate run call its revalidating action. The Start probe records the page hint on the POST and the invalidated loader request: both must identify `/room/a?q=old`, not the address-bar URL. The Next run records the actual action and revalidation results alongside these.
+- After shallow pushes to `/other` and `/room/b?q=old`, call the mounted room's action as-is, revalidate from it, and (Start only) call bare `router.invalidate()` in a separate run. Start's POST and bare-invalidate GETs use `/room/a?q=old`; the GETs after successful action revalidation use the visible URL. The guarded and unmatched revalidation rows distinguish a full route load from simply re-running the mounted loaders.
 - The guarded layout has independent reload, refresh, and router-push rows, and Back/Forward rows both within the shallow tree and across a real navigation. The fixture checks that the guard redirects on a real load and watches for protected content accidentally rendering.
 - Both native history methods get cross-origin and unparseable URLs. The probe captures the native and wrapped exceptions and the resulting URL, hooks, tree, state, and request count.
 - Run `next` and `start` again with `--base-path` for `/mount`: shallow push, Back/Forward, Back across a real navigation, and reload. The history layer restores the public, prefixed anchor, and Router strips the prefix when it matches the route.

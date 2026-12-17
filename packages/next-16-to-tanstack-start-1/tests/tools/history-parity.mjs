@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildNext, buildMigrated, migrateFixture, run, withBuiltServer } from "./built-fixture.mjs";
+import { buildNext, migrateFixture, run, withBuiltServer } from "./built-fixture.mjs";
 
 const side = process.argv[2];
 assert.ok(["next", "start", "dev", "next-dev"].includes(side));
@@ -47,6 +47,7 @@ const files = {
   "app/room/actions.ts": `"use server";
   import { revalidatePath } from "next/cache";
   export async function fromRoom(id: string, invalidate: boolean) {
+    console.error("FIXTURE_ACTION:" + id);
     if (invalidate) revalidatePath("/room/" + id);
     return "ok:" + id;
   }`,
@@ -97,6 +98,14 @@ const files = {
   }`,
   "app/guarded/page.tsx": `import { Controls } from "../controls";
   export default function Guarded() { return <><Controls /><p id="tree" data-protected>guarded</p></>; }`,
+  "app/login/page.tsx": `import { Controls } from "../controls";
+  import { cookies } from "next/headers";
+  export default async function Login() { await cookies(); return <><Controls /><p id="tree">login</p></>; }`,
+  "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+  export const config = { matcher: "/other" };
+  export function proxy(request: NextRequest) {
+    if (request.cookies.has("fixture-block-other")) return NextResponse.redirect(new URL("/login", request.url));
+  }`,
   "app/not-found.tsx": `export default function Missing() { return <p id="tree">missing</p> }`,
   "app/chat/[id]/page.tsx": `import { Controls } from "../../controls";
   import { existsSync } from "node:fs";
@@ -174,11 +183,14 @@ function expectNextRows(rows) {
   assert.deepEqual(rows.crossBack, { ...view("/room/b?q=old", "room:a:old", { id: "a" }, "kept"), fetched: side !== "next" });
   assert.deepEqual(rows.crossForward, { ...view("/other", "other", {}, null), fetched: side !== "next" });
 }
-const snapshot = async (page) => ({
-  url: new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash,
-  tree: await page.locator("#tree").textContent({ timeout: 10_000 }).catch(() => "(no tree)"),
-  hooks: await page.locator("#hooks").count() ? JSON.parse(await page.locator("#hooks").textContent()) : null,
-  appState: await page.evaluate(() => history.state?.fixture ?? null),
+const snapshot = (page) => page.evaluate(() => {
+  const hooks = document.getElementById("hooks")?.textContent;
+  return {
+    url: location.pathname + location.search + location.hash,
+    tree: document.getElementById("tree")?.textContent ?? "(no tree)",
+    hooks: hooks ? JSON.parse(hooks) : null,
+    appState: history.state?.fixture ?? null,
+  };
 });
 const dir = mkdtempSync(join(tmpdir(), `history-parity-${side}-`));
 if (process.platform === "darwin") process.env.NEXT_TO_START_LOOPBACK_ONLY = "1";
@@ -189,8 +201,25 @@ try {
     writeFileSync(file, content);
   }
   if (side === "next-dev") run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
-  else (side === "next" ? buildNext : side === "dev" ? migrateFixture : buildMigrated)(dir);
+  else if (onNext) buildNext(dir);
   if (!onNext) {
+    migrateFixture(dir);
+    const file = join(dir, "src/router.tsx");
+    const factory = readFileSync(file, "utf8");
+    const routerReturn = /\breturn router;?/g;
+    assert.equal(Array.from(factory.matchAll(routerReturn)).length, 1);
+    writeFileSync(file, factory.replace(routerReturn, `
+  if (typeof window !== "undefined") Object.assign(window, { fixtureInvalidate: () => router.invalidate() });
+  return router;`));
+    if (process.env.HISTORY_TRACE_PAGE === "1") {
+      const middleware = join(dir, "src/start/next-page-request.ts");
+      const source = readFileSync(middleware, "utf8");
+      assert.equal(source.split("const checks = await pageChecks").length, 2);
+      writeFileSync(middleware, source.replace("const checks = await pageChecks", `
+    console.error("[fixture page check]", JSON.stringify({ ...serverFnMeta, hint: request.headers.get(PAGE_LOCATION_HEADER), rpc: new URL(request.url).pathname }));
+    const checks = await pageChecks`));
+    }
+    if (side === "start") run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
     run(dir, process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit", "--target", "es2022", "--module", "esnext",
       "--moduleResolution", "bundler", "--lib", "es2023,dom,dom.iterable", "--strict", "--skipLibCheck",
       "--noUncheckedIndexedAccess", "--exactOptionalPropertyTypes", "src/start/shallow-history.ts"]);
@@ -198,7 +227,10 @@ try {
   const browser = await chromium.launch();
   try {
     const rows = {};
-    await withBuiltServer(dir, { framework: side, ready: base + start, exactNextNetwork: onNext, readyTries: inDev ? 200 : 60 }, async (origin) => {
+    let serverLog = "";
+    await withBuiltServer(dir, {
+      framework: side, ready: base + start, exactNextNetwork: onNext, onServerLog: text => { serverLog += text; },
+    }, async (origin) => {
       async function open(path = base + start) {
         const context = await browser.newContext({ serviceWorkers: "block" });
         await context.route("**/*", route => route.request().url().startsWith(`${origin}/`) ? route.continue() : route.abort());
@@ -219,6 +251,24 @@ try {
         const page = await context.newPage();
         const requests = [];
         const rpc = [];
+        const responses = [];
+        const trace = [];
+        if (process.env.HISTORY_TRACE_PAGE === "1") {
+          const requestFacts = req => ({
+            method: req.method(), url: req.url(), hint: req.headers()["x-next-to-start-page"],
+            serverFn: req.headers()["x-tsr-serverfn"],
+          });
+          page.on("request", req => trace.push({ type: "request", ...requestFacts(req) }));
+          page.on("requestfailed", req => trace.push({ type: "failed", ...requestFacts(req), failure: req.failure() }));
+          page.on("response", res => trace.push({ type: "response", ...requestFacts(res.request()), status: res.status() }));
+          page.on("pageerror", error => trace.push({ type: "pageerror", stack: error.stack }));
+          page.on("console", message => trace.push({ type: message.type(), text: message.text(), location: message.location() }));
+          page.on("crash", () => trace.push({ type: "crash" }));
+          await page.addInitScript(() => {
+            const report = console.error;
+            console.error = (...args) => report(...args.map(arg => arg instanceof Error ? arg.stack : arg));
+          });
+        }
         page.on("request", req => {
           const url = new URL(req.url());
           const headers = req.headers();
@@ -227,6 +277,19 @@ try {
           }
           if (req.resourceType() === "document" || url.searchParams.has("_rsc") || req.headers().rsc === "1" ||
               url.pathname.includes("/_serverFn/") || url.pathname === "/api/save" || headers["next-action"]) requests.push(url.pathname);
+        });
+        page.on("response", response => {
+          const req = response.request();
+          const url = new URL(req.url());
+          if (req.method() === "POST" || url.pathname.includes("/_serverFn/") || req.headers().rsc === "1" ||
+              req.resourceType() === "document") {
+            responses.push({
+              path: url.pathname + url.search,
+              method: req.method(),
+              status: response.status(),
+              location: response.headers().location?.replace(origin, "") ?? null,
+            });
+          }
         });
         // Dev dependency optimization can interrupt the fixture's first document load. Only retry
         // opening the control page; a failure during a measured history operation still fails the test.
@@ -239,7 +302,7 @@ try {
           }
         }
         await page.locator("#ready:enabled").waitFor();
-        return { page, context, requests, rpc };
+        return { page, context, requests, rpc, responses, trace };
       }
       const push = (page, destination, state = null) => page.evaluate(({ destination, state }) => {
         history.pushState(state, "", destination);
@@ -286,10 +349,10 @@ try {
         const file = join(dir, onNext ? "app/layout.tsx" : "src/router.tsx");
         const before = readFileSync(file, "utf8");
         const after = onNext ? before.replace('data-revision="original"', 'data-revision="edited"')
-          : before + '\nif (typeof window !== "undefined") document.documentElement.dataset.routerRevision = "edited";\n';
+          : before + '\nif (typeof window !== "undefined") Object.assign(window, { fixtureRouterRevision: "edited" });\n';
         writeFileSync(file, after);
         await edited.page.waitForFunction(() => document.body.dataset.revision === "edited" ||
-          document.documentElement.dataset.routerRevision === "edited", undefined, { timeout: 30_000 });
+          window.fixtureRouterRevision === "edited", undefined, { timeout: 30_000 });
         await edited.page.locator("#ready:enabled").waitFor();
         rows.editReloaded = await edited.page.evaluate(() => !window.fixtureBeforeEdit);
         edited.requests.length = 0;
@@ -371,21 +434,45 @@ try {
       await splat.page.waitForFunction(() => document.getElementById("hooks")?.textContent?.includes('"/other"'));
       rows.encodedSplat = { ...await snapshot(splat.page), fetched: splat.requests.length > 0 };
       await splat.context.close();
-      for (const [name, path] of [["another", targets.another], ["sameRoute", targets.sameRoute]]) {
-        for (const operation of ["action", "invalidate"]) {
+      const recordRow = (name, row) => {
+        rows[name] = row;
+        console.error(`[history row] ${name}: ${JSON.stringify(row)}`);
+      };
+      for (const [name, path] of [
+        ["another", targets.another], ["sameRoute", targets.sameRoute],
+        ["guarded", "/guarded"], ["unmatched", "/guarded/not-served"], ["proxy", "/other"],
+      ]) {
+        const operations = name === "proxy" ? ["action", "revalidate"] : name === "guarded" || name === "unmatched" ? ["revalidate"]
+          : ["action", "revalidate", ...(onNext ? [] : ["invalidate"])];
+        for (const operation of operations) {
           const mounted = await open();
+          if (name === "proxy") await mounted.context.addCookies([{ name: "fixture-block-other", value: "1", url: origin }]);
           await push(mounted.page, path);
           await wait(mounted.page);
           mounted.rpc.length = 0;
-          const before = await mounted.page.locator("#tree").getAttribute("data-render");
-          await mounted.page.locator(`#${operation}`).click();
-          const result = await mounted.page.waitForFunction(() => document.documentElement.dataset.actionResult || false);
-          rows[`mounted/${name}/${operation}`] = {
+          mounted.responses.length = 0;
+          const logStart = serverLog.length;
+          const before = await mounted.page.evaluate(() => document.getElementById("tree")?.getAttribute("data-render"));
+          if (operation === "invalidate") await mounted.page.evaluate(() => window.fixtureInvalidate());
+          else {
+            await mounted.page.locator(operation === "action" ? "#action" : "#invalidate").click();
+            // A redirect can replace the document before the caller gets its return value.
+            await mounted.page.waitForFunction(() => document.documentElement.dataset.actionResult ||
+              document.getElementById("tree")?.textContent === "login", null, { timeout: 10_000 }).catch(() => {});
+          }
+          await wait(mounted.page);
+          await assertUnprotected(mounted.page);
+          recordRow(`mounted/${name}/${operation}`, {
             ...await snapshot(mounted.page),
-            action: await result.jsonValue(),
-            newRender: (await mounted.page.locator("#tree").getAttribute("data-render")) !== before,
+            action: await mounted.page.evaluate(() => document.documentElement.dataset.actionResult ?? null),
+            actionRan: serverLog.slice(logStart).includes("FIXTURE_ACTION:a"),
+            newRender: (await mounted.page.evaluate(() => document.getElementById("tree")?.getAttribute("data-render"))) !== before,
             rpc: mounted.rpc.slice(),
-          };
+            responses: mounted.responses.slice(),
+          });
+          if (process.env.HISTORY_TRACE_PAGE === "1" && rows[`mounted/${name}/${operation}`].tree === "(no tree)") {
+            console.error(`[history diagnostics] ${name}/${operation}: ${JSON.stringify(mounted.trace)}\n${serverLog.slice(logStart)}`);
+          }
           await mounted.context.close();
         }
       }
@@ -418,7 +505,17 @@ try {
       await guarded.page.locator("#link").evaluate(link => link.click());
       await guarded.page.waitForURL(origin + "/other");
       await guarded.page.waitForFunction(() => document.getElementById("tree")?.textContent === "other");
+      if (process.env.HISTORY_TRACE_PAGE === "1") {
+        guarded.trace.length = 0;
+        await guarded.page.evaluate(() => {
+          console.log("fixture after link", location.href, JSON.stringify(history.state));
+          window.addEventListener("popstate", () => console.log("fixture pop", location.href, JSON.stringify(history.state)));
+        });
+      }
       rows.guardedCrossBack = await traverse(guarded, "back", "/guarded");
+      if (process.env.HISTORY_TRACE_PAGE === "1") {
+        console.error(`[history guarded cross-back] ${JSON.stringify({ result: rows.guardedCrossBack, trace: guarded.trace })}`);
+      }
       rows.guardedCrossForward = await traverse(guarded, "forward", "/other");
       await assertUnprotected(guarded.page);
       await guarded.context.close();
@@ -461,19 +558,69 @@ try {
       }
       if (side !== "next-dev") {
         expectNextRows(rows);
+        const hint = (row, destination) => row.rpc.filter(request => request.method === "GET").some(request => request.page === destination);
         for (const name of ["another", "sameRoute"]) {
-          for (const operation of ["action", "invalidate"]) {
-            const row = rows[`mounted/${name}/${operation}`];
-            assert.equal(row.action, "ok:a", `${name}: ${operation} ran from the mounted room`);
+          const plain = rows[`mounted/${name}/action`];
+          const revalidated = rows[`mounted/${name}/revalidate`];
+          for (const row of [plain, revalidated]) {
+            assert.equal(row.action, "ok:a", `${name}: action ran from the mounted room`);
+            assert.equal(row.actionRan, true);
             assert.equal(row.rpc[0]?.method, "POST");
-            if (!onNext) {
-              assert.deepEqual(row.hooks, view(targets[name], "room:a:old", room, null).hooks);
-              assert.equal(row.tree, "room:a:old");
-              assert.equal(row.url, targets[name]);
-              assert.ok(row.rpc.every(request => request.page === start), JSON.stringify(row.rpc));
-              assert.equal(row.newRender, operation === "invalidate");
-              assert.equal(row.rpc.some(request => request.method === "GET"), operation === "invalidate");
-            }
+            if (!onNext) assert.equal(row.rpc[0]?.page, start);
+          }
+          assert.deepEqual(plain.hooks, view(targets[name], "room:a:old", room, null).hooks);
+          assert.equal(plain.tree, "room:a:old");
+          assert.equal(plain.newRender, false);
+          assert.equal(revalidated.tree, name === "another" ? "other" : "room:b:old");
+          assert.equal(revalidated.newRender, true);
+          if (!onNext) {
+            assert.ok(hint(revalidated, targets[name]), JSON.stringify(revalidated.rpc));
+            const raw = rows[`mounted/${name}/invalidate`];
+            assert.deepEqual(raw.hooks, plain.hooks);
+            assert.equal(raw.tree, plain.tree);
+            assert.equal(raw.url, plain.url);
+            assert.equal(raw.newRender, true);
+            assert.ok(raw.rpc.length && raw.rpc.every(request => request.method === "GET" && request.page === start), JSON.stringify(raw.rpc));
+          }
+        }
+        if (!onNext) {
+          for (const [name, url, tree] of [
+            ["guarded", "/other?denied=guarded", "other"], ["unmatched", "/guarded/not-served", "missing"],
+            ["proxy", "/login", "login"],
+          ]) {
+            const row = rows[`mounted/${name}/revalidate`];
+            assert.equal(row.rpc[0]?.page, start);
+            assert.equal(row.actionRan, true);
+            assert.equal(row.action, "ok:a");
+            assert.equal(row.url, url);
+            assert.equal(row.tree, tree);
+          }
+          assert.ok(hint(rows["mounted/guarded/revalidate"], "/guarded"));
+          assert.ok(hint(rows["mounted/proxy/revalidate"], "/other"));
+          const proxy = rows["mounted/proxy/action"];
+          assert.equal(proxy.rpc[0]?.page, start);
+          assert.equal(proxy.action, "ok:a");
+          assert.equal(proxy.actionRan, true);
+          assert.equal(proxy.tree, "room:a:old");
+        } else {
+          const guarded = rows["mounted/guarded/revalidate"];
+          assert.equal(guarded.action, "ok:a");
+          assert.equal(guarded.actionRan, true);
+          assert.equal(guarded.url, "/other?denied=guarded");
+          assert.equal(guarded.tree, "other");
+          const missing = rows["mounted/unmatched/revalidate"];
+          assert.equal(missing.actionRan, true);
+          assert.equal(missing.tree, "missing");
+          assert.ok(missing.responses.some(({ method, status }) => method === "POST" && status === 404));
+          for (const operation of ["action", "revalidate"]) {
+            const proxy = rows[`mounted/proxy/${operation}`];
+            assert.equal(proxy.actionRan, true);
+            assert.equal(proxy.action, "ok:a");
+            assert.equal(proxy.tree, operation === "action" ? "room:a:old" : "login");
+            assert.deepEqual(proxy.responses.filter(({ method }) => method === "POST"), [
+              { path: "/other", method: "POST", status: 307, location: "/login" },
+              { path: "/login", method: "POST", status: 200, location: null },
+            ]);
           }
         }
         for (const method of ["pushState", "replaceState"]) {
