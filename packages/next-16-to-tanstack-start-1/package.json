@@ -45,6 +45,7 @@
   },
   "devDependencies": {
     "jsdom": "^31.0.1",
+    "next": "16.2.0",
     "srvx": "1.0.8",
     "vite": "8.4.1"
   }

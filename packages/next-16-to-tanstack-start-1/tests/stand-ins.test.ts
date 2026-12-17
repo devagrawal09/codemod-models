@@ -1246,6 +1246,155 @@ test("next/server's after() work is in the set the shutdown waits on until it fi
   assert.equal(pendingAfterWork().size, 0);
 });
 
+// next.config's experimental.serverActions.allowedOrigins: our port of Next.js's matcher against the one the
+// installed Next.js (16.2.0) runs, on every pattern and host below. Any difference fails.
+test("allowedOrigins hosts match exactly as the installed Next.js matches them", async () => {
+  const { createRequire } = await import("node:module");
+  const next = createRequire(import.meta.url)("next/dist/server/app-render/csrf-protection.js") as {
+    isCsrfOriginAllowed(originDomain: string, allowedOrigins?: string[]): boolean;
+  };
+  const ours = await import("../stand-ins/next/allowed-origins.ts");
+  const patterns = [
+    "example.com", "*.example.com", "**.example.com", "*", "**", "*.*", "**.*", "*.com", "a.*.example.com",
+    "example.*", "example.com.*", "example.**", "*.example.**", "localhost:3000", "*.localhost:3000", "Example.COM",
+    "*.EXAMPLE.com", "example.com.", "", ".", "..", "https://example.com", "http://example.com:80",
+    "xn--bcher-kva.example", "bücher.example", "*.xn--bcher-kva.example", "**.com", "*.*.example.com",
+    "a_b.example.com", "a*b.example.com", "*.example.com.", "example.com:00080", "127.1", "999.999.999.999",
+  ];
+  const hosts = [
+    "example.com", "sub.example.com", "a.b.example.com", "EXAMPLE.com", "Sub.Example.Com", "example.com.", "example.org",
+    "evil.com", "com", "localhost:3000", "localhost:3001", "a.localhost:3000", "", "null", "xn--bcher-kva.example",
+    "bücher.example", "sub.xn--bcher-kva.example", "example.com:443", "a.example.com.evil.com", "example.com.evil.com",
+    "a_b.example.com", "a*b.example.com", "x.example.com.", "example.com:00080", "127.1", "999.999.999.999",
+  ];
+  const differences: string[] = [];
+  for (const host of hosts)
+    for (const pattern of patterns) {
+      const theirs = next.isCsrfOriginAllowed(host, [pattern]);
+      const mine = ours.isCsrfOriginAllowed(host, [pattern]);
+      if (theirs !== mine) differences.push(`${JSON.stringify(host)} vs ${JSON.stringify(pattern)}: Next ${theirs}, ours ${mine}`);
+    }
+  assert.deepEqual(differences, []);
+  // The app's list accepts every pattern Next.js matches anything for, unchanged (only a pasted URL fails).
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const pattern of patterns)
+      if (hosts.some((host) => next.isCsrfOriginAllowed(host, [pattern])))
+        assert.deepEqual(ours.checkedOrigins([pattern]), [pattern], `accepted as written: ${pattern}`);
+  } finally {
+    console.warn = warn;
+  }
+  // A lone wildcard never allows anything, as in Next.js.
+  for (const host of hosts) assert.equal(ours.isCsrfOriginAllowed(host, ["*", "**"]), false, host);
+  // The Origin header becomes the host Next.js checks (action-handler.js): "null" stays "null"; garbage refuses.
+  assert.equal(ours.isAllowedOrigin("https://Sub.Example.com", ["*.example.com"]), true);
+  assert.equal(ours.isAllowedOrigin("http://localhost:3001", ["localhost:3001"]), true);
+  assert.equal(ours.isAllowedOrigin("http://localhost:3000", ["localhost:3001"]), false);
+  assert.equal(ours.isAllowedOrigin("null", ["*.example.com"]), false);
+  assert.equal(ours.isAllowedOrigin("not a url", ["*.example.com"]), false);
+  assert.equal(ours.isAllowedOrigin(null, ["*.example.com"]), false);
+  assert.equal(ours.isAllowedOrigin("https://example.com", []), false);
+});
+
+// The path the router matches is the one the proxy and next.config's rules match: an escaped letter, digit or
+// -._~ goes to its plain spelling first; what the router would read loosely is refused.
+test("requestPath gives the router's path, the plain spelling to go to, or a refusal", async () => {
+  const { requestPath, localPage } = await import("../stand-ins/next/request.ts");
+  assert.deepEqual(requestPath("/admin"), { path: "/admin" });
+  assert.deepEqual(requestPath("/ADMIN"), { path: "/ADMIN" }, "another path: routes match case-sensitively");
+  assert.deepEqual(requestPath("/%61dmin/%7Ex"), { redirect: "/admin/~x" });
+  assert.deepEqual(requestPath("/%2561dmin"), { path: "/%2561dmin" });
+  assert.deepEqual(requestPath("/blog/%C3%A9t%C3%A9"), { path: "/blog/été" });
+  assert.deepEqual(requestPath("/blog/a%2Fb"), { path: "/blog/a%2Fb" }, "an escaped / stays escaped, as the router keeps it");
+  assert.deepEqual(requestPath("/blog/hello%20world"), { path: "/blog/hello world" });
+  assert.deepEqual(requestPath("/admin/%09"), { path: "/admin/%09" }, "the router escapes control characters again");
+  for (const refused of ["/admin%20", "/%20admin", "/admin%", "/admin%zz", "/admin\\x"]) assert.equal(requestPath(refused), null, refused);
+  // A page hint in another spelling isn't taken: the function's own route URL is checked instead.
+  assert.equal(localPage("/%61dmin", "http://x.test"), null);
+  assert.equal(localPage("/admin%20", "http://x.test"), null);
+  assert.equal(localPage("/admin", "http://x.test")?.pathname, "/admin");
+});
+
+// The app's list of other origins can't change once the server has it: frozen where it's defined, checked there
+// (an entry that could never match fails the start, named), and the CSRF check holds its own frozen copy.
+test("the allow-list is checked and frozen where it's defined, and the CSRF check keeps its own frozen copy", async () => {
+  "use strict";
+  const { allowedOrigins } = await import("../stand-ins/allowed-origins.ts");
+  const { checkedOrigins, isAllowedOrigin } = await import("../stand-ins/next/allowed-origins.ts");
+  assert.deepEqual(allowedOrigins, []);
+  assert.ok(Object.isFrozen(allowedOrigins));
+  const list = checkedOrigins(["app.example.com", "*.example.com", "**.example.org", "localhost:3000", "Mixed.Example", "*.example.com:8443", "127.0.0.1:3000", "[::1]:3000", "[2001:db8::1]", "xn--bcher-kva.example", "a-b.example", "*.*.example.com", "example.com.", "a_b.example.com", "a*b.example.com"]);
+  assert.ok(Object.isFrozen(list));
+  // Each accepted form matches a host a browser's Origin gives, as Next.js's matcher reads it.
+  for (const [entry, origin] of [
+    ["*.example.com:8443", "https://a.example.com:8443"],
+    ["127.0.0.1:3000", "http://127.0.0.1:3000"],
+    ["[::1]:3000", "http://[::1]:3000"],
+    ["[2001:db8::1]", "https://[2001:db8::1]"],
+    ["xn--bcher-kva.example", "https://bücher.example"],
+    ["*.*.example.com", "https://a.b.example.com"],
+    ["**.example.org", "https://a.b.c.example.org"],
+  ] as const)
+    assert.equal(isAllowedOrigin(origin, checkedOrigins([entry])), true, `${entry} matches ${origin}`);
+  assert.throws(() => (list as string[]).push("evil.example"), TypeError);
+  assert.throws(() => ((list as string[])[0] = "evil.example"), TypeError);
+  assert.equal(isAllowedOrigin("https://evil.example", list), false, "decisions unchanged");
+  assert.equal(isAllowedOrigin("https://app.example.com", list), true);
+  const source = ["app.example.com"];
+  const copy = checkedOrigins(source);
+  source.push("evil.example");
+  assert.deepEqual(copy, ["app.example.com"], "a copy: the array it was given can't reach it later");
+  // A pasted URL, not a host pattern: the build fails, naming the entry.
+  for (const [entry, why] of [
+    [42, /entry 1 \(42\) isn't a string/],
+    ["app .example.com", /whitespace/],
+    ["https://app.example.com", /has a scheme/],
+    ["app.example.com/path", /has a path/],
+    ["user@app.example.com", /credentials/],
+    ["app.example.com?x=1", /query or fragment/],
+    ["app.example.com#top", /query or fragment/],
+    ["app.example.com:0", /port that isn't a number from 1 to 65535/],
+    ["app.example.com:65536", /port that isn't a number/],
+    ["app.example.com:80a", /port that isn't a number/],
+    ["app.example.com:", /port that isn't a number/],
+    ["[::1]:x", /port that isn't a number/],
+  ] as const)
+    assert.throws(() => checkedOrigins([entry]), why, String(entry));
+  // Inert entries (no browser Origin can equal them) are kept as written, with a warning that names them.
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (message: string) => void warnings.push(message);
+  try {
+    for (const [entry, why] of [
+      ["example.com:00080", /zero-padded port; did you mean example\.com:80\?/],
+      ["127.1", /would spell it 127\.0\.0\.1; did you mean 127\.0\.0\.1\?/],
+      ["999.999.999.999", /isn't a host a browser can have/],
+      ["[0:0:0:0:0:0:0:1]:3000", /would spell it \[::1\]; did you mean \[::1\]:3000\?/],
+      ["bücher.example", /would spell it xn--bcher-kva\.example/],
+      ["*", /lone wildcard/],
+      ["", /is empty/],
+    ] as const) {
+      warnings.length = 0;
+      assert.deepEqual(checkedOrigins([entry]), [entry], `kept: ${entry}`);
+      assert.match(warnings.join("\n"), why, entry);
+    }
+    // What Next.js matches as written: no warning.
+    for (const entry of ["example.com.", "a_b.example.com", "a*b.example.com", "Mixed.Example", "xn--bcher-kva.example", "[::1]:3000", "**.example.org"]) {
+      warnings.length = 0;
+      assert.deepEqual(checkedOrigins([entry]), [entry]);
+      assert.deepEqual(warnings, [], entry);
+    }
+  } finally {
+    console.warn = warn;
+  }
+  // The entry copies the list once, frozen, and its check reads only the copy.
+  const entry = readFileSync(new URL("../stand-ins/next-page-request.ts", import.meta.url), "utf8");
+  assert.match(entry, /^const listedOrigins: readonly string\[\] = Object\.freeze\(\[\.\.\.allowedOrigins\]\);$/m);
+  const code = entry.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
+  assert.equal(code.match(/\ballowedOrigins\b/g)?.length, 2, "imported, then copied: used nowhere else");
+});
+
 test("canonicalPathOf: a public file's own path for any other spelling of it, undefined otherwise", async () => {
   const { canonicalPathOf } = await import("../stand-ins/static-proxy-path.ts");
   for (const base of ["", "/mount"]) {

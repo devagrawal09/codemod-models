@@ -97,6 +97,69 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
   return { regex: new RegExp(`^${pattern}/?$`), names };
 }
 
+/**
+ * How TanStack's router reads a request's path (@tanstack/router-core 1.171's decodePath and decodeSegment,
+ * utils.ts): every escape decodeURI decodes, except %25 and %5C, and then control characters and "<>`{}
+ * escaped again. The router matches routes against this, so the proxy, next.config's rules and the page
+ * checks match against it too, never the raw path.
+ */
+function decodeLikeRouter(path: string): string {
+  const segment = (part: string) => {
+    let decoded: string;
+    try {
+      decoded = decodeURI(part);
+    } catch {
+      decoded = part.replace(/%[0-9A-F]{2}/gi, (escape) => {
+        try {
+          return decodeURI(escape);
+        } catch {
+          return escape;
+        }
+      });
+    }
+    return decoded.replace(/[\x00-\x1f\x7f"<>`{}]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+  };
+  if (!/[%\\\x00-\x1f\x7f]/.test(path)) return path;
+  let out = "";
+  let cursor = 0;
+  for (const match of path.matchAll(/%25|%5C/gi)) {
+    out += segment(path.slice(cursor, match.index)) + match[0];
+    cursor = match.index + match[0].length;
+  }
+  return out + segment(path.slice(cursor));
+}
+
+/**
+ * A path's one spelling: an escape of a character a path never needs escaped and the router reads as itself
+ * (a letter, digit, `-._~!'()*`) is that character; every other escape is in uppercase hex, as browsers send it.
+ * `/%61dmin` is `/admin`, `/%c3%bcber` is `/%C3%BCber`.
+ */
+function canonicalSpelling(pathname: string): string {
+  return pathname.replace(/%[0-9A-Fa-f]{2}/g, (escape) => {
+    const char = String.fromCharCode(parseInt(escape.slice(1), 16));
+    return /^[A-Za-z0-9\-._~!'()*]$/.test(char) ? char : escape.toUpperCase();
+  });
+}
+
+/**
+ * The one form of a request's path that everything here matches against: the path the router will match,
+ * `{ path }`. A path not in its one spelling (`/%61dmin`, `/%c3%bcber`: canonicalSpelling) is first sent there,
+ * `{ redirect }`, before anything runs, so proxy.ts (its matcher and its own code reading nextUrl), next.config's
+ * rules and the router all see one string. A path the router would read more loosely than
+ * the rules (whitespace at either end of a segment, which the server trims; a `.` or `..` segment; a
+ * backslash; a broken escape) is refused, null. Routes match case-sensitively (src/router.tsx), as proxy.ts
+ * matchers and next.config sources do, so `/ADMIN` is simply another path, which no route serves.
+ */
+export function requestPath(pathname: string): { path: string } | { redirect: string } | null {
+  if (/[\\\x00-\x20\x7f-\uffff]/.test(pathname) || /%(?![0-9A-F]{2})/i.test(pathname)) return null;
+  const plain = canonicalSpelling(pathname);
+  if (plain !== pathname) return /^\/[/\\]/.test(plain) ? null : { redirect: plain };
+  const path = decodeLikeRouter(pathname);
+  const segments = path.split("/").slice(1);
+  if (segments.some((segment) => /^\s|\s$/u.test(segment) || segment === "." || segment === "..")) return null;
+  return { path };
+}
+
 function hasMatches(request: Request, url: URL, has: Has): boolean {
   let value: string | null | undefined;
   if (has.type === "header") value = request.headers.get(has.key ?? "");
@@ -139,10 +202,10 @@ function stripTrailingSlashes(path: string): string {
  * destination goes under it, unless the rule says `basePath: false`. The request's query is kept
  * where the destination doesn't set the same key.
  */
-function redirectOf(rule: Redirect, request: Request, url: URL, basePath = ""): Response | null {
+function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", pathname = url.pathname): Response | null {
   const base = basePath && rule.basePath !== false ? stripTrailingSlashes(basePath) : "";
-  if (base && url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return null;
-  const params = matchRule(rule, request, url, url.pathname.slice(base.length) || "/");
+  if (base && pathname !== base && !pathname.startsWith(`${base}/`)) return null;
+  const params = matchRule(rule, request, url, pathname.slice(base.length) || "/");
   if (!params) return null;
   const internal = rule.destination.startsWith("/");
   const destination = internal && base ? `${base}${rule.destination === "/" ? "" : rule.destination}` : rule.destination;
@@ -223,6 +286,16 @@ function rememberPrefix(request: Request, prefix: string | null, headers: Header
   const old = new RegExp(`(?:^|; )${PATH_PREFIX_COOKIE}=`).test(request.headers.get("cookie") ?? "");
   if (prefix) headers.append("set-cookie", `${PATH_PREFIX_COOKIE}=${encodeURIComponent(prefix)}; Path=/; SameSite=Lax`);
   else if (old) headers.append("set-cookie", `${PATH_PREFIX_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`);
+}
+
+/**
+ * The path next.config's header sources are matched against: without the basePath, which Next.js puts in front of
+ * them (a rule with `basePath: false` aside). Null outside the basePath.
+ */
+function insideBase(path: string, basePath: string | undefined): string | null {
+  if (!basePath) return path;
+  if (path === basePath) return "/";
+  return path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : null;
 }
 
 export type ProxyMatcher = string | Matchable;
@@ -314,9 +387,29 @@ export async function runNextPipeline(
   // Start's server function calls go to a fixed path; the page they load for is in a header.
   if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
     return serverFunctionCall(request, pipeline, handle);
+  // The path the router will match, which every rule below matches too (requestPath). A path not in its one
+  // spelling gets ONE 308, here, before anything else runs: to its one spelling, to a public file's own path when
+  // it names one (the asset index's canonicalPathOf), and with the basePath and trailingSlash policy applied, so a
+  // request never takes two redirects to get where it's going.
+  const form = requestPath(url.pathname);
+  if (!form) return outsideMountResponse();
+  const spelled = "redirect" in form ? form.redirect : url.pathname;
+  const assetPath = request.method === "GET" || request.method === "HEAD" ? shared.__nextToStartPublicAssets?.canonicalPathOf?.(spelled) : undefined;
+  if ("redirect" in form || (assetPath !== undefined && assetPath !== url.pathname)) {
+    const target = new URL(`${assetPath ?? spelled}${url.search}`, url);
+    const location = basePathSlashLocation(target, config, request.headers.has("x-nextjs-data")) ?? `${target.pathname}${target.search}`;
+    // One hop, never a loop: where it points must itself be final (its one spelling, the file's own path).
+    const finalPath = new URL(location, url).pathname;
+    const final = requestPath(finalPath);
+    const again = shared.__nextToStartPublicAssets?.canonicalPathOf?.(finalPath);
+    if (!final || "redirect" in final || (again !== undefined && again !== finalPath)) return outsideMountResponse();
+    return new Response(new TextEncoder().encode(location), { status: 308, headers: { location, refresh: `0;url=${location}` } });
+  }
+  const { path } = form;
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
-    const params = matchRule(rule, request, url);
+    const source = rule.basePath === false ? path : insideBase(path, config.basePath);
+    const params = source === null ? null : matchRule(rule, request, url, source);
     if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
   }
 
@@ -328,11 +421,11 @@ export async function runNextPipeline(
   }
 
   for (const rule of (await config.redirects?.()) ?? []) {
-    const redirect = redirectOf(rule, request, url, config.basePath);
+    const redirect = redirectOf(rule, request, url, config.basePath, path);
     if (redirect) return withHeaders(redirect, responseHeaders);
   }
 
-  if (outsideBasePath(url.pathname, config.basePath)) return withHeaders(outsideMountResponse(), responseHeaders);
+  if (outsideBasePath(path, config.basePath)) return withHeaders(outsideMountResponse(), responseHeaders);
 
   const rewrites = await config.rewrites?.();
   let current = request;
@@ -341,7 +434,11 @@ export async function runNextPipeline(
     if (!assets || (candidate.method !== "GET" && candidate.method !== "HEAD")) return;
     const target = new URL(candidate.url);
     if (target.origin !== url.origin || !assets.has(target.pathname)) return;
-    if (assets.needsProxy(target.pathname) && !proxyCoversPath(pipeline, target.pathname))
+    // The asset's path as the router and the proxy's matcher read it (requestPath), never the raw spelling.
+    const targetForm = requestPath(target.pathname);
+    if (!targetForm || !("path" in targetForm)) return withHeaders(new Response(null, { status: 404 }), responseHeaders);
+    const targetPath = targetForm.path;
+    if (assets.needsProxy(target.pathname) && !proxyCoversPath(pipeline, targetPath))
       return withHeaders(new Response(null, { status: 404 }), responseHeaders);
     // A covered file asked for by another spelling than its own (`/%61dmin/report.txt`): proxy.ts ran on
     // that spelling, and its own code may not have recognized it. Never served.
@@ -349,7 +446,7 @@ export async function runNextPipeline(
       const location = assets.canonicalLocation?.(target.pathname + target.search);
       return withHeaders(new Response(null, location ? { status: 308, headers: { location } } : { status: 404 }), responseHeaders);
     }
-    if (target.href !== url.href && proxyCoversPath(pipeline, target.pathname, candidate)) {
+    if (target.href !== url.href && proxyCoversPath(pipeline, targetPath, candidate)) {
       if (staticRewrites.length >= 5 || staticRewrites.includes(target.href))
         return withHeaders(new Response(null, { status: 508 }), responseHeaders);
       // Next resolves a matched public rewrite destination under its own policy.
@@ -360,7 +457,10 @@ export async function runNextPipeline(
     const response = await assets.serve(candidate);
     return response ? withHeaders(response, responseHeaders) : undefined;
   };
-  if (proxy && proxyCoversPath(pipeline, url.pathname, request)) {
+  // request's path is in its one spelling here (requestPath sent any other there first), so proxy.ts reads the
+  // string the router matches; its matcher tests the decoded path without the basePath, and nextUrl.pathname leaves
+  // the basePath out, as in Next.js.
+  if (proxy && proxyCoversPath(pipeline, path, request)) {
     const result = await proxy(requestForProxy(request, config.basePath), new NextFetchEvent(request));
     if (result) {
       const rewrite = rewriteOf(result);
@@ -405,7 +505,10 @@ export async function runNextPipeline(
       if (asset) return asset;
     }
     for (const rule of rewriteList(rewrites, phase)) {
-      const params = matchRule(rule, current, new URL(current.url));
+      const currentUrl = new URL(current.url);
+      const currentPath = requestPath(currentUrl.pathname);
+      if (!currentPath || !("path" in currentPath)) return withHeaders(outsideMountResponse(), responseHeaders);
+      const params = matchRule(rule, current, currentUrl, currentPath.path);
       if (!params) continue;
       const target = new URL(fill(rule.destination, params), url);
       if (target.origin !== url.origin) return withHeaders(await fetch(new Request(target, current)), responseHeaders);
@@ -509,7 +612,8 @@ export function localPage(hint: string | null | undefined, origin: string): URL 
   } catch {
     return null;
   }
-  if (url.origin !== origin || url.username || url.password || !pathSegments(url.pathname)) return null;
+  const form = requestPath(url.pathname);
+  if (url.origin !== origin || url.username || url.password || !form || !("path" in form) || !pathSegments(url.pathname)) return null;
   url.hash = "";
   return url;
 }
@@ -778,14 +882,19 @@ export async function pageChecks(
   if (!pipeline) return none;
   const { config, proxy } = pipeline;
   const pageRequest = new Request(page, { method: request.method, headers });
+  // What the router matches for the page, as the pipeline matches it (requestPath); a path it would send
+  // elsewhere or refuse can't be served, so the call isn't either.
+  const pageForm = requestPath(page.pathname);
+  if (!pageForm || !("path" in pageForm)) throw refuse("function", `no page is served at ${page.pathname}`);
+  const pagePath = pageForm.path;
   if (page !== call) {
     for (const rule of (await config.redirects?.()) ?? []) {
-      const redirect = redirectOf(rule, pageRequest, page, config.basePath);
+      const redirect = redirectOf(rule, pageRequest, page, config.basePath, pagePath);
       const location = redirect && proxyRedirect(redirect, page).headers.get("location");
       if (redirect && location) return { ...none, redirect: `${redirect.status} ${location}` };
     }
   }
-  if (!proxy || !pipeline || !proxyCoversPath(pipeline, page.pathname, pageRequest)) return none;
+  if (!proxy || !pipeline || !proxyCoversPath(pipeline, pagePath, pageRequest)) return none;
   const result = await proxy(requestForProxy(pageRequest, basePath), new NextFetchEvent(pageRequest));
   if (!result) return none;
   if (!isNextResponseNext(result)) {

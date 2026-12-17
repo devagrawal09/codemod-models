@@ -158,7 +158,11 @@ export class ResponseCookies {
   }
 }
 
-/** Next.js's proxy sees a pathname relative to its mount, but serializes the mounted URL. */
+/**
+ * Next.js's URL: a URL with clone(), and the app's basePath as Next.js's routing gives it: `pathname` is the path
+ * without it (`/admin/` for `/base/admin/`), and `href` (what NextResponse.redirect serializes) puts it back in
+ * front. No locale or buildId.
+ */
 export class NextURL extends URL {
   basePath = "";
   buildId: string | undefined;
