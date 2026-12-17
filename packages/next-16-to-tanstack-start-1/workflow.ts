@@ -15,7 +15,7 @@ import {
   step,
   type CommitChange,
 } from "codemod/workflow";
-import { docker } from "@codemod-models/docker-1";
+import { docker, type Dockerfile, type Rewritten } from "@codemod-models/docker-1";
 import {
   FORBIDDEN_RUNTIME_PATH,
   next,
@@ -391,16 +391,19 @@ export default async function nextToTanStackStart({
     "Dockerfile*",
     "*.Dockerfile",
   ];
+  const deletedConfig = setup.changes.flatMap(change =>
+    "op" in change && change.op === "delete" && /(?:^|\/)next\.config\.[^/]+$/.test(change.path) ? [change.path] : [],
+  )[0] ?? null;
   const dockerfiles = await step(
     "Rewrite Dockerfiles to copy and start Nitro's .output instead of Next.js's standalone server",
     forEachFile({ include: dockerfileGlobs }, (file) => {
       const dockerfile = docker();
-      const image = next().dockerImage(file.path, dockerfile.read(file.text), app.dir);
-      if (!image) return undefined;
-      const nitro = tanstackReactStart().nitroServer(image.servers, {
+      const parsed = dockerfile.read(file.text);
+      const image = next().dockerImage(file.path, parsed, app.dir);
+      const nitro = tanstackReactStart().nitroServer(image?.servers ?? [], {
         workdirNote: RUNS_FROM_APP_DIR,
       });
-      const rewritten = dockerfile.rewrite(file.path, image.dockerfile, nitro);
+      const rewritten = dockerfile.rewrite(file.path, parsed, nitro);
       const written = rewritten.changes.length ? [file.path] : [];
       return {
         // Replaced in the step that writes everything: see replaceWholeFile.
@@ -409,7 +412,10 @@ export default async function nextToTanStackStart({
           ? [{ path: file.path, text: rewritten.text }]
           : [],
         written,
-        flagged: next().leftInImage(image, rewritten),
+        flagged: [
+          ...(image ? next().leftInImage(image, rewritten) : []),
+          ...dockerLeftovers(file.path, parsed, rewritten, deletedConfig, image?.standalone === true),
+        ],
       };
     }),
   );
@@ -475,6 +481,20 @@ export default async function nextToTanStackStart({
     ran: params.install !== false,
     skippedScripts: installer.skippedScripts,
   });
+  const written = [
+    ...pieces.flatMap((piece) => piece.written),
+    ...editedManifests.manifestsEdited,
+  ];
+  const untouchedNextUrls = await step(
+    "Flag Next asset URLs in untouched files",
+    forEachFile({ include: `${inApp}/*`, exclude: ["**/node_modules/**", "**/.next/**", "**/.output/**", "**/.git/**"], containing: "/_next/" }, (file) => {
+      if (written.includes(file.path)) return [];
+      return file.text.split("\n").flatMap((line, i) => line.includes("/_next/") ? [{
+        file: file.path, line: i + 1,
+        why: "still refers to /_next/; review URLs and cache rules for Start's routes and built assets",
+      }] : []);
+    }),
+  );
   const migrated = {
     summary: code.navigationJsxFallback.length
       ? `Native navigation analysis skipped (${code.navigationJsxFallback.map(({ file, line }) => `${file}:${line}`).join(", ")}); imports use the navigation stand-ins instead.`
@@ -516,12 +536,9 @@ export default async function nextToTanStackStart({
       ...setup.flagged,
       ...typesAndTests.flagged,
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
+      ...untouchedNextUrls.outputs.flat(),
     ],
   };
-  const written = [
-    ...pieces.flatMap((piece) => piece.written),
-    ...editedManifests.manifestsEdited,
-  ];
   const finalize = params.finalize === false ? undefined : await finalizeMigration(
     { app: app.dir, written, created: editedManifests.created, config: configAfterWrite },
     params,
@@ -1365,6 +1382,58 @@ function serverFn(code: ServerFnCode): string {
 /** Why a rewritten Dockerfile changes directory before it starts the server. */
 const RUNS_FROM_APP_DIR =
   "Preserve Next.js's app working directory for application code.";
+
+/** Keep nonstandard recipes intact, but identify the deleted context source and a copied shell launcher. */
+function dockerLeftovers(file: string, parsed: Dockerfile, output: Rewritten, deletedConfig: string | null, standalone: boolean): Flag[] {
+  const { copyOf, commandOf, joinPath, workdirAt, variableWorkdirAt } = docker();
+  const flagged: Flag[] = [];
+  for (const stage of parsed.stages) {
+    const copies = stage.instructions.flatMap(instruction => {
+      const copy = copyOf(instruction);
+      const line = output.lineOf(instruction);
+      if (!copy || copy.from !== null || line === null) return [];
+      if (deletedConfig && copy.sources.some(source => normalizePath(source) === deletedConfig)) {
+        const offset = parsed.lines.slice(instruction.start, instruction.end + 1).findIndex(text => text.includes(deletedConfig));
+        flagged.push({ file, line: line + Math.max(offset, 0), why: `copies ${deletedConfig}, which the migration removed; update the Docker build context inputs` });
+      }
+      return [copy];
+    });
+    if (!standalone) continue;
+    for (const instruction of stage.instructions) {
+      const command = commandOf(instruction);
+      const line = output.lineOf(instruction);
+      if (!command || line === null || variableWorkdirAt(stage, instruction)) continue;
+      const [first = "", second = ""] = command.argv;
+      const script = /(?:^|\/)(?:ba|da|a|z)?sh$/.test(first) ? second : first;
+      if (!/\.(?:ba)?sh$/.test(script) || /[$\\~]/.test(script)) continue;
+      const absolute = (name: string, workdir: string | null) => name.startsWith("/") ? joinPath("/", name) : joinPath(workdir ?? "/@workdir", name);
+      const entry = absolute(script, workdirAt(stage, instruction));
+      const candidates = copies.toReversed().flatMap(copy => {
+        if (variableWorkdirAt(stage, copy.instruction) || /[$\\~]/.test(copy.destination)) return [];
+        const destination = absolute(copy.destination, workdirAt(stage, copy.instruction));
+        const at = destination === "/" ? "/" : `${destination}/`;
+        const suffix = entry.startsWith(at) ? entry.slice(at.length) : null;
+        return copy.sources.flatMap(source => {
+          if (/[$\\*?[\]{}~]/.test(source)) return [];
+          const path = normalizePath(source);
+          if (destination === entry || suffix === path.split("/").at(-1)) return [path];
+          return suffix === null ? [] : [normalizePath(`${source}/${suffix}`)];
+        });
+      });
+      for (const scriptFile of candidates) {
+        const text = readIfThere(scriptFile);
+        if (text === null) continue;
+        text.split("\n").forEach((row, i) => {
+          if (!row.trimStart().startsWith("#") && /(?:^|[;&|])\s*(?:exec\s+)?node\s+["']?(?:\.\/|\.next\/standalone\/)*server\.js(?=["'\s;&|]|$)/.test(row)) {
+            flagged.push({ file: scriptFile, line: i + 1, why: `${file}:${line} launches this script; it still starts Next's standalone server.js. Update it to start .output/server/index.mjs` });
+          }
+        });
+        break;
+      }
+    }
+  }
+  return flagged;
+}
 
 /** Import path from one file to another, both relative to the target, without the extension. */
 function relativeImport(fromFile: string, toFile: string): string {

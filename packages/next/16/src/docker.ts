@@ -164,8 +164,9 @@ export function leftInImage(image: NextImage, rewritten: Rewritten): ImageFlag[]
         ? [{ file: image.file, line, why: "uses Next.js's build output or CLI, and isn't the standalone recipe the migration rewrites" }] : [];
     });
   }
+  const changed = rewritten.text !== image.dockerfile.lines.join("\n");
   return image.suspects.flatMap(({ instruction, why }) => {
     const line = rewritten.lineOf(instruction);
-    return line === null ? [] : [{ file: image.file, line, why: `${why} (line of the rewritten file)` }];
+    return line === null ? [] : [{ file: image.file, line, why: changed ? `${why} (line of the rewritten file)` : why }];
   });
 }
