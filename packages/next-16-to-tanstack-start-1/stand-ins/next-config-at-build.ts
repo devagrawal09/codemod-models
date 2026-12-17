@@ -19,6 +19,8 @@ const RESOLVED = `\0${ID}`;
 /** What the server reads from the config: plain options, and the three functions Next.js calls at build. */
 const OPTIONS = ["basePath", "trailingSlash", "skipTrailingSlashRedirect"] as const;
 const FUNCTIONS = ["headers", "redirects", "rewrites"] as const;
+/** The order Next.js's loadCustomRoutes calls them in: Promise.all([loadHeaders, loadRewrites, loadRedirects]). */
+const CALL_ORDER = ["headers", "rewrites", "redirects"] as const;
 type Kind = "header" | "redirect" | "rewrite";
 
 /** A value's type, for an error: `a RegExp`, `undefined`, `a bigint`. */
@@ -359,35 +361,31 @@ function checkedResult(name: (typeof FUNCTIONS)[number], result: unknown, basePa
 }
 
 /**
- * The config's runtime options as plain data: the three functions called on the config, as Next.js calls them
- * (`config.headers()`, so `this` is the config), all three started before any is awaited, as Next.js's
- * Promise.all does (one may wait on another), their results checked as Next.js checks them. Every failure is
- * named; the first is the error's cause.
+ * The config's runtime options as plain data, as Next.js's loadCustomRoutes gets them: the three functions called on
+ * the config (`config.headers()`, so `this` is the config), in its order (headers, rewrites, redirects), all
+ * started before any is awaited (one may wait on another), and the first to reject fails the build at once, named,
+ * as its Promise.all does. A property that isn't a function is no such function (`typeof config.headers !==
+ * "function"` there). Then each result is checked as Next.js checks it; every rule that fails is named.
  */
 export async function bakeNextConfig(config: NextConfig): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const key of OPTIONS) if (config[key] !== undefined) out[key] = config[key];
-  const present = FUNCTIONS.filter((name) => config[name] !== undefined);
-  for (const name of present)
-    if (typeof config[name] !== "function") throw new Error(`next.config's ${name} isn't a function (Next.js calls it when the app builds)`);
-  const calls = present.map((name) => {
-    try {
-      return Promise.resolve((config[name] as (this: NextConfig) => unknown).call(config));
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  });
-  const settled = await Promise.allSettled(calls);
+  const present = CALL_ORDER.filter((name) => typeof config[name] === "function");
+  const results = await Promise.all(
+    present.map(async (name) => {
+      try {
+        return await (config[name] as (this: NextConfig) => unknown).call(config);
+      } catch (error) {
+        throw new Error(`next.config's ${name}() failed when the app builds: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+      }
+    }),
+  );
   const failures: { message: string; cause: unknown }[] = [];
-  settled.forEach((result, index) => {
+  const basePath = typeof config.basePath === "string" ? config.basePath : "";
+  results.forEach((result, index) => {
     const name = present[index]!;
-    if (result.status === "rejected") {
-      const error = result.reason;
-      failures.push({ message: `next.config's ${name}() failed when the app builds: ${error instanceof Error ? error.message : String(error)}`, cause: error });
-      return;
-    }
     try {
-      out[name] = checkedResult(name, result.value, typeof config.basePath === "string" ? config.basePath : "");
+      out[name] = checkedResult(name, result, basePath);
     } catch (error) {
       failures.push({ message: (error as Error).message, cause: error });
     }

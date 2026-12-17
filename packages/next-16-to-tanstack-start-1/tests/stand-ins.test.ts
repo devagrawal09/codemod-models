@@ -141,6 +141,9 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
     { source: "/q", destination: "/q/:v", has: [{ type: "query" as const, key: "v", value: "(?<v>.*)" }] },
     { source: "/h", destination: "/h/:host", has: [{ type: "host" as const, value: "docs\\.example\\.com" }] },
     { source: "/m", destination: "/m-missing", missing: [{ type: "header" as const, key: "x-skip" }] },
+    { source: "/go", destination: "/target/:v", has: [{ type: "query" as const, key: "v" }] },
+    { source: "/label/%E6%9D%B1", destination: "/east" },
+    { source: "/esc/%28x%29", destination: "/paren" },
   ];
   const run = async (path: string, headers: Record<string, string>, origin = "https://docs.example.com") => {
     let seen = "";
@@ -159,6 +162,12 @@ test("next.config rules' has and missing match as Next.js's matchHas, and give t
   assert.equal(await run("/blog/hi", { cookie: "lang=", "x-lang": "de" }, "https://acme.example.com"), "/blog/hi");
   assert.equal(await run("/m", { "x-skip": "" }), "/m-missing");
   assert.equal(await run("/m", { "x-skip": "1" }), "/m");
+  // A repeated query key with no value pattern: its values, as path segments.
+  assert.equal(await run("/go?v=one&v=two", {}), "/target/one/two");
+  // A source with escapes matches the path as sent, as in Next.js (rules read the router's decoded path).
+  assert.equal(await run("/label/%E6%9D%B1", {}), "/east");
+  // An escape of a character the pattern syntax reads stays as written (and doesn't become a group).
+  assert.equal(await run("/esc/x", {}), "/esc/x");
 });
 
 test("a proxy rewrite passes only its selected request headers and hides the internal metadata", async () => {
@@ -1295,7 +1304,8 @@ test("next.config's headers(), redirects() and rewrites() are baked as plain dat
   const failure = new Error("require() cannot be used on an ESM graph with top-level await");
   await assert.rejects(bakeNextConfig({ headers: () => { throw failure; } }), (error: Error) =>
     /^next\.config's headers\(\) failed when the app builds: require\(\) cannot be used on an ESM graph/.test(error.message) && error.cause === failure);
-  await assert.rejects(bakeNextConfig({ redirects: "nope" as never }), /next\.config's redirects isn't a function/);
+  // A property that isn't a function is no such function, as Next.js reads it (typeof config.x !== "function").
+  assert.deepEqual(await bakeNextConfig({ redirects: "nope" as never, headers: 0 as never, rewrites: null as never }), {});
 });
 
 // As Next.js calls them: on the config (`this`), and their rules checked before they're kept, named by function,
@@ -1341,12 +1351,20 @@ test("next.config's functions are called on the config, and their rules are chec
     },
   } as never);
   assert.deepEqual(coordinated["headers"], [{ source: "/", headers: [{ key: "x-shared", value: "from-rewrites" }] }]);
-  // Several failures: each named, the first one's error the cause.
+  // Called in Next.js's order: headers, rewrites, redirects.
+  const order: string[] = [];
+  await bakeNextConfig({ redirects: () => (order.push("redirects"), []), rewrites: () => (order.push("rewrites"), []), headers: () => (order.push("headers"), []) } as never);
+  assert.deepEqual(order, ["headers", "rewrites", "redirects"]);
+  // The first to reject fails the build at once, named, as Promise.all does: a pending one isn't waited for.
   const first = new Error("headers broke");
   await assert.rejects(
-    bakeNextConfig({ headers: () => Promise.reject(first), redirects: () => [{ source: "/a" }], rewrites: () => { throw new Error("rewrites broke"); } } as never),
-    (error: Error) =>
-      error.message === "next.config's headers() failed when the app builds: headers broke\nnext.config's redirects() rule 0: `destination` is missing (a non-empty string)\nnext.config's rewrites() failed when the app builds: rewrites broke" && error.cause === first,
+    bakeNextConfig({ headers: () => Promise.reject(first), rewrites: () => new Promise(() => {}) } as never),
+    (error: Error) => error.message === "next.config's headers() failed when the app builds: headers broke" && error.cause === first,
+  );
+  // When all return, every rule that fails is named.
+  await assert.rejects(
+    bakeNextConfig({ redirects: () => [{ source: "/a" }], headers: () => [{ source: "a", headers: [{ key: "x", value: "1" }] }] } as never),
+    (error: Error) => error.message === "next.config's headers() rule 0: `source` must be a string starting with / (got a string)\nnext.config's redirects() rule 0: `destination` is missing (a non-empty string)",
   );
   // Next.js's pattern checks (path-to-regexp 6.3.0, as it vendors it): a source that doesn't parse, a destination's
   // unnamed or unknown parameter. A has's named group, or its key, is a parameter the destination may use.

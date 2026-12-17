@@ -197,7 +197,8 @@ function hasParams(request: Request, url: URL, has: readonly Has[] = [], missing
       value = all.length > 1 ? all : all[0];
     } else if (item.type === "host") value = (request.headers.get("host") ?? url.host).split(":", 1)[0]!.toLowerCase();
     if (!item.value && value) {
-      params[key.replace(/[^A-Za-z]/g, "")] = String(value);
+      // A repeated query key's values fill the destination as path segments (`/target/one/two`), as in Next.js.
+      params[key.replace(/[^A-Za-z]/g, "")] = Array.isArray(value) ? value.join("/") : value;
       return true;
     }
     if (!value) return false;
@@ -210,8 +211,22 @@ function hasParams(request: Request, url: URL, has: readonly Has[] = [], missing
   return has.every(matches) && !missing.some(matches) ? params : null;
 }
 
+/**
+ * A rule's source as the router reads a path: Next.js matches it against the request's path as sent, escapes and
+ * all, and rules here match the path requestPath decoded, so the source's escapes are decoded the same way
+ * (`/label/%E6%9D%B1` is `/label/東`). An escape of a character the pattern syntax reads stays as written.
+ */
+function sourceAsRouterReads(source: string): string {
+  if (!source.includes("%")) return source;
+  return source.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    const decoded = decodeLikeRouter(run);
+    // compileSource escapes the rest of what a literal can hold.
+    return /[()*+?:\\]/.test(decoded) ? run : decoded;
+  });
+}
+
 function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
-  const { regex } = compileSource(rule.source);
+  const { regex } = compileSource(sourceAsRouterReads(rule.source));
   const match = regex.exec(pathname);
   if (!match) return null;
   const fromHas = hasParams(request, url, rule.has, rule.missing);
