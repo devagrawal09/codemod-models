@@ -123,7 +123,8 @@ export function useParams<T extends Record<string, string | string[]> = Record<s
   const path = useLocation({ select: (location) => location.pathname });
   const leaf = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
   const router = useTanStackRouter();
-  const route = leaf === undefined ? undefined : (router.routesById as Record<string, { options?: { staticData?: { nextToStartParams?: ParamSpec } } } | undefined>)[leaf];
+  // The app's registered router types routesById as its route tree (no index signature): read it by id through unknown.
+  const route = leaf === undefined ? undefined : (router.routesById as unknown as Record<string, { options?: { staticData?: { nextToStartParams?: ParamSpec } } } | undefined>)[leaf];
   const spec = route?.options?.staticData?.nextToStartParams;
   return useMemo(() => (spec ? nextParams(params, path, spec, "page") : params), [params, path, spec]) as unknown as T;
 }

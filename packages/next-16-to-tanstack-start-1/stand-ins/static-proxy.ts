@@ -4,8 +4,10 @@ import { fileURLToPath } from "node:url";
 import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
 import type * as RequestPipeline from "./next/request.ts";
-// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
-import { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } from "./static-proxy-path.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it. One short line, so an
+// app's formatter can't move the specifier off the line this comment covers (prettier at 80 columns did).
+import * as staticProxyPath from "./static-proxy-path.ts";
+const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = staticProxyPath;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 

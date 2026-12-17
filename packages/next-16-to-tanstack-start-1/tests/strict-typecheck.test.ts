@@ -60,6 +60,12 @@ const GUARDS: Record<string, string> = {
   isRedirect: "export declare function isRedirect(value: unknown): value is Response & { options: any };",
   isNotFound: "export declare function isNotFound(value: unknown): value is { routeId?: string; data?: unknown };",
   isValidElement: "export declare function isValidElement(value: unknown): value is { type: any; props: any; key: string | null };",
+  // An app's registered router types routesById as its generated route tree: an object type with no index
+  // signature (nodejs.org's FileRoutesById). The rest stays untyped; a stand-in that reads another member adds it here.
+  // An interface, as the generated tree's is: an object literal type would get an implicit index signature.
+  useRouter: `interface StubRoutesById { readonly __root__: { options: { staticData?: {} } } }\nexport declare function useRouter(options?: any): { routesById: StubRoutesById; ${
+    ["navigate", "resolveRedirect", "history", "buildLocation", "subscribe", "preloadRoute", "load", "isServer", "invalidate", "getMatchedRoutes", "basepath", "options", "state", "serverSsr", "latestLocation", "looseRoutesById", "routeTree"]
+      .map((name) => `${name}: any;`).join(" ")} };`,
 };
 
 const resolvesHere = (specifier: string) => {
@@ -140,8 +146,9 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
   try {
     const written: Record<string, string> = {};
     for (const [path, text] of Object.entries({ ...FIXTURE, ...out })) if (typeof text === "string") written[path] = text;
-    // Every stand-in the workflow can write, not only the ones this fixture uses.
-    for (const [path, text] of Object.entries(STAND_IN_FILES)) written[`src/start/${path}`] = text;
+    // Every stand-in the workflow can write, not only the ones this fixture uses; the ones it wrote as written
+    // (formatted: prettier at 80 columns once moved an import's specifier off the line its @ts-ignore covers).
+    for (const [path, text] of Object.entries(STAND_IN_FILES)) written[`src/start/${path}`] ??= text;
     for (const [path, text] of Object.entries(written)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), text);
@@ -162,6 +169,26 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// nodejs.org formats with prettier at its default 80 columns, which wrapped static-proxy.ts's
+// `import { … } from "./static-proxy-path.ts"` over four lines: the @ts-ignore above it covered `import {` only,
+// and its typecheck failed with TS5097 on the specifier (an app without allowImportingTsExtensions). The
+// migration formats stand-ins with the app's formatter, which this suite doesn't run, so it checks what
+// makes the comment safe under any formatter: the statement it covers is one line within 80 columns.
+test("every @ts-ignore or @ts-expect-error in a stand-in covers one statement on one line within 80 columns", () => {
+  const unsafe: string[] = [];
+  for (const [path, text] of Object.entries(STAND_IN_FILES)) {
+    const lines = text.split("\n");
+    lines.forEach((line, index) => {
+      if (!/^\s*\/\/\s*@ts-(?:ignore|expect-error)\b/.test(line)) return;
+      let next = index + 1;
+      while (next < lines.length && /^\s*\/\//.test(lines[next] ?? "")) next++;
+      const statement = lines[next] ?? "";
+      if (statement.length > 80 || !/[;{}]\s*$/.test(statement)) unsafe.push(`${path}:${next + 1}: ${statement.trim().slice(0, 60)}`);
+    });
+  }
+  assert.deepEqual(unsafe, []);
 });
 
 // nodejs.org lists typescript and @types/react, not @types/react-dom: src/start/html-navigation.ts (react-dom/server)
