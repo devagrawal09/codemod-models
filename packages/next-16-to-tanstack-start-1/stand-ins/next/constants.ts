@@ -35,5 +35,5 @@ export function phaseOfViteCommand(command: "build" | "serve", isPreview = false
 export function currentPhase(): string {
   const recorded = (globalThis as WithPhase)[PHASE];
   if (recorded) return recorded;
-  return process.env["NODE_ENV"] === "production" ? PHASE_PRODUCTION_SERVER : PHASE_DEVELOPMENT_SERVER;
+  return process.env.NODE_ENV === "production" ? PHASE_PRODUCTION_SERVER : PHASE_DEVELOPMENT_SERVER;
 }

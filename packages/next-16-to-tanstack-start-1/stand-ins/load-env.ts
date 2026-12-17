@@ -4,5 +4,5 @@
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "vite";
 
-const mode = process.env["NODE_ENV"] === "production" ? "production" : "development";
+const mode = process.env.NODE_ENV === "production" ? "production" : "development";
 for (const [key, value] of Object.entries(loadEnv(mode, fileURLToPath(new URL("../..", import.meta.url)), ""))) process.env[key] ??= value;

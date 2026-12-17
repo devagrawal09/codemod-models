@@ -312,7 +312,7 @@ export async function runNextPipeline(
       duplex: "half",
     } as RequestInit);
   // Start's server function calls go to a fixed path; the page they load for is in a header.
-  if (url.pathname.startsWith(process.env["TSS_SERVER_FN_BASE"] ?? "/_serverFn/"))
+  if (url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/"))
     return serverFunctionCall(request, pipeline, handle);
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
@@ -556,7 +556,7 @@ let devPages: { file: string; modified: number; pages: ServerFunctionPages | nul
 export function serverFunctionPages(): ServerFunctionPages | null {
   const built = (globalThis as { __nextToStartServerFunctionPages?: ServerFunctionPages }).__nextToStartServerFunctionPages;
   if (built) return built;
-  const file = process.env["NEXT_TO_START_SERVER_FUNCTION_PAGES"];
+  const file = process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES;
   if (!file) {
     // Once in development; on every call in production, where it means every server action is refused.
     if (!missingMapLogged || (import.meta as { env?: { PROD?: boolean } }).env?.PROD === true) {

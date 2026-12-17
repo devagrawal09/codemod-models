@@ -27,8 +27,8 @@ interface NitroHooks {
 }
 
 export function exitOnSignal(nitroApp: NitroHooks, options: { timeoutSeconds?: number } = {}): void {
-  if (process.env["NEXT_MANUAL_SIG_HANDLE"]) return;
-  const seconds = options.timeoutSeconds ?? (Number.parseInt(process.env["SERVER_SHUTDOWN_TIMEOUT"] || "", 10) || 5);
+  if (process.env.NEXT_MANUAL_SIG_HANDLE) return;
+  const seconds = options.timeoutSeconds ?? (Number.parseInt(process.env.SERVER_SHUTDOWN_TIMEOUT || "", 10) || 5);
   let signal: keyof typeof EXIT_CODES | null = null;
   const exit = () => process.exit(EXIT_CODES[signal ?? "SIGTERM"]);
   for (const name of ["SIGTERM", "SIGINT"] as const) {
@@ -49,5 +49,5 @@ export function exitOnSignal(nitroApp: NitroHooks, options: { timeoutSeconds?: n
 }
 
 export default function exitOnSignalPlugin(nitroApp: NitroHooks) {
-  if (process.env["NODE_ENV"] === "production") exitOnSignal(nitroApp);
+  if (process.env.NODE_ENV === "production") exitOnSignal(nitroApp);
 }

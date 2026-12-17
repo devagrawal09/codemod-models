@@ -10482,7 +10482,7 @@ export function getRouter() {
     // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js.
     rewrite: pathPrefixRewrite(),
     // The request pipeline applies Next's configured slash policy before matching.
-    trailingSlash: process.env["NEXT_TO_START_HAS_BASE_PATH"] ? "preserve" : "never",
+    trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
     scrollRestoration: true,
     defaultPreload: "intent",
   });

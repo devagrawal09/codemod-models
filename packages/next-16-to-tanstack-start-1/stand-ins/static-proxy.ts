@@ -52,7 +52,7 @@ export default (
 
   const main = (globalThis as { __nitro_main__?: string }).__nitro_main__;
   const isDev = import.meta.env.DEV;
-  const devPublicDir = process.env["NEXT_TO_START_DEV_PUBLIC_DIR"];
+  const devPublicDir = process.env.NEXT_TO_START_DEV_PUBLIC_DIR;
   const dir = isDev ? devPublicDir : main && fileURLToPath(new URL("../public/", main));
   if (!dir) throw new Error("Could not locate proxy-aware public assets");
   const serveFile = staticMiddleware({ dir, maxAge: 0, compress: false, encodings: true });

@@ -426,7 +426,7 @@ export function serverFunctionPages(
       serving = config.command === "serve";
       if (serving) {
         devFile = nodePath.join(root, "node_modules", ".next-to-start", "server-function-pages.json");
-        process.env["NEXT_TO_START_SERVER_FUNCTION_PAGES"] = devFile;
+        process.env.NEXT_TO_START_SERVER_FUNCTION_PAGES = devFile;
       }
     },
     configureServer(server) {
