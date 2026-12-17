@@ -1174,6 +1174,18 @@ test("a built server is the production server whatever NODE_ENV it starts with: 
       ".env.development": "WHICH_ENV_FILE=development\n",
       "app/layout.tsx": documentLayout,
       "app/page.tsx": text("Home", "home"),
+      "public/readme.txt": "public\n",
+      "proxy.ts": `import { NextResponse } from "next/server";
+const envAtLoad = process.env;
+const phaseAtLoad = Reflect.get(envAtLoad, "NODE_ENV") ?? "unset";
+const fileAtLoad = Reflect.get(envAtLoad, "WHICH_ENV_FILE") ?? "unset";
+export function proxy() {
+  const response = NextResponse.next();
+  response.headers.set("x-mode-at-load", phaseAtLoad);
+  response.headers.set("x-file-at-load", fileAtLoad);
+  return response;
+}
+`,
       // Read through an alias, which the build can't inline (a constant key it folds into process.env["NODE_ENV"]
       // and replaces): the answer is the server's environment, not the build's.
       "app/probe/route.ts": `export const dynamic = "force-dynamic";\nexport function GET() {\n  const env: Record<string, string | undefined> = process.env;\n  return Response.json({\n    phase: (globalThis as { __configPhase?: string }).__configPhase ?? null,\n    envFile: env["WHICH_ENV_FILE"] ?? null,\n    nodeEnv: env["NODE_ENV"] ?? null,\n  });\n}\n`,
@@ -1195,8 +1207,15 @@ test("a built server is the production server whatever NODE_ENV it starts with: 
             });
             if (!up) await new Promise((r) => setTimeout(r, 100));
           }
-          const probe = JSON.parse((await request(`http://127.0.0.1:${port}`, "/probe")).body);
+          const origin = `http://127.0.0.1:${port}`;
+          const probe = JSON.parse((await request(origin, "/probe")).body);
           assert.deepEqual(probe, { phase: "phase-production-server", envFile: "production", nodeEnv: nodeEnv ?? "production" }, `NODE_ENV ${nodeEnv ?? "unset"}`);
+          for (const path of ["/", "/readme.txt"]) {
+            const response = await request(origin, path);
+            assert.equal(response.status, 200, path);
+            assert.equal(response.headers["x-mode-at-load"], nodeEnv ?? "production", path);
+            assert.equal(response.headers["x-file-at-load"], "production", path);
+          }
           server.kill("SIGTERM");
           const exit = await Promise.race([exited, new Promise<null>((r) => setTimeout(() => r(null), 10_000))]);
           // process.exit(143) from the signal handler: an exit code, not death by the signal.
