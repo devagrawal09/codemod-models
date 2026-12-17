@@ -384,10 +384,40 @@ function reexportPrebundledCommonJs(): Plugin {
 }
 
 // A server component that imports a package whose "use client" modules sit behind its entry
-// (@tanstack/react-query's HydrationBoundary) makes the browser load those modules on their own, beside
-// the copy of the package Vite pre-bundled for the rest of the page: two React contexts, so
-// HydrationBoundary finds no QueryClient. Each export the package's entry also has comes from the entry.
+// (@tanstack/react-query's HydrationBoundary, next-intl's NextIntlClientProvider) makes the browser load
+// those modules on their own, beside the copy of the package Vite pre-bundled for the rest of the page:
+// two React contexts, so HydrationBoundary finds no QueryClient and useTranslations no provider. Each
+// export the package's entry also has comes from the entry, under the name the entry gives it (next-intl's
+// entry re-exports the module's default as NextIntlClientProvider, through `export { … } from` and
+// `export *` within the package).
 const clientInServerPackage = "\0virtual:vite-rsc/client-in-server-package-proxy/";
+/** The browser's entry module of the package at `root` (its "." export under browser conditions), or null. */
+function packageEntry(root: string, mode: "development" | "production"): string | null {
+  let pkg: PackageJson & { browser?: unknown };
+  try {
+    pkg = JSON.parse(readFileSync(nodePath.join(root, "package.json"), "utf8")) as PackageJson & { browser?: unknown };
+  } catch {
+    return null;
+  }
+  const conditions = new Set(["browser", "import", "module", "default", mode]);
+  const pick = (value: unknown): string | null => {
+    if (typeof value === "string") return value;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    for (const [condition, target] of Object.entries(value as Record<string, unknown>)) {
+      if (!conditions.has(condition)) continue;
+      const found = pick(target);
+      if (found) return found;
+    }
+    return null;
+  };
+  const exports = pkg.exports;
+  const main = exports && typeof exports === "object" && !Array.isArray(exports) && "." in exports ? (exports as Record<string, unknown>)["."] : exports;
+  const entry = exports === undefined ? pkg.module ?? (typeof pkg.browser === "string" ? pkg.browser : undefined) ?? pkg.main ?? "index.js" : pick(main);
+  if (!entry) return null;
+  const file = nodePath.resolve(root, entry);
+  return file.startsWith(root) && existsSync(file) ? file : null;
+}
+type ExportSpecifierNode = { local?: { name?: string; value?: string }; exported: { name?: string; value?: string } };
 function clientReferencesFromPackageEntry(): Plugin {
   return {
     name: "next-to-start:dev-client-references-from-package-entry",
@@ -402,13 +432,52 @@ function clientReferencesFromPackageEntry(): Plugin {
       const entry = await this.resolve(pkg, file);
       const entryFile = entry && !entry.external ? entry.id.replace(/\?.*$/, "") : null;
       if (!entryFile || !existsSync(entryFile)) return null;
-      const own = exportNames((this.parse(readFileSync(file, "utf8")) as unknown as { body: ExportNode[] }).body, "unknown");
-      const shared = exportNames((this.parse(readFileSync(entryFile, "utf8")) as unknown as { body: ExportNode[] }).body, "skip") ?? new Set<string>();
-      const fromEntry = [...(own ?? [])].filter((name) => shared.has(name));
-      if (!own || !fromEntry.length) return null;
-      const rest = [...own].filter((name) => !shared.has(name));
+      const packageRoot = file.slice(0, file.indexOf(`/node_modules/${pkg}/`) + `/node_modules/${pkg}/`.length);
+      const bodyOf = (path: string) => (this.parse(readFileSync(path, "utf8")) as unknown as { body: (ExportNode & { specifiers?: ExportSpecifierNode[] })[] }).body;
+      // Where each export of a module comes from: the module and its name there, through relative re-exports in the package.
+      const origins = new Map<string, Map<string, string>>();
+      const originsOf = async (path: string, depth: number): Promise<Map<string, string>> => {
+        const known = origins.get(path);
+        if (known) return known;
+        const out = new Map<string, string>();
+        origins.set(path, out);
+        const key = (module: string, name: string) => `${module}\0${name}`;
+        for (const node of bodyOf(path)) {
+          const source = node.source?.value;
+          const target = source?.startsWith(".") && depth < 6 ? await this.resolve(source, path) : null;
+          const targetFile = target && !target.external ? target.id.replace(/\?.*$/, "") : null;
+          const inPackage = targetFile?.startsWith(packageRoot) && existsSync(targetFile) ? targetFile : null;
+          if (node.type === "ExportAllDeclaration" && !node.exported && inPackage) {
+            for (const [name, origin] of await originsOf(inPackage, depth + 1)) if (name !== "default" && !out.has(name)) out.set(name, origin);
+          } else if (node.type === "ExportNamedDeclaration" && source) {
+            for (const s of node.specifiers ?? []) {
+              const local = exportedName(s.local ?? s.exported);
+              out.set(exportedName(s.exported), inPackage ? (await originsOf(inPackage, depth + 1)).get(local) ?? key(inPackage, local) : key(source, local));
+            }
+          } else {
+            for (const name of exportNames([node], "skip") ?? []) out.set(name, key(path, name));
+          }
+        }
+        return out;
+      };
+      const own = exportNames(bodyOf(file), "unknown");
+      if (!own) return null;
+      const fromModule = await originsOf(file, 0);
+      // The entry Vite resolved may be its pre-bundled copy; the package's own entry module has the re-exports.
+      const sourceEntry = packageEntry(packageRoot, this.environment.config.mode === "production" ? "production" : "development");
+      const byOrigin = new Map<string, string>();
+      if (sourceEntry) for (const [name, origin] of await originsOf(sourceEntry, 0)) if (!byOrigin.has(origin)) byOrigin.set(origin, name);
+      const shared = exportNames(bodyOf(entryFile), "skip") ?? new Set<string>();
+      const viaEntry: string[] = [];
+      const rest: string[] = [];
+      for (const name of own) {
+        const entryName = byOrigin.get(fromModule.get(name) ?? "") ?? (shared.has(name) ? name : undefined);
+        if (entryName) viaEntry.push(entryName === name ? name : `${entryName} as ${name}`);
+        else rest.push(name);
+      }
+      if (!viaEntry.length) return null;
       return [
-        `export { ${fromEntry.join(", ")} } from ${JSON.stringify(pkg)};`,
+        `export { ${viaEntry.join(", ")} } from ${JSON.stringify(pkg)};`,
         ...(rest.length ? [`export { ${rest.join(", ")} } from ${JSON.stringify(file)};`] : []),
       ].join("\n");
     },
