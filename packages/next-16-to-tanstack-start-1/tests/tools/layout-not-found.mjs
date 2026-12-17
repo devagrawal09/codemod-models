@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { request } from "./built-fixture.mjs";
+
+export function layoutNotFoundFixture() {
+  const files = {};
+  const rows = [];
+  const page = 'export default function Page() { return <p data-fixture="page">Fixture page</p> }';
+  const missing = (name) => `import { ShellData } from "@/app/shell-data";
+export default function Missing() { return <p data-fixture="missing:${name}"><ShellData /></p> }`;
+  const shell = (name, first = "", imports = "") => `${imports}
+export default async function Layout({children, params}) { ${first}
+  return <section data-fixture="${name}">{children}</section>
+}`;
+  const guard = 'import { notFound } from "next/navigation";';
+  files["tsconfig.json"] = JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["./*"] } } });
+  files["app/not-found.tsx"] = missing("root");
+  files["app/layout.tsx"] = 'import { Hydrated } from "./shell-data"; export default function Root({children}) { return <html><body><main data-fixture="root">{children}<Hydrated /></main></body></html> }';
+  for (const kind of ["layout", "page"]) {
+    for (const boundary of ["root", "parent", "own", "all"]) {
+      const id = `${kind}-${boundary}`;
+      const parent = `app/${id}`;
+      const child = `${parent}/section`;
+      files[`${parent}/layout.tsx`] = shell("parent");
+      files[`${child}/layout.tsx`] = kind === "layout" ? shell("child", "notFound();", guard) : shell("child");
+      files[`${child}/leaf/page.tsx`] = kind === "page"
+        ? `${guard}\nexport default function Page() { notFound(); }` : page;
+      if (boundary === "parent" || boundary === "all") files[`${parent}/not-found.tsx`] = missing("parent");
+      if (boundary === "own" || boundary === "all") files[`${child}/not-found.tsx`] = missing("child");
+      if (boundary === "all" && kind === "page") files[`${child}/leaf/not-found.tsx`] = missing("leaf");
+      rows.push(`/${id}/section/leaf`);
+    }
+  }
+  files["app/shell-data.tsx"] = `"use client";
+import { createContext, useContext, useEffect } from "react";
+const Data = createContext("no-shell-data");
+export function Hydrated() { useEffect(() => { document.documentElement.dataset.hydrated = "yes"; }, []); return null }
+export function ShellProvider({ value, children }) { return <Data.Provider value={value}>{children}</Data.Provider> }
+export function ShellData() { return <span data-shell-value>{useContext(Data)}</span> }
+`;
+  files["app/(protected)/layout.tsx"] = `import { ShellProvider } from "../shell-data";
+export default async function Protected({children}) {
+  const data = await Promise.resolve("parent-data");
+  return <section data-fixture="protected"><header>{data}</header><ShellProvider value={data}>{children}</ShellProvider></section>;
+}`;
+  files["app/(protected)/not-found.tsx"] = missing("protected");
+  files["app/(protected)/(throwing)/layout.tsx"] = shell("group", "await Promise.resolve(); notFound();", guard);
+  files["app/(protected)/(throwing)/grouped/page.tsx"] = page;
+  files["app/(protected)/dynamic/[slug]/layout.tsx"] = shell("dynamic",
+    'const { slug } = await params; await new Promise(resolve => setTimeout(resolve, 20)); if (slug === "missing") notFound();',
+    guard + '\nexport async function generateMetadata({ params }) { const { slug } = await params; return { title: "layout:" + slug }; }');
+  files["app/(protected)/dynamic/[slug]/page.tsx"] = 'export async function generateMetadata() { return { title: "page:title" }; }\n' + page;
+  files["app/(protected)/vault/layout.tsx"] = shell("vault");
+  files["app/(protected)/vault/sub/page.tsx"] = page;
+  rows.push("/grouped", "/dynamic/missing", "/dynamic/open", "/vault");
+  files["app/page.tsx"] = `import Link from "next/link";
+export default function Home() { return <nav>${rows.map(path => `<Link prefetch={false} href="${path}">${path}</Link>`).join("")}</nav> }`;
+  return { files, rows };
+}
+
+export async function layoutNotFoundHttp(origin, rows) {
+  const out = {};
+  for (const path of rows) {
+    const { status, body } = await request(origin, path);
+    const head = body.split("</head>", 1)[0];
+    out[path] = {
+      status,
+      markers: [...new Set([...body.matchAll(/<[^>]+ data-fixture="([^"]+)"/g)].map(match => match[1]))],
+      data: body.match(/<span data-shell-value(?:="[^"]*")?>([^<]+)<\/span>/)?.[1] ?? null,
+      title: head.match(/<title>([^<]*)<\/title>/)?.[1] ?? null,
+      noindex: /<meta[^>]+name="robots"[^>]+content="noindex"/.test(head),
+    };
+  }
+  return out;
+}
+
+export async function layoutNotFoundBrowser(dir, origin, expected, side) {
+  const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
+  const browser = await chromium.launch();
+  const out = {};
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.route("**/*", route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin ? route.continue() : route.abort();
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (["warning", "error"].includes(message.type()) && /hydrat|react error|did not match|minified react/i.test(message.text()))
+        errors.push(message.text());
+    });
+    const snapshot = () => page.evaluate(() => ({
+      markers: [...new Set(Array.from(document.querySelectorAll("[data-fixture]"), el => el.dataset.fixture))],
+      data: document.querySelector("[data-shell-value]")?.textContent ?? null,
+      title: document.title || null,
+      noindex: document.querySelector('meta[name="robots"][content="noindex"]') !== null,
+    }));
+    for (const [path, row] of Object.entries(expected)) {
+      await page.goto(origin);
+      await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
+      await page.evaluate(() => { window.__fixtureNavigation = true; });
+      const statuses = new Set();
+      const record = response => {
+        const pathname = new URL(response.url()).pathname;
+        if (pathname === path || pathname.startsWith("/_serverFn/"))
+          statuses.add(`${response.request().resourceType()}:${response.status()}`);
+      };
+      page.on("response", record);
+      try {
+        await page.getByRole("link", { name: path, exact: true }).click();
+        await page.waitForURL(origin + path);
+        await page.locator(row.status === 404 ? "[data-fixture^='missing:']" : "[data-fixture='page']").first().waitFor();
+      } finally {
+        page.off("response", record);
+      }
+      const sameDocument = await page.evaluate(() => window.__fixtureNavigation === true);
+      if (side === "start") assert.equal(sameDocument, true, `${path}: full navigation instead of client navigation`);
+      console.log(`${side} navigation ${path}: ${sameDocument ? "client" : "document"} (${[...statuses].join(", ") || "cached"})`);
+      out[path] = await snapshot();
+    }
+    if (side === "start") for (const path of ["/grouped", "/dynamic/missing"]) {
+      const response = await page.goto(origin + path);
+      assert.equal(response.status(), 404, `${path}: document status`);
+      await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
+      assert.deepEqual(await snapshot(), out[path], `${path}: hydration from a 404 document`);
+    }
+    assert.deepEqual(errors, [], "browser hydration errors");
+    return out;
+  } finally {
+    await browser.close();
+  }
+}

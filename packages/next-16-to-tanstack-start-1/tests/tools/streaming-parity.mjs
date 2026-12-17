@@ -280,7 +280,9 @@ async function checkBrowser(origin) {
       await tab.waitForURL(`${origin}/destination`);
     }
     await tab.goto(`${origin}/nested-layout-notFound-ancestor/child`);
-    await tab.getByText("fixture not found").waitFor();
+    // The fixture's custom not-found sits beside the throwing layout. It
+    // cannot catch that layout's own failure, so this streamed case is default.
+    await tab.getByText("Not Found", { exact: true }).waitFor();
     console.log("Chromium: late Flight callback chained; positional action 39 + 3 = 42; streamed redirect and not-found rendered");
   } finally {
     await client.close();

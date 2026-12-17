@@ -47,6 +47,25 @@ test("a layout's URL no page serves is the root 404, as in Next.js, through an i
   assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
 });
 
+test("not-found replaces the first match below the boundary's layout", async () => {
+  const out = await migrate({
+    "app/area/layout.tsx": `export default function Area({ children }) { return <section>{children}</section>; }`,
+    "app/area/not-found.tsx": page("AreaMissing"),
+    "app/area/section/layout.tsx": `import { notFound } from "next/navigation"; export default async function Section() { notFound(); }`,
+    "app/area/section/not-found.tsx": page("SectionMissing"),
+    "app/area/section/leaf/page.tsx": page("Leaf"),
+    "app/area/other/layout.tsx": `export default function Other({ children }) { return <div>{children}</div>; }`,
+    "app/area/other/leaf/page.tsx": `import { notFound } from "next/navigation"; export default function Leaf() { notFound(); }`,
+  });
+  const section = out["src/routes/area/section/route.tsx"]!;
+  assert.match(section, /error\.routeId = "\/area\/section"/);
+  assert.match(section, /import NotFound from "[^"]+app\/area\/not-found";/);
+  assert.doesNotMatch(out["src/routes/area/route.tsx"]!, /notFoundComponent/);
+  assert.match(out["src/routes/area/section/leaf/index.tsx"]!, /app\/area\/section\/not-found/);
+  assert.match(out["src/routes/area/other/route.tsx"]!, /app\/area\/not-found/);
+  assert.match(out["src/routes/area/other/leaf/index.tsx"]!, /}, "\/area\/other"\);/);
+});
+
 // Built and served: /shop and /files were 200 with an empty path; they are 404, as in Next.js.
 test("a required catch-all page or route handler answers its bare URL with a 404, as Next.js does", async () => {
   const out = await migrate({

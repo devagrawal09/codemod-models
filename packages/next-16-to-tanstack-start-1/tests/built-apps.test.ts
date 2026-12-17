@@ -11,6 +11,8 @@ import { test } from "node:test";
 
 // @ts-expect-error: a plain .mjs module without types
 import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
+// @ts-expect-error: a plain .mjs module without types
+import { layoutNotFoundBrowser, layoutNotFoundFixture, layoutNotFoundHttp } from "./tools/layout-not-found.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -56,6 +58,73 @@ const manifest = (name: string) =>
   JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
+
+test("layout and page not-found preserve the same shells as Next", options, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "next-to-start-layout-not-found-"));
+  const checkDisk = () => {
+    if (process.platform !== "darwin") return;
+    const disk = spawnSync("df", ["-g", dir], { encoding: "utf8" });
+    assert.equal(disk.status, 0, disk.stderr);
+    assert.ok(Number(disk.stdout.trim().split("\n").at(-1)!.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
+  };
+  try {
+    const { files, rows } = layoutNotFoundFixture();
+    const pkg = JSON.parse(manifest("layout-not-found"));
+    pkg.devDependencies.playwright = "1.65.1";
+    for (const [path, content] of Object.entries({ ...files, "package.json": JSON.stringify(pkg) })) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), content as string);
+    }
+    checkDisk();
+    run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+    const baseline = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, async (origin: string) => {
+      const http = await layoutNotFoundHttp(origin, rows);
+      console.log("Next 16.2 layout not-found HTTP", JSON.stringify(http));
+      const browser = await layoutNotFoundBrowser(dir, origin, http, "next");
+      console.log("Next 16.2 layout not-found navigation", JSON.stringify(browser));
+      assert.deepEqual(browser["/grouped"].markers, ["root", "protected", "missing:protected"]);
+      assert.equal(browser["/grouped"].data, "parent-data");
+      assert.equal(http["/grouped"].status, 404);
+      return { http, browser };
+    });
+    // On these hard 404s Next can send an empty __next_error__ document, then
+    // render the actual boundary and shell from Flight. Require Start to put
+    // that shell in the HTML, with the hard request's status and metadata.
+    const expectedHttp = Object.fromEntries(rows.map((path: string) => [path, {
+      ...baseline.http[path],
+      markers: baseline.browser[path].markers,
+      data: baseline.browser[path].data,
+    }]));
+    const expectedBrowser = { ...baseline.browser,
+      // Next also reads descendant page metadata during Flight navigation.
+      // Start deliberately does not run below a failed beforeLoad guard.
+      "/dynamic/missing": { ...baseline.browser["/dynamic/missing"], title: baseline.http["/dynamic/missing"].title },
+    };
+    checkDisk();
+    migrateFixture(dir);
+    checkDisk();
+    run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const http = await layoutNotFoundHttp(origin, rows);
+      console.log("Start layout not-found HTTP", JSON.stringify(http));
+      assert.deepEqual(http, expectedHttp, "built HTTP");
+      assert.deepEqual(await layoutNotFoundBrowser(dir, origin, baseline.http, "start"), expectedBrowser, "built client navigation");
+    });
+    await withBuiltServer(dir, { framework: "dev" }, async (origin: string) => {
+      assert.deepEqual(await layoutNotFoundHttp(origin, rows), expectedHttp, "dev HTTP");
+    });
+    for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      assert.deepEqual(await layoutNotFoundHttp(origin, rows), expectedHttp, "isolated HTTP");
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("public assets use the Next proxy before static serving, including standalone output", options, async () => {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-static-proxy-"));

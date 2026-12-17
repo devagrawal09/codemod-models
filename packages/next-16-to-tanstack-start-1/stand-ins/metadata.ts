@@ -180,8 +180,20 @@ export interface RouteHead {
  */
 export function routeHead(
   head: RouteHead | undefined,
-  { matches, match }: { matches: readonly { id: string; loaderData?: unknown }[]; match: { id: string } },
+  { matches, match }: {
+    matches: readonly { id: string; loaderData?: unknown; error?: unknown }[];
+    match: { id: string; routeId?: string };
+  },
 ): { meta: Meta[]; links: Link[] } {
+  // A layout guard can stop the layout's loader. Its own metadata still
+  // applies, even when the router attached the not-found to another match.
+  if (!head) for (const entry of matches) {
+    const error = entry.error as { isNotFound?: boolean; data?: { source?: string; notFoundHead?: RouteHead } } | undefined;
+    if (error?.isNotFound && error.data?.source === match.routeId) {
+      head = error?.data?.notFoundHead;
+      break;
+    }
+  }
   if (!head) return { meta: [], links: [] };
   const { meta, links, title } = head;
   if (title === undefined) return { meta, links };

@@ -25,11 +25,15 @@ export function publicRouteError(digest: string): Error & { digest: string } {
 }
 
 /** Uncommitted work still fails the router's loader and sets the HTTP status. */
-export async function blockingRouteWork<T>(work: () => Promise<T>): Promise<T> {
+export async function blockingRouteWork<T>(work: () => Promise<T>, notFoundTarget?: string): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (isRedirect(error) || isNotFound(error)) throw error;
+    if (isRedirect(error)) throw error;
+    if (isNotFound(error)) {
+      error.routeId ??= notFoundTarget;
+      throw error;
+    }
     throw publicRouteError(failure(error).digest);
   }
 }
@@ -109,7 +113,7 @@ async function finishFlight<T>(rendered: T): Promise<T> {
 }
 
 /** After the shell, send a renderable outcome, not a rejected Await promise. */
-export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: boolean): Promise<Result<T>> {
+export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: boolean, notFoundTarget?: string): Promise<Result<T>> {
   try {
     return { ok: true, value: await work() };
   } catch (error) {
@@ -119,7 +123,10 @@ export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: bool
       return { ok: false, failure: { kind: "redirect", href: error.headers.get("Location") ?? href, to, params } };
     }
     if (isNotFound(error)) {
-      if (!deferred) throw error;
+      if (!deferred) {
+        error.routeId ??= notFoundTarget;
+        throw error;
+      }
       return { ok: false, failure: { kind: "not-found" } };
     }
     return { ok: false, failure: failure(error) };
