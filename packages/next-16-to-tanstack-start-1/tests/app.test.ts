@@ -205,6 +205,16 @@ test("React 18 and its types go to React 19", async () => {
   assert.deepEqual([pkg.dependencies.react, pkg.dependencies["react-dom"], pkg.devDependencies["@types/react"], pkg.devDependencies["@types/react-dom"]], ["19.2.7", "19.2.7", "^19.2.0", "^19.2.0"]);
 });
 
+// nodejs.org lists typescript and @types/react only; src/start/client.tsx and html-navigation.ts import react-dom/*.
+test("an app with TypeScript and @types/react but no @types/react-dom gets React DOM's types for the stand-ins; one without @types/react doesn't", async () => {
+  const typed = JSON.parse((await migrate({
+    "package.json": manifest({ devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0" } }),
+  }))["package.json"]!);
+  assert.equal(typed.devDependencies["@types/react-dom"], "^19.2.0");
+  const untyped = JSON.parse((await migrate({ "package.json": manifest({ devDependencies: { typescript: "^5.9.3" } }) }))["package.json"]!);
+  assert.equal(untyped.devDependencies?.["@types/react-dom"], undefined);
+});
+
 test("next/web-vitals goes to a stand-in on the web-vitals package, which the app then depends on; an app without it gets neither", async () => {
   // apps/website: Next's compiled web-vitals sets e.ab = __dirname, which throws in a Vite client and stopped hydration.
   const files = {

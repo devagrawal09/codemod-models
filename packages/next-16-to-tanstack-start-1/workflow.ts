@@ -11195,6 +11195,11 @@ function startDependencies(
         : null;
     if (section) add(section, { [name]: version });
   }
+  // The stand-ins import react-dom/client and react-dom/server, which a Next.js app never needed types for
+  // (nodejs.org lists @types/react only): without them its typecheck fails in src/start/.
+  const listed = (name: string) => Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
+  if (listed("typescript") && listed("@types/react") && !listed("@types/react-dom"))
+    add("devDependencies", { "@types/react-dom": VERSIONS.reactTypes["@types/react-dom"] });
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);
