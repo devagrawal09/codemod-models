@@ -136,7 +136,7 @@ test("layout and page not-found preserve the same shells as Next", options, asyn
       assert.deepEqual([guarded["/rh/api"].plain, guarded["/rh/api"].ran], ["RH-HANDLER", ["handler:rh"]]);
       // A guard that fails with an error: Next still ran the layout's metadata and the page.
       assert.ok(guarded["/gerr/leaf"].ran.includes("meta:gerr"), "Next /gerr/leaf");
-      const documents = await layoutNotFoundDocuments(dir, origin, blockedRows);
+      const documents = await layoutNotFoundDocuments(dir, origin, blockedRows, "next");
       console.log("Next 16.2 throwing-layout documents", JSON.stringify(documents));
       const navigation = await layoutNotFoundBrowser(dir, origin, Object.fromEntries(navigationRows.map((path) => [path, guarded[path]])), "next");
       console.log("Next 16.2 throwing-layout navigation", JSON.stringify(navigation));

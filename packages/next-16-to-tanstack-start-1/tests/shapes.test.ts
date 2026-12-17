@@ -71,6 +71,24 @@ test("every route that renders a page carries staticData.nextToStartPage, and on
     assert.doesNotMatch(String(text), /nextToStartPage/, file);
 });
 
+// Every layout route, guarded or not, server or client, checks the rule before it loads: an
+// unmatched URL below a layout that carries its ancestor's not-found ran that layout's loader.
+test("every layout route starts its beforeLoad with noPageNotFound", async () => {
+  const out = await migrate({
+    "app/plain/layout.tsx": `export default function Plain({ children }) { return <section>{children}</section>; }`,
+    "app/plain/not-found.tsx": page("PlainMissing"),
+    "app/plain/inner/layout.tsx": `export default async function Inner({ children }) { return <div>{children}</div>; }`,
+    "app/plain/inner/leaf/page.tsx": page("Leaf"),
+    "app/client/layout.tsx": `"use client";\nexport default function Client({ children }) { return <div>{children}</div>; }`,
+    "app/client/leaf/page.tsx": page("ClientLeaf"),
+    "app/guarded/layout.tsx": `import { notFound } from "next/navigation";\nexport default async function Guarded({ children }) { if (await Promise.resolve(false)) notFound(); return <section>{children}</section>; }`,
+    "app/guarded/leaf/page.tsx": page("GuardedLeaf"),
+  });
+  const layouts = Object.entries(out).filter(([file, text]) => file.startsWith("src/routes/") && /from "[^"]*\/app\/[^"]*\/?layout"/.test(String(text ?? "")) && !file.endsWith("__root.tsx"));
+  assert.equal(layouts.length, 4, layouts.map(([file]) => file).join(", "));
+  for (const [file, text] of layouts) assert.match(String(text), /beforeLoad: \(\{ [^}]*matches \}\) => (\{\n\s+)?noPageNotFound\(matches\)/, file);
+});
+
 // Built and served (built-apps.test.ts, layout not-found): Next.js answers /guarded/section with
 // its root 404 and runs nothing of the layout; the guard ran, with its metadata, before this rule.
 test("a guarded layout applies the no-page rule before its guard runs, so its own URL is the root 404", async () => {

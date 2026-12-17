@@ -99,6 +99,14 @@ export default async function Layout({children}) { ${ran(`parent:${id}`)} return
   for (const boundary of ["root", "parent", "own", "all", "error"])
     unmatchedRows.push(`/meta-${boundary}/section/nonexistent`, `/meta-${boundary}/section/leaf/extra`);
   unmatchedRows.push("/meta-nested/section/inner/nonexistent");
+  // The same under layouts with no guard: the router's deepest match is a layout that carries its
+  // ancestor's not-found (page-*/section, (protected)/vault, cp/cl, a client layout), or one that doesn't.
+  files["app/cp/layout.tsx"] = `export const dynamic = "force-dynamic";
+export default async function Layout({children}) { ${ran("parent:cp")} return <section data-fixture="parent">{children}</section> }`;
+  files["app/cp/not-found.tsx"] = missing("parent");
+  files["app/cp/cl/layout.tsx"] = '"use client";\nexport default function Client({children}) { return <div data-fixture="client">{children}</div> }';
+  files["app/cp/cl/leaf/page.tsx"] = page;
+  unmatchedRows.push("/page-parent/section/zzz", "/page-all/section/zzz", "/page-parent/zzz", "/vault/zzz", "/cp/cl/zzz", "/cp/zzz");
   // A dynamic throwing layout below a parent not-found: it throws for "bad" and for a slug ending in
   // "bad"; its metadata, guard and page print the slug they got, so an encoded slug is compared too.
   files["app/d/layout.tsx"] = `export const dynamic = "force-dynamic";
@@ -209,26 +217,28 @@ function watch(page) {
 }
 
 /**
- * Wait for the fixture's root to hydrate. Once (seen on macOS under load) a Next.js home page loaded
- * after a document 404 navigation never hydrated within 90s: if that happens, print what the page
- * logged, failed or was doing, then reload it once. A second failure fails the test.
+ * Wait for the fixture's root to hydrate. If it doesn't within 45s, print what the page logged, failed
+ * or was doing. On the migrated side that fails the test: hydrating is part of what it checks. On
+ * Next's side (the reference; once, on macOS under load, its home page loaded after a document 404
+ * navigation never hydrated) the page is reloaded once, and a second failure fails the test.
  */
-async function hydrated(page) {
+async function hydrated(page, side) {
   const done = () => document.documentElement.dataset.hydrated === "yes";
   try {
     await page.waitForFunction(done, null, { timeout: 45_000 });
   } catch (error) {
     const state = await page.evaluate(() => ({ url: location.href, readyState: document.readyState, scripts: document.scripts.length, title: document.title }))
       .catch(cause => String(cause));
-    console.error("[layout not-found] not hydrated after 45s; reloading once:", JSON.stringify(state), String(error).split("\n", 1)[0]);
+    console.error(`[layout not-found] ${side}: not hydrated after 45s${side === "next" ? "; reloading once" : ""}:`, JSON.stringify(state), String(error).split("\n", 1)[0]);
     for (const line of (watched.get(page) ?? []).slice(-40)) console.error("  ", line);
+    if (side !== "next") throw error;
     await page.reload();
     await page.waitForFunction(done, null, { timeout: 45_000 });
   }
 }
 
 /** Load each path as a document and read it once hydrated: Next can stream the title into the body. */
-export async function layoutNotFoundDocuments(dir, origin, paths) {
+export async function layoutNotFoundDocuments(dir, origin, paths, side) {
   const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
   const browser = await chromium.launch();
   const out = {};
@@ -241,7 +251,7 @@ export async function layoutNotFoundDocuments(dir, origin, paths) {
     watch(page);
     for (const path of paths) {
       const response = await page.goto(origin + path);
-      await hydrated(page);
+      await hydrated(page, side);
       await page.locator("[data-fixture^='missing:']").first().waitFor();
       out[path] = { status: response.status(), ...await page.evaluate(() => ({
         markers: [...new Set(Array.from(document.querySelectorAll("[data-fixture]"), el => el.dataset.fixture))],
@@ -283,7 +293,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
     }));
     for (const [path, row] of Object.entries(expected)) {
       await page.goto(origin);
-      await hydrated(page);
+      await hydrated(page, side);
       await page.evaluate(() => { window.__fixtureNavigation = true; });
       const statuses = new Set();
       const record = response => {
@@ -307,7 +317,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
     if (side === "start") for (const path of ["/grouped", "/dynamic/missing"].filter(path => path in expected)) {
       const response = await page.goto(origin + path);
       assert.equal(response.status(), 404, `${path}: document status`);
-      await hydrated(page);
+      await hydrated(page, side);
       assert.deepEqual(await snapshot(), out[path], `${path}: hydration from a 404 document`);
     }
     assert.deepEqual(errors, [], "browser hydration errors");

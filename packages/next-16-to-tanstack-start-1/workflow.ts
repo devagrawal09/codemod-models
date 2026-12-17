@@ -4941,6 +4941,18 @@ ${router().fileRouteStatement(route.id, [...options, { name: "component", value:
   return imports.text(text) + text;
 }
 
+/**
+ * Every layout route starts its beforeLoad with noPageNotFound (a guarded one before its guard): a URL
+ * no page serves is Next.js's root 404 before any layout's loader runs. Without it, a URL nothing
+ * matches below a layout that carries a not-found component (its ancestor's not-found.tsx) ran that
+ * layout's and its ancestors' loaders and showed their shells around that not-found. The root's loader
+ * still runs: the root 404 renders inside the root layout, as Next.js's does.
+ */
+const noPageBeforeLoad = [
+  { note: "A URL no page serves is the root 404 before this layout loads, as in Next.js." },
+  { name: "beforeLoad", value: "({ matches }) => noPageNotFound(matches)" },
+] as const;
+
 /** The head of a route with no metadata of its own where a layout guard's notFound() shows. */
 function guardBoundaryHead(route: PlannedRoute, imports: Imports, ctx: EmitContext): RouteOption {
   imports.add(ctx.support(route.routeFile, "metadata"), "routeHead");
@@ -4967,7 +4979,8 @@ function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   const source = relativeImport(route.routeFile, route.source);
   imports.addDefault("Layout", source);
   const imageHead = clientImageHead(route, imports, ctx);
-  const options = [...boundaries(route, imports, ctx), ...(imageHead.length || !ctx.guardBoundary ? imageHead : [guardBoundaryHead(route, imports, ctx)])];
+  imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
+  const options = [...noPageBeforeLoad, ...boundaries(route, imports, ctx), ...(imageHead.length || !ctx.guardBoundary ? imageHead : [guardBoundaryHead(route, imports, ctx)])];
   let body = "";
   let component = "Layout";
   if (facts.component.takesProps) {
@@ -5108,10 +5121,8 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
     return null;
   `
     : "";
-  if (facts.guards) {
-    imports.add(ROUTER_PACKAGE, "isNotFound");
-    imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
-  }
+  if (facts.guards) imports.add(ROUTER_PACKAGE, "isNotFound");
+  imports.add(ctx.support(route.routeFile, "no-page"), "noPageNotFound");
   const guard = facts.guards
     ? `
 // Run a direct layout guard before its children load. Nested signals are also checked in Flight,
@@ -5175,7 +5186,7 @@ ${router().fileRouteStatement(route.id, [
             `({ params${pathField ? ", location" : ""}, matches }) => {\n    noPageNotFound(matches);\n    return guardLayout({ data: { params: params as Record<string, string>${pathField} } });\n  }`,
         } as const,
       ]
-    : []),
+    : noPageBeforeLoad),
   {
     name: "loader",
     value: `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`,
