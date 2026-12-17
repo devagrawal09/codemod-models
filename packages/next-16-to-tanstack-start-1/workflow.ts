@@ -10473,14 +10473,16 @@ import { parseSearch, stringifySearch } from "./start/search";
 
 export function getRouter() {
   const queryClient = new QueryClient();
+  const rewrite = pathPrefixRewrite();
   const router = createRouter({
     routeTree,
     context: { queryClient },
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
     stringifySearch,
-    // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js.
-    rewrite: pathPrefixRewrite(),
+    // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js. Only
+    // when there is one: under exactOptionalPropertyTypes, \`rewrite: undefined\` isn't an absent option.
+    ...(rewrite ? { rewrite } : {}),
     // The request pipeline applies Next's configured slash policy before matching.
     trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
     scrollRestoration: true,
