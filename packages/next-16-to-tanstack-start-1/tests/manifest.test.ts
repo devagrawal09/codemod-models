@@ -19,6 +19,19 @@ const SCRIPTS = {
   profile: "next build --profile",
 };
 
+test("new Query dependencies pin the adapter and its SSR peer to one QueryClient class", async () => {
+  const out = await migrate({});
+  const { dependencies } = JSON.parse(out["package.json"]!);
+  assert.match(dependencies["@tanstack/react-query"], /^\d+\.\d+\.\d+$/);
+  assert.equal(dependencies["@tanstack/query-core"], dependencies["@tanstack/react-query"]);
+  const json = JSON.parse(manifest());
+  json.dependencies["@tanstack/react-query"] = "^5.104.1";
+  const existing = await migrate({ "package.json": JSON.stringify(json) });
+  const kept = JSON.parse(existing["package.json"]!).dependencies;
+  assert.equal(kept["@tanstack/react-query"], "^5.104.1");
+  assert.equal(kept["@tanstack/query-core"], undefined);
+});
+
 test("next dev, build and start scripts run Vite and Nitro with their options carried over or dropped", async () => {
   const out = await migrate({ "package.json": manifest({ scripts: SCRIPTS }) });
   const scripts = JSON.parse(out["package.json"]!).scripts;

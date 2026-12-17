@@ -160,26 +160,115 @@ export function requestPath(pathname: string): { path: string } | { redirect: st
   return { path };
 }
 
-function hasMatches(request: Request, url: URL, has: Has): boolean {
-  let value: string | null | undefined;
-  if (has.type === "header") value = request.headers.get(has.key ?? "");
-  else if (has.type === "query") value = url.searchParams.get(has.key ?? "");
-  else if (has.type === "host") value = url.hostname;
-  else {
-    const cookie = (request.headers.get("cookie") ?? "").split(";").map((c) => c.trim().split("="));
-    value = cookie.find(([k]) => k === has.key)?.[1];
+/** A cookie's value as Next.js's cookie parser reads it: the first of that name, trimmed, unquoted, decoded. */
+function cookieValue(header: string, name: string): string | undefined {
+  for (const part of header.split(";")) {
+    const at = part.indexOf("=");
+    if (at < 0 || part.slice(0, at).trim() !== name) continue;
+    let value = part.slice(at + 1).trim();
+    if (value.length > 1 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    try {
+      return value.includes("%") ? decodeURIComponent(value) : value;
+    } catch {
+      return value;
+    }
   }
-  if (value === null || value === undefined) return false;
-  return has.value === undefined || new RegExp(`^${has.value}$`).test(value);
+  return undefined;
+}
+
+/**
+ * Next.js's matchHas (next/dist/shared/lib/router/utils/prepare-destination): the params a rule's `has` and
+ * `missing` give its destination, or null when they don't match. A `has` with no value matches a present,
+ * non-empty value and gives it as a param named after the key's letters; one with a value is an anchored
+ * regex against it (a query's last value) and gives its named groups (a host's whole match, as `host`, when it has
+ * none). The host is the Host header's, without its port, lowercased.
+ */
+function hasParams(request: Request, url: URL, has: readonly Has[] = [], missing: readonly Has[] = []): Record<string, string> | null {
+  const params: Record<string, string> = {};
+  const matches = (item: Has) => {
+    let key = item.key ?? "";
+    let value: string | string[] | undefined;
+    if (item.type === "header") {
+      key = key.toLowerCase();
+      value = request.headers.get(key) ?? undefined;
+    } else if (item.type === "cookie") value = cookieValue(request.headers.get("cookie") ?? "", key);
+    else if (item.type === "query") {
+      const all = url.searchParams.getAll(key);
+      value = all.length > 1 ? all : all[0];
+    } else if (item.type === "host") value = ((request.headers.get("host") ?? url.host).split(":", 1)[0] ?? "").toLowerCase();
+    if (!item.value && value) {
+      // A repeated query key's values fill the destination as path segments (`/target/one/two`), as in Next.js.
+      params[key.replace(/[^A-Za-z]/g, "")] = Array.isArray(value) ? value.join("/") : value;
+      return true;
+    }
+    if (!value) return false;
+    const found = (Array.isArray(value) ? (value[value.length - 1] ?? "") : value).match(new RegExp(`^${item.value}$`));
+    if (!found) return false;
+    if (found.groups) Object.assign(params, found.groups);
+    else if (item.type === "host" && found[0]) params["host"] = found[0];
+    return true;
+  };
+  return has.every(matches) && !missing.some(matches) ? params : null;
+}
+
+/**
+ * A rule's source as the router reads a path: Next.js matches it against the request's path as sent, escapes and
+ * all, and rules here match the path requestPath decoded, so the source's escapes are decoded the same way
+ * (`/label/%E6%9D%B1` is `/label/東`). An escape of a character the pattern syntax reads stays as written.
+ */
+function sourceAsRouterReads(source: string): string {
+  if (!source.includes("%")) return source;
+  return source.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    const decoded = decodeLikeRouter(run);
+    // compileSource escapes the rest of what a literal can hold.
+    return /[()*+?:\\]/.test(decoded) ? run : decoded;
+  });
+}
+
+/** A rule's params, by where they come from: its source (the path) and its has items. Null when it doesn't match. */
+function matchRuleParts(rule: Matchable, request: Request, url: URL, pathname: string): { path: Record<string, string>; has: Record<string, string> } | null {
+  const { regex } = compileSource(sourceAsRouterReads(rule.source));
+  const match = regex.exec(pathname);
+  if (!match) return null;
+  const has = hasParams(request, url, rule.has, rule.missing);
+  return has && { path: { ...match.groups }, has };
 }
 
 function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
-  const { regex } = compileSource(rule.source);
-  const match = regex.exec(pathname);
-  if (!match) return null;
-  if (rule.has && !rule.has.every((h) => hasMatches(request, url, h))) return null;
-  if (rule.missing && rule.missing.some((h) => hasMatches(request, url, h))) return null;
-  return { ...match.groups };
+  const parts = matchRuleParts(rule, request, url, pathname);
+  return parts && { ...parts.path, ...parts.has };
+}
+
+/**
+ * A header rule's params as Next.js fills its value (measured on 16.2): a path param as the path was sent, so what
+ * the router's decoding made a space, non-ASCII or a control character is escaped again (`東` is `%E6%9D%B1`); a
+ * has param (query, header, cookie) as it reads, decoded (`?name=hello+world` is `hello world`). A control
+ * character in a has param is escaped too, so a value can't break the header (Next.js answers 500 there).
+ */
+function headerParams({ path, has }: { path: Record<string, string>; has: Record<string, string> }): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(path)) out[name] = typeof value === "string" ? value.replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) : value;
+  // An optional named group that took no part (`(?<prefix>a)?b` against "b") is undefined: kept as it is.
+  for (const [name, value] of Object.entries(has)) out[name] = typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]+/g, (run) => encodeURIComponent(run)) : value;
+  return out;
+}
+
+/** Whether a header rule's key has a param in it (`:name`), which Next.js fills from the request. */
+function keyHasParam(key: string): boolean {
+  return /:[A-Za-z_]/.test(key);
+}
+
+const warnedParamKeys = new Set<string>();
+
+/**
+ * One warning per rule and key, on first use, naming the rule's source and the key as written in next.config:
+ * no text from the request, so nothing in it needs escaping and the set grows only with the config.
+ */
+function warnParamKey(source: string, key: string): void {
+  const note = `${source}\n${key}`;
+  if (warnedParamKeys.has(note)) return;
+  warnedParamKeys.add(note);
+  console.warn(`[next-to-start] next.config headers() rule for ${JSON.stringify(source)}: the header ${JSON.stringify(key)} isn't sent, because its name has a param in it (a request would choose the name). Write the name out.`);
 }
 
 function fill(destination: string, params: Record<string, string>): string {
@@ -316,9 +405,9 @@ export function proxyCoversPath(pipeline: Pipeline, pathname: string, request?: 
     proxyMatchersByConfig.set(pipeline, matchers);
   }
   const url = request && new URL(request.url);
+  // has and missing as Next.js's middleware matcher reads them: its matchHas, as next.config's rules do.
   return matchers === null || matchers.some(({ rule, regex }) => regex.test(local) && (!request || !url ||
-    ((!rule.has || rule.has.every(has => hasMatches(request, url, has))) &&
-     (!rule.missing || !rule.missing.some(missing => hasMatches(request, url, missing))))));
+    hasParams(request, url, rule.has, rule.missing) !== null));
 }
 
 function requestForProxy(request: Request, basePath?: string): NextRequest {
@@ -409,8 +498,15 @@ export async function runNextPipeline(
   const responseHeaders = new Headers();
   for (const rule of (await config.headers?.()) ?? []) {
     const source = rule.basePath === false ? path : insideBase(path, config.basePath);
-    const params = source === null ? null : matchRule(rule, request, url, source);
-    if (params) for (const { key, value } of rule.headers) responseHeaders.set(key, fill(value, params));
+    const parts = source === null ? null : matchRuleParts(rule, request, url, source);
+    const params = parts && headerParams(parts);
+    if (params)
+      for (const { key, value } of rule.headers) {
+        // A key with a param in it (`x-:name`) would let a request choose the header's name (Next.js fills it):
+        // that header isn't sent, the rule's others are.
+        if (keyHasParam(key)) warnParamKey(rule.source, key);
+        else responseHeaders.set(key, fill(value, params));
+      }
   }
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));

@@ -27,7 +27,7 @@ export function manifest(extra: Record<string, unknown> = {}): string {
 }
 
 /** The workflow's result: what it moved, skipped and flagged. */
-export async function outputOf(files: FileTree): Promise<{ summary: string; flagged: { file: string; line?: number; why: string }[]; dropped: { key: string; why: string }[] }> {
+export async function outputOf(files: FileTree): Promise<{ summary: string; dockerfiles: string[]; flagged: { file: string; line?: number; why: string }[]; dropped: { key: string; why: string }[] }> {
   const run = await runWorkflow(WORKFLOW, {
     host: "quickjs",
     params: MIGRATION_ONLY,
