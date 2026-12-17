@@ -5908,6 +5908,9 @@ function mappedSpecifier(
   specifier: string,
   supportDir: string,
 ): string | null {
+  // The Vite resolver distinguishes SSR (where Next also runs Client Components)
+  // from RSC. Writing the Start marker into the source would bypass that shim.
+  if (specifier === "client-only") return specifier;
   const target = MODULE_MAP[specifier];
   if (!target) return null;
   return "module" in target
@@ -6622,7 +6625,9 @@ function modulesTestsLoad(
       const file = fileOf(module).slice(targetDir.length);
       for (const string of specifierStrings(module)) {
         const specifier = string.text().slice(1, -1);
-        if (resolved.has(specifier) || NOT_A_MODULE.test(specifier)) continue;
+        // Next itself provides these exact boundary markers. Vite maps them to
+        // Start's corresponding guards; there isn't a test-reachable file to walk.
+        if (resolved.has(specifier) || NOT_A_MODULE.test(specifier) || specifier === "server-only" || specifier === "client-only") continue;
         const name = /^(@[^/]+\/[^/]+|[^./@][^/]*)/.exec(specifier)?.[0];
         const typesOf = name && `@types/${name.replace(/^@/, "").replace("/", "__")}`;
         if (
