@@ -349,7 +349,7 @@ export default async function nextToTanStackStart({
   const setup = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => {
-      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles);
+      return buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers);
     },
   );
   if (setup.facts.staticExportLine !== undefined) {
@@ -2175,6 +2175,7 @@ function metadataRouteFiles(
 ): {
   changes: CommitChange[];
   written: string[];
+  rscHandlers: string[];
   skipped: { file: string; why: string }[];
 } {
   const taken = new Set(
@@ -2184,6 +2185,7 @@ function metadataRouteFiles(
   );
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const rscHandlers: string[] = [];
   const skipped: { file: string; why: string }[] = [];
   for (const route of metadataFiles) {
     const source = route.file;
@@ -2214,24 +2216,25 @@ function metadataRouteFiles(
             `import { ${route.name === "robots" ? "robotsToText" : "sitemapToXml"} } from ${JSON.stringify(relativeImport(routeFile, inApp(app, `${STAND_INS_DIR}/metadata.ts`)))};`,
           ];
     const sourceImport = route.static
-      ? `import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`
-      : `import ${route.name} from ${JSON.stringify(relativeImport(routeFile, source))};`;
-    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}${route.name}()`);
+      ? [`import body from ${JSON.stringify(`${relativePath(routeFile, source)}?raw`)};`]
+      : [];
+    const body = route.static ? "body" : METADATA_BODIES[route.name].body(`${awaited ? "await " : ""}(await loadHandler()).default()`);
     const cache = route.static ? STATIC_METADATA_CACHE : "";
     taken.add(route.path);
     written.push(routeFile);
+    if (!route.static) rscHandlers.push(source);
     changes.push(
       createFile(
         routeFile,
         `// Next.js served ${source.slice(app.appDir.length + 1)} as ${route.path}. Written by the Next.js to TanStack Start codemod.
 import { createFileRoute } from "${ROUTER_PACKAGE}";
-${sourceImport}
-${serialize.join("\n")}${serialize.length ? "\n" : ""}
-${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${awaited ? "async " : ""}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
+${[...sourceImport, ...serialize].join("\n")}
+${route.static ? "" : `${rscHandlerLoader(routeFile, source)}\n`}
+${router().fileRouteStatement(route.path, [{ name: "server", value: start().serverHandlersOption([["GET", `${route.static ? "" : "async "}() => new Response(${body}, { headers: { "Content-Type": ${JSON.stringify(route.contentType)}${cache} } })`]]) }])}`,
       ),
     );
   }
-  return { changes, written, skipped };
+  return { changes, written, skipped, rscHandlers };
 }
 
 /**
@@ -2399,6 +2402,7 @@ function fileRoutes(
   rootParams: FromStep<RootParamsPlan> | null = null,
 ): Written & {
   routes: number;
+  rscHandlers: string[];
   skipped: { file: string; why: string }[];
   flagged: Flag[];
   rootLayout: string | null;
@@ -2406,6 +2410,7 @@ function fileRoutes(
   documentLayout: string | null;
 } {
   const plan = planned as Plan;
+  const rscHandlers: string[] = [];
   const fonts = inventory.fonts as { calls: FontCall[] };
   const facts = (file: string): RouteModuleFacts => {
     const found = inventory.routeModules[file];
@@ -2499,6 +2504,7 @@ function fileRoutes(
       }
     }
     appRouteFiles++;
+    if (route.kind === "handler") rscHandlers.push(route.source);
     written.push(route.routeFile);
     if (route.kind === "root") {
       const layout = parse({
@@ -2588,6 +2594,7 @@ function fileRoutes(
   return {
     changes,
     written,
+    rscHandlers: [...rscHandlers, ...metadata.rscHandlers],
     routes:
       appRouteFiles +
       metadata.changes.length +
@@ -3813,6 +3820,7 @@ function buildSetup(
   inventory: FromStep<BuildFacts>,
   unusedStandIns: readonly string[] = [],
   routeFiles: readonly { kind: string; path: string }[] = [],
+  rscHandlers: readonly string[] = [],
 ): Written & BuildSetup {
   const { instrumentation } = code;
   const at = (path: string) => inApp(app, path);
@@ -3939,12 +3947,12 @@ function buildSetup(
   const fromConfig = (path: string) => relativePath(viteConfig, path);
   const geistFonts = inventory.fonts.calls.some((call) => call.kind === "geist");
   const proxyFile = inventory.proxyFile;
-  const proxyImport = proxyFile
-    ? (proxyFile.startsWith("src/")
-        ? `./${proxyFile.slice(4)}`
-        : `../${proxyFile}`
-      ).replace(/\.ts$/, "")
-    : "./proxy";
+  const rscRequestEntry = proxyFile || rscHandlers.length ? `${STAND_INS_DIR}/rsc-requests.ts` : null;
+  if (rscRequestEntry) {
+    const entry = at(rscRequestEntry);
+    changes.push(createFile(entry, rscRequestsText(entry, rscHandlers, proxyFile ? at(proxyFile) : null)));
+    written.push(entry);
+  }
   changes.push(
     createFile(
       viteConfig,
@@ -3983,6 +3991,7 @@ function buildSetup(
         nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
         runtimeConfig,
+        rscRequestEntry,
       }),
     ),
     createFile(
@@ -3998,7 +4007,7 @@ function buildSetup(
     ...(proxyFile ? [
       createFile(
         at(`${STAND_INS_DIR}/proxy-pipeline.ts`),
-        proxyPipelineText(proxyImport.startsWith("./") ? `.${proxyImport}` : `../${proxyImport}`, NEXT_CONFIG_AT_BUILD),
+        proxyPipelineText(NEXT_CONFIG_AT_BUILD),
       ),
       createFile(at(`${STAND_INS_DIR}/static-proxy-entry.ts`), staticProxyEntryText),
     ] : []),
@@ -5384,8 +5393,6 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
   const imports = new Imports();
   imports.add(ROUTER_PACKAGE, "createFileRoute");
   imports.add(ctx.support(route.routeFile, "next/server"), "appRouteResponse");
-  const source = relativeImport(route.routeFile, route.source);
-  imports.add(source, ...facts.handlers.map((h) => h.method));
   const usesParams = route.params.length > 0;
   const handlers: (readonly [string, string])[] = facts.handlers.map(({ method, arity }) => {
     const args =
@@ -5409,7 +5416,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     ].filter(Boolean);
     return [
       method,
-      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(() => ${callee}(${args}))`,
+      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(async () => { const { ${method} } = await loadHandler(); return ${callee}(${args}); })`,
     ] as const;
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))
@@ -5446,6 +5453,8 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
       })
     : handlers;
   const body = `
+
+${rscHandlerLoader(route.routeFile, route.source)}
 
 ${router().fileRouteStatement(route.id, [{ name: "server", value: start().serverHandlersOption(guarded) }])}`;
   return imports.text(body) + body;
@@ -10377,6 +10386,7 @@ function dropUnused(text: string, droppedWrappers: readonly string[] = []): stri
 interface ViteConfigInput {
   /** The module the built server's config comes from (app.config, or app.runtime.config without build-only plugins). */
   runtimeConfig?: string;
+  rscRequestEntry?: string | null;
   facts: ConfigFacts;
   buildStatements: string[];
   buildImports: string[];
@@ -10510,6 +10520,7 @@ function viteConfigText({
   nextPeers,
   clientReferenceFiles,
   runtimeConfig = "./app.config",
+  rscRequestEntry,
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
@@ -10576,6 +10587,7 @@ function viteConfigText({
     // ahead of Start's compiler and the RSC plugin, so it reads the source's own imports).
     "serverFunctionPages()",
     ...startVite.plugins,
+    ...(facts.proxyAssets ? ["rscProxy()"] : []),
     'appEnv(appConfig as { env?: Record<string, unknown> }, "app.config.ts")',
     'actionReferenceEnvironments(fileURLToPath(new URL("./src/start/action-references.ts", import.meta.url)))',
     'flightControlDigests(fileURLToPath(new URL("./src/start/flight-control.ts", import.meta.url)))',
@@ -10647,6 +10659,35 @@ function packageAliases(): Plugin {
 
 const EMPTY_MODULE = "\\0next-to-start:empty";
 
+${facts.proxyAssets ? `// Nitro compiles its public-file guard directly, outside the SSR build. Point its import
+// at the built RSC entry so Nitro follows and packages it rather than emitting a late
+// import into a Vite-only staging directory that isn't in .output.
+function rscProxy(): Plugin {
+  const id = ${JSON.stringify(RSC_PROXY)};
+  let rscOutput: string;
+  return {
+    name: "next-to-start:rsc-proxy",
+    configResolved(config) {
+      const rsc = config.environments["rsc"];
+      if (!rsc) throw new Error("The migrated proxy needs Start's RSC environment.");
+      rscOutput = rsc.build.outDir;
+    },
+    resolveId(source) {
+      if (source !== id) return;
+      if (this.environment.config.consumer === "client") this.error("proxy.ts is server-only");
+      return "\\0" + id;
+    },
+    load(source) {
+      if (source !== "\\0" + id) return;
+      if (this.environment.name === "nitro" && this.environment.mode === "build") {
+        return "export { proxyModule } from " + JSON.stringify(nodePath.resolve(rscOutput, "${RSC_REQUEST_ENTRY}.js"));
+      }
+      return 'export const { proxyModule } = await import.meta.viteRsc.loadModule("rsc", "${RSC_REQUEST_ENTRY}");';
+    },
+  };
+}
+
+` : ""}\
 ${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${inlinedReads.length || facts.runtimeFiles ? SYNTAX_MATCHES : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
@@ -10707,7 +10748,7 @@ ${alias}
   environments: {
     client: { define: { "process.env": "{}" } },
     ssr: { resolve: serverResolve, build: serverBuild },
-    rsc: { resolve: serverResolve, build: serverBuild },
+    rsc: { resolve: serverResolve, build: ${rscRequestEntry ? `{ rolldownOptions: { ...serverBuild.rolldownOptions, input: { ${JSON.stringify(RSC_REQUEST_ENTRY)}: fileURLToPath(new URL(${JSON.stringify(`./${rscRequestEntry}`)}, import.meta.url)) } } }` : "serverBuild"} },
   },
   // webpack only warns when a package imports a name its dependency doesn't export (peer version
   // mismatches); Rolldown fails the build. Shimmed names are undefined, as they were under Next.js.
@@ -11523,8 +11564,24 @@ import staticProxy from "./static-proxy";
 export default staticProxy(inventory, pipeline, request);
 `;
 
-const proxyPipelineText = (proxyImport: string, configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
-import * as proxyModule from ${JSON.stringify(proxyImport)};
+const RSC_REQUEST_ENTRY = "next-requests";
+const RSC_PROXY = "virtual:next-to-start/rsc-proxy";
+const rscHandlerLoader = (from: string, source: string) => `async function loadHandler(): Promise<typeof import(${JSON.stringify(relativeImport(from, source))})> {
+  // @ts-ignore Vite RSC replaces this cross-environment import; no app-wide ambient types needed.
+  const entry = await import.meta.viteRsc.loadModule("rsc", ${JSON.stringify(RSC_REQUEST_ENTRY)});
+  return entry.handlers[${JSON.stringify(source)}]();
+}`;
+const rscRequestsText = (entry: string, handlers: readonly string[], proxyFile: string | null) =>
+  `// Next runs App Router handlers and proxy.ts with react-server conditions. Keep them out of Start's SSR graph.
+${proxyFile ? `export * as proxyModule from ${JSON.stringify(relativeImport(entry, proxyFile))};\n` : ""}
+export const handlers = {
+${[...new Set(handlers)].map(source => `  ${JSON.stringify(source)}: () => import(${JSON.stringify(relativeImport(entry, source))}),`).join("\n")}
+};
+`;
+
+const proxyPipelineText = (configImport: string) => `import appConfig from ${JSON.stringify(configImport)};
+// @ts-ignore Resolved by the generated Vite plugin in both the Start and Nitro builds.
+import { proxyModule } from ${JSON.stringify(RSC_PROXY)};
 import { type Pipeline, type Proxy, type ProxyMatcher } from "./next/request";
 
 // proxy.ts exports its function as \`proxy\` or as the default; middleware.ts as \`middleware\`.

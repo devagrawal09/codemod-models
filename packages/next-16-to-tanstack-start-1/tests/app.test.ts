@@ -166,7 +166,9 @@ test("the server entry and public asset handler share proxy.ts's named export", 
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
   });
   assert.match(out["src/start/proxy-pipeline.ts"]!, /const proxy = defaultProxy \?\? namedProxy \?\? middleware;/);
-  assert.match(out["src/start/proxy-pipeline.ts"]!, /import \* as proxyModule from "\.\.\/\.\.\/proxy";/);
+  assert.match(out["src/start/proxy-pipeline.ts"]!, /from "virtual:next-to-start\/rsc-proxy"/);
+  assert.match(out["vite.config.ts"]!, /import\.meta\.viteRsc\.loadModule\("rsc", "next-requests"\)/);
+  assert.match(out["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy";/);
   assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
   assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
   assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
@@ -1553,7 +1555,10 @@ export const { GET, submit: POST, OPTIONS: helper } = handlers;`,
 };`,
   });
   const route = out["src/routes/api/tasks/$id/route.ts"]!;
-  assert.match(route, /import \{ GET, POST \}/);
+  assert.match(route, /import\.meta\.viteRsc\.loadModule\("rsc", "next-requests"\)/);
+  assert.match(out["src/start/rsc-requests.ts"]!, /"app\/api\/tasks\/\[id\]\/route\.ts": \(\) => import\("\.\.\/\.\.\/app\/api\/tasks\/\[id\]\/route"\)/);
+  assert.match(route, /const \{ GET \} = await loadHandler\(\)/);
+  assert.match(route, /const \{ POST \} = await loadHandler\(\)/);
   assert.match(route, /\bGET\b.*=>.*toNextRequest\(request\)/);
   assert.match(route, /\bPOST\b.*=>.*toNextRequest\(request\)/);
   assert.doesNotMatch(route, /OPTIONS:.*\bOPTIONS\(|\bhelper\b/);

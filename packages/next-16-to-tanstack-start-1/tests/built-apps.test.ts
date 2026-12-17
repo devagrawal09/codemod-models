@@ -64,6 +64,79 @@ const manifest = (name: string) =>
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
 
+test("App Router handlers and metadata routes use the Next react-server exports", options, async () => {
+  const root = mkdtempSync(join(tmpdir(), "route-react-server-"));
+  const isolated = mkdtempSync(join(tmpdir(), "route-react-server-output-"));
+  try {
+    const pkg = JSON.parse(manifest("route-react-server"));
+    Object.assign(pkg.dependencies, { "next-intl": "4.14.5", "fixture-conditions": "file:./fixture-conditions" });
+    const files = {
+      "package.json": JSON.stringify(pkg),
+      ".gitignore": "node_modules\n.next\n.output\n",
+      "next.config.mjs": `import plugin from "next-intl/plugin";\nexport default plugin("./i18n/request.ts")({});`,
+      "i18n/request.ts": `import { getRequestConfig } from "next-intl/server";\nexport default getRequestConfig(async () => ({locale: "en", messages: {App: {name: "hello"}}}));`,
+      "fixture-conditions/package.json": JSON.stringify({ name: "fixture-conditions", version: "1.0.0", type: "module", exports: { ".": { "react-server": "./rsc.js", default: "./default.js" } } }),
+      "fixture-conditions/rsc.js": `export const condition = "react-server";`,
+      "fixture-conditions/default.js": `export const condition = "default";`,
+      "fixture-conditions/index.d.ts": `export const condition: string;`,
+      "app/layout.tsx": documentLayout,
+      "app/action.ts": `"use server";\nimport { condition } from "fixture-conditions";\nexport async function action() { return condition; }`,
+      "app/page.tsx": `import { action } from "./action";\nexport default async function Page() { return <p id="condition">{await action()}</p>; }`,
+      "app/api/message/route.ts": `import { getTranslations } from "next-intl/server";\nimport { headers } from "next/headers";\nexport async function GET() { const t = await getTranslations({ locale: "en", namespace: "App" }); return Response.json({ message: t("name"), request: (await headers()).get("x-fixture") }); }`,
+      "app/webapp.webmanifest/route.ts": `import { condition } from "fixture-conditions";\nexport function GET() { return Response.json({ name: condition }); }`,
+      "app/manifest.ts": `import { condition } from "fixture-conditions";\nexport default function manifest() { return { name: condition }; }`,
+      "app/robots.ts": `import { condition } from "fixture-conditions";\nexport default function robots() { return { rules: { userAgent: "*", allow: "/" + condition } }; }`,
+      "app/sitemap.ts": `import { condition } from "fixture-conditions";\nexport default function sitemap() { return [{ url: "https://fixture.example/" + condition }]; }`,
+      "public/probe.txt": "asset-marker",
+      "proxy.ts": `import { NextResponse } from "next/server";\nimport { condition } from "fixture-conditions";\nexport const config = { matcher: ["/((?!_next).*)"] };\nexport function proxy() { const response = NextResponse.next(); response.headers.set("x-proxy-condition", condition); return response; }`,
+      "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true, noImplicitAny: false, moduleResolution: "bundler", module: "esnext", jsx: "react-jsx" } }),
+    };
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), body);
+    }
+    const rows = [
+      ["/api/message", /"message":"hello","request":"request-marker"/],
+      ["/webapp.webmanifest", /"name":"react-server"/],
+      ["/manifest.webmanifest", /"name":"react-server"/],
+      ["/robots.txt", /Allow: \/react-server/],
+      ["/sitemap.xml", /<loc>https:\/\/fixture\.example\/react-server<\/loc>/],
+      ["/probe.txt", /asset-marker/],
+      ["/", /<p id="condition">react-server<\/p>/],
+    ] as const;
+    const measure = async (origin: string) => {
+      const results = [];
+      for (const [path, marker] of rows) {
+        const response = await request(origin, path, { headers: { "x-fixture": "request-marker" } });
+        results.push([path, response.status, marker.test(response.body), response.headers["x-proxy-condition"]]);
+      }
+      return results;
+    };
+    buildNext(root);
+    const next = await withBuiltServer(root, { framework: "next" }, measure);
+    console.error("react-server Next:", JSON.stringify(next));
+    rmSync(join(root, ".next"), { recursive: true, force: true });
+    migrateFixture(root);
+    run(root, "npm", ["install", "--no-audit", "--no-fund"]);
+    const built = viteBuild(root);
+    assert.equal(built.status, 0, built.log);
+    const start = await withBuiltServer(root, { framework: "start" }, measure);
+    console.error("react-server Start:", JSON.stringify(start));
+    cpSync(join(root, ".output"), join(isolated, ".output"), { recursive: true, dereference: true });
+    const copied = await withBuiltServer(isolated, { framework: "start" }, measure);
+    console.error("react-server isolated:", JSON.stringify(copied));
+    for (const [path, status, matched, proxy] of next) assert.deepEqual([status, matched, proxy], [200, true, "react-server"], String(path));
+    assert.deepEqual(start, next, "built Start");
+    assert.deepEqual(copied, next, "isolated Start");
+    const dev = await withBuiltServer(root, { framework: "dev" }, measure);
+    console.error("react-server Vite dev:", JSON.stringify(dev));
+    assert.deepEqual(dev, next, "Vite dev");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(isolated, { recursive: true, force: true });
+  }
+});
+
 test("forwarded headers match Next's Node defaults at both the proxy and the handler", options, async () => {
   const fields = ["for", "host", "port", "proto"] as const;
   // Fetch rewrites Host, so send the exact wire headers this test compares.
