@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 // The stand-ins import each other without extensions, as the app's bundler allows.
 registerHooks({
@@ -1345,10 +1346,19 @@ export function Forms() { return null; }
       // Only what a cold dev session has loaded before the first call: the route, the page, the facade.
       for (const path of ["app/src/routes/lazy-page/index.tsx", "app/app/lazy-page/page.tsx", "app/app/lazy-other.ts"])
         await transform.call(context("rsc"), devFiles[path], join(root, path));
-      await new Promise((done) => setTimeout(done, 200));
-      const devMap = JSON.parse((await import("node:fs")).readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8"));
-      assert.deepEqual(devMap.actions["app/lazy-other.ts#other$fn"], ["src/routes/lazy-page/index.tsx"]);
-      assert.deepEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], ["src/routes/lazy-page/index.tsx"], "the implementation's import, read before any call");
+      // The dev map's debounced write, waited for (up to 2 s) rather than slept on.
+      const expected = { other: ["src/routes/lazy-page/index.tsx"], feat: ["src/routes/lazy-page/index.tsx"] };
+      let devMap: { actions: Record<string, unknown> } = { actions: {} };
+      for (const started = Date.now(); Date.now() - started < 2000; await new Promise((done) => setTimeout(done, 20))) {
+        try {
+          devMap = JSON.parse((await import("node:fs")).readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8"));
+        } catch {
+          // Not written yet, or mid-rename.
+        }
+        if (isDeepStrictEqual(devMap.actions["app/lazy-other.ts#other$fn"], expected.other) && isDeepStrictEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], expected.feat)) break;
+      }
+      assert.deepEqual(devMap.actions["app/lazy-other.ts#other$fn"], expected.other);
+      assert.deepEqual(devMap.actions["app/lazy-feat.ts#feat$fn"], expected.feat, "the implementation's import, read before any call");
     }
     // src/server.ts imports the action modules the server must register: what it imports is read by parsing,
     // so an import of app/actions-old (or a comment naming app/actions) doesn't count as app/actions.
@@ -1420,15 +1430,25 @@ export function Forms() { return null; }
   (dev.configureServer as Function)({ watcher });
   const devTransform = (dev.transform as { handler: Function }).handler;
   for (const [path, text] of Object.entries(sources)) await devTransform.call(context("client"), text, join(root, path));
-  const devMap = async () => {
-    await new Promise((done) => setTimeout(done, 80));
-    return JSON.parse(readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8")).actions;
+  // The dev map is written on a debounce (up to 250 ms after a change, longer under load): wait for the write
+  // that shows the expected entry, up to 2 s, and compare what was last read.
+  const devMap = async (key: string, expected: unknown) => {
+    let actions: Record<string, unknown> = {};
+    for (const started = Date.now(); Date.now() - started < 2000; await new Promise((done) => setTimeout(done, 20))) {
+      try {
+        actions = JSON.parse(readFileSync(join(app, "node_modules/.next-to-start/server-function-pages.json"), "utf8")).actions;
+      } catch {
+        // Not written yet, or mid-rename.
+      }
+      if (isDeepStrictEqual(actions[key], expected)) break;
+    }
+    return actions[key];
   };
-  assert.deepEqual((await devMap())["app/actions.ts#adminOnly$fn"], ["src/routes/admin/index.tsx"]);
+  assert.deepEqual(await devMap("app/actions.ts#adminOnly$fn", ["src/routes/admin/index.tsx"]), ["src/routes/admin/index.tsx"]);
   await devTransform.call(context("client"), `export default function Admin() { return null; }\n`, join(root, "app/app/admin/page.tsx"));
-  assert.deepEqual((await devMap())["app/actions.ts#adminOnly$fn"], [], "the import is gone, so is the page");
+  assert.deepEqual(await devMap("app/actions.ts#adminOnly$fn", []), [], "the import is gone, so is the page");
   watcher.emit("unlink", join(root, "app/app/lazy/page.tsx"));
-  assert.deepEqual((await devMap())["app/lazy-actions.ts#later$fn"], []);
+  assert.deepEqual(await devMap("app/lazy-actions.ts#later$fn", []), []);
 
   // In vite dev, Start's import protection throws when another plugin's transform resolves through it:
   // the graph skips that import, and the module still transforms.
