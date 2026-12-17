@@ -899,11 +899,24 @@ test("unauthenticated server function calls on a built app: forged page context,
       const forgedPage = await request(origin, "/admin", { headers: forgedHeaders });
       assert.equal(forgedPage.status, 307);
       assert.doesNotMatch(forgedPage.body, /SECRET/);
-      // Signed in, the Server Component form action reads its field: FormData arrives as a plain object
-      // today (the owner's form bug), so this fails until that fix merges.
-      await t.test("a signed-in form action gets its FormData", { todo: "owner: FormData reaches actions as a plain object" }, async () => {
-        const signedIn = await call("app/admin-actions.ts#adminFormAction$fn", { hint: "/admin", data: [{ note: "hi" }], headers: { cookie: "session=ok" } });
-        assert.deepEqual(signedIn.ran, ["admin form hi"]);
+      // Signed in, the Server Component form action reads its field: the browser's call is a multipart FormData
+      // with the action's argument list in one reserved field (src/start/actions.ts), as the serverAction stand-in
+      // sends it; the action gets a real FormData.
+      await t.test("a signed-in form action gets its FormData", async () => {
+        const id = ids.get("app/admin-actions.ts#adminFormAction$fn");
+        assert.ok(id);
+        const form = new FormData();
+        form.set("note", "hi");
+        form.set("$next-to-start:action-args", JSON.stringify({ at: 0, args: [null] }));
+        const before = effects().length;
+        const response = await fetch(`${origin}/_serverFn/${id}`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "x-tsr-serverFn": "true", accept: "application/x-ndjson, application/json", "sec-fetch-site": "same-origin", "x-next-to-start-page": "/admin", cookie: "session=ok" },
+          body: form,
+        });
+        await response.text();
+        assert.deepEqual(effects().slice(before), ["admin form hi"]);
       });
     });
     const entry = join(dir, ".output/server/index.mjs");
@@ -1267,6 +1280,57 @@ test("a next.config function of the phase gets the build phase in vite build and
         assert.equal((await request(origin, "/")).status, 200);
       });
       assert.equal(phases().at(-1), "phase-production-server");
+    },
+  );
+});
+
+// 62a72748 read NODE_ENV and our other variables as process.env["X"], which vite dev's define doesn't
+// replace. The build's does, so a built server didn't change; this holds it so: whatever NODE_ENV the built
+// server starts with, it is the production server, as `next start` is (Next.js 16.2 on the same app, with
+// NODE_ENV unset, development and production: phase-production-server, .env.production, exit code 143 on
+// SIGTERM; it leaves a NODE_ENV that was set as it was, and so does the migrated server).
+test("a built server is the production server whatever NODE_ENV it starts with: phase, .env file, exit on SIGTERM", options, async () => {
+  const { spawn } = await import("node:child_process");
+  const { connect } = await import("node:net");
+  await builtApp(
+    {
+      "package.json": manifest("node-env"),
+      "next.config.mjs": `export default (phase) => {\n  globalThis.__configPhase = phase;\n  return {};\n};\n`,
+      ".env.production": "WHICH_ENV_FILE=production\n",
+      ".env.development": "WHICH_ENV_FILE=development\n",
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": text("Home", "home"),
+      // Read through an alias, which the build can't inline (a constant key it folds into process.env["NODE_ENV"]
+      // and replaces): the answer is the server's environment, not the build's.
+      "app/probe/route.ts": `export const dynamic = "force-dynamic";\nexport function GET() {\n  const env: Record<string, string | undefined> = process.env;\n  return Response.json({\n    phase: (globalThis as { __configPhase?: string }).__configPhase ?? null,\n    envFile: env["WHICH_ENV_FILE"] ?? null,\n    nodeEnv: env["NODE_ENV"] ?? null,\n  });\n}\n`,
+    },
+    async (dir) => {
+      for (const nodeEnv of [undefined, "development", "production"]) {
+        const port = 43000 + Math.floor(Math.random() * 15000);
+        const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" };
+        delete env.NODE_ENV;
+        if (nodeEnv) env.NODE_ENV = nodeEnv;
+        const server = spawn(process.execPath, [join(dir, ".output/server/index.mjs")], { cwd: dir, env, stdio: "ignore" });
+        const exited = new Promise<{ code: number | null; signal: string | null }>((done) => server.on("exit", (code, signal) => done({ code, signal })));
+        try {
+          let up = false;
+          for (let i = 0; i < 300 && !up; i++) {
+            up = await new Promise<boolean>((done) => {
+              const socket = connect(port, "127.0.0.1", () => { socket.destroy(); done(true); });
+              socket.on("error", () => done(false));
+            });
+            if (!up) await new Promise((r) => setTimeout(r, 100));
+          }
+          const probe = JSON.parse((await request(`http://127.0.0.1:${port}`, "/probe")).body);
+          assert.deepEqual(probe, { phase: "phase-production-server", envFile: "production", nodeEnv: nodeEnv ?? "production" }, `NODE_ENV ${nodeEnv ?? "unset"}`);
+          server.kill("SIGTERM");
+          const exit = await Promise.race([exited, new Promise<null>((r) => setTimeout(() => r(null), 10_000))]);
+          // process.exit(143) from the signal handler: an exit code, not death by the signal.
+          assert.deepEqual(exit, { code: 143, signal: null }, `NODE_ENV ${nodeEnv ?? "unset"}: exits on SIGTERM as next start does`);
+        } finally {
+          server.kill("SIGKILL");
+        }
+      }
     },
   );
 });

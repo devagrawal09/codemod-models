@@ -156,7 +156,7 @@ function withFileImages(metadata: Metadata | null | undefined, images: FileImage
   if (images.twitter) out.twitter = { card: "summary_large_image", ...out.twitter, images: images.twitter };
   if (images.icon || images.apple) {
     const icons = out.icons;
-    const named = icons && typeof icons === "object" && !(icons instanceof URL) && !Array.isArray(icons) && !("url" in icons) ? icons : { icon: icons ?? undefined };
+    const named = icons && typeof icons === "object" && !(icons instanceof URL) && !Array.isArray(icons) && !("url" in icons) ? icons : icons ? { icon: icons } : {};
     out.icons = { ...named, ...(images.icon ? { icon: images.icon } : {}), ...(images.apple ? { apple: images.apple } : {}) };
   }
   return out;
@@ -187,7 +187,7 @@ function notFoundHead(error: unknown): RouteHead | undefined {
 
 /** `top` is a deeper segment's head: its tags replace the same tags of `base`, as Next.js merges metadata. */
 function overlayHead(base: RouteHead, top: RouteHead): RouteHead {
-  const key = (tag: Meta) => ("title" in tag ? "title" : tag.name ?? tag.property ?? tag.httpEquiv ?? JSON.stringify(tag));
+  const key = (tag: Meta) => ("title" in tag ? "title" : tag["name"] ?? tag["property"] ?? tag["httpEquiv"] ?? JSON.stringify(tag));
   const replaced = new Set(top.meta.map(key));
   const topTitle = top.meta.some((tag) => "title" in tag);
   return {

@@ -70,10 +70,10 @@ export default function Link({ href, replace, scroll, prefetch, shallow: _shallo
       ref={ref}
       to={(pathname || ".") as never}
       search={parseSearch(searchStr) as never}
-      hash={hash}
-      replace={replace}
-      resetScroll={scroll}
-      preload={prefetch === false ? false : undefined}
+      {...(hash === undefined ? {} : { hash })}
+      {...(replace === undefined ? {} : { replace })}
+      {...(scroll === undefined ? {} : { resetScroll: scroll })}
+      {...(prefetch === false ? { preload: false } : {})}
       onClick={handleClick}
       {...(rest as object)}
     />

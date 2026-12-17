@@ -1,6 +1,5 @@
 // Nitro's public files are normally served before Start's server entry. Put
 // assets that may need proxy.ts through the same policy as the server entry.
-import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
@@ -110,7 +109,10 @@ export default (
       url.pathname = url.pathname.slice(base.length);
       request = new Request(url, request);
     }
-    return (await (buildAsset ? serveBuildAsset : serveFile)(request, () => undefined)) ?? undefined;
+    // srvx calls next() when it has no such file: a sentinel response, read back as "not a static file".
+    const missing = new Response(null, { status: 404 });
+    const served = await (buildAsset ? serveBuildAsset : serveFile)(request, () => missing);
+    return served === missing ? undefined : served;
   };
   bindPublicAssets({
     has: indexed,

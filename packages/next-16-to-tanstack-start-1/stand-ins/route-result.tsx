@@ -30,7 +30,7 @@ function DeferredRedirect({ href, to, params }: Extract<RouteTerminal, { kind: "
   const router = useRouter();
   // The server resolved the Next call to href or to + params. Its route key
   // is dynamic here, so defer validation/interpolation to the live router.
-  const options = { href, to, params: params ? () => params : undefined } as Parameters<typeof redirect>[0];
+  const options = { ...(href === undefined ? {} : { href }), ...(to === undefined ? {} : { to }), ...(params ? { params: () => params } : {}) } as unknown as Parameters<typeof redirect>[0];
   const location = router.resolveRedirect(redirect(options)).headers.get("Location");
   useEffect(() => { if (location) window.location.replace(location); }, [location]);
   return location ? <meta httpEquiv="refresh" content={`0;url=${location}`} /> : null;

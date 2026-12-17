@@ -6077,7 +6077,7 @@ function actionFacade(
   const lines = ["// Generated RPC references. The implementation is never loaded by the browser."];
   if (actions.length) lines.push(
     `import { createServerFn, createServerOnlyFn } from "${START_MODULES.start}";`,
-    `import { runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
+    `import { decodeActionArgs, runAction, serverAction } from ${JSON.stringify(relativeImport(file, `${supportDir}/actions.ts`))};`,
   );
   if (ts && actions.length) lines.push(`import type * as implementation from ${impl};`);
   if (ts && types.length) lines.push(`export type { ${types.join(", ")} } from ${impl};`);
@@ -6092,7 +6092,7 @@ function actionFacade(
     bases.add(base);
     return base;
   });
-  const bindings = new Set(["createServerFn", "createServerOnlyFn", "runAction", "serverAction", "implementation", ...names.flatMap(name => [`${name}$fn`, `${name}$action`])]);
+  const bindings = new Set(["createServerFn", "createServerOnlyFn", "decodeActionArgs", "runAction", "serverAction", "implementation", ...names.flatMap(name => [`${name}$fn`, `${name}$action`])]);
   const reserved = new Set("arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield".split(" "));
   // Keep the file and named $fn bindings stable for Start action IDs. The
   // Start erases the whole server-only closure in the browser. In particular,
@@ -6114,7 +6114,7 @@ function actionFacade(
     lines.push(
       "",
       `const ${inner} = createServerOnlyFn(${ts ? "(" : ""}async (...args${ts ? `: ${params}` : ""}) => (await import(${impl}))[${key}](...args)${ts ? `) as typeof ${member}` : ""});`,
-      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[]) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(data as ${params})` : "...data"}))` })};`,
+      `const ${name}$fn = ${serverFn({ method: "POST", callee: "createServerFn", validator: ts ? "(data: unknown[] | FormData) => data" : "(data) => data", handler: `({ data }) => runAction(() => ${inner}(${ts ? `...(decodeActionArgs(data) as ${params})` : "...decodeActionArgs(data)"}))` })};`,
       declaration,
     );
   }
@@ -6404,6 +6404,8 @@ interface ServerActionExport {
 
 function parameterCount(params: SgNode): number {
   if (params.kind() === "identifier") return 1;
+  // (...args): every argument the call has (a .bind() value, a form's FormData) goes to the server.
+  if (params.children().some((c) => c.kind() === "rest_pattern" || c.field("pattern")?.kind() === "rest_pattern")) return Infinity;
   return params
     .children()
     .filter(
@@ -9535,6 +9537,8 @@ function sideEffectFree(node: SgNode | null | undefined, pure: (callee: string) 
     const callee = node.field("function")?.text() ?? "";
     return pure(callee) && sideEffectFree(node.field("arguments"), pure);
   }
+  // new URL(...) builds a value and nothing else (next.config's `new URL("../..", import.meta.url)` for a root).
+  if (kind === "new_expression" && node.field("constructor")?.text() === "URL") return sideEffectFree(node.field("arguments"), pure);
   if (/^(new_expression|await_expression|assignment_expression|augmented_assignment_expression|update_expression|yield_expression|tagged_template|import)$/.test(kind)) return false;
   if (kind === "unary_expression" && node.text().startsWith("delete")) return false;
   if (/^(arrow_function|function_expression|function|class)$/.test(kind)) return true;
@@ -9742,7 +9746,7 @@ function viteConfigText({
 }: ViteConfigInput): string {
   const babelPresets = facts.reactCompiler
     ? [
-        "reactCompilerPreset((appConfig.reactCompiler === true ? {} : appConfig.reactCompiler) as Parameters<typeof reactCompilerPreset>[0])",
+        "reactCompilerPreset(((appConfig as { reactCompiler?: unknown }).reactCompiler === true ? {} : (appConfig as { reactCompiler?: unknown }).reactCompiler) as Parameters<typeof reactCompilerPreset>[0])",
       ]
     : [];
   const babelPlugins = facts.lingui
@@ -9886,7 +9890,7 @@ function sourceModuleUrls(): Plugin {
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
 // @vercel/og replaces next/og and reads its own font/wasm.
 const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
-const transpilePackages = (appConfig.transpilePackages as string[] | undefined) ?? [];
+const transpilePackages = (appConfig as { transpilePackages?: string[] }).transpilePackages ?? [];
 // An external import keeps its bare name, which the server resolves from the app's directory; a package
 // only a workspace package depends on (pnpm doesn't hoist it) is bundled instead.
 const resolvableFromApp = (name: string) => {
@@ -9896,7 +9900,7 @@ const resolvableFromApp = (name: string) => {
   }
 };
 const serverResolve = {
-  external: [...nextServerExternals, ...((appConfig.serverExternalPackages as string[] | undefined) ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
+  external: [...nextServerExternals, ...((appConfig as { serverExternalPackages?: string[] }).serverExternalPackages ?? [])].filter((p) => !transpilePackages.includes(p) && resolvableFromApp(p)),
   noExternal: transpilePackages,
 };
 // These dependencies resolve workers or runtime assets from their original install. Do not
@@ -9922,7 +9926,7 @@ export default defineConfig({
   // Start derives its router and server function base paths from Vite's base.
   base: basePath || "/",
   define: { "process.env.NEXT_TO_START_HAS_BASE_PATH": JSON.stringify(Boolean(basePath)) },
-  server: { port: 3000, allowedHosts: (appConfig.allowedDevOrigins as string[] | undefined) ?? [] },
+  server: { port: 3000, allowedHosts: (appConfig as { allowedDevOrigins?: string[] }).allowedDevOrigins ?? [] },
   resolve: {
     tsconfigPaths: true,
     // Workspace packages still import Next.js modules; these resolve to the app's support modules.
@@ -10031,7 +10035,7 @@ function planRuntimeFiles() {
         rules.set(dir, matcher);
       }
       inherited.push({ root: dir, matcher });
-      const path = nodePath.join(dir, parts[index]!);
+      const path = nodePath.join(dir, parts[index] ?? "");
       let ignored = false;
       for (const rule of inherited) {
         const result = rule.matcher.test(nodePath.relative(rule.root, path).split(nodePath.sep).join("/") + (index < parts.length - 1 ? "/" : ""));
@@ -10080,6 +10084,7 @@ function planRuntimeFiles() {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    return undefined;
   };
   const add = (label: string, entries: Iterable<RuntimeCopy>, inferred = false) => {
     const group = new Map<string, RuntimeCopy>();
@@ -10115,7 +10120,7 @@ function planRuntimeFiles() {
     const absolute = nodePath.resolve(appDir, pattern);
     const relative = nodePath.relative(workspace, absolute);
     const parts = runtimeSegments(relative);
-    const magic = (part: string) => /[*?\\[\\]{}()!]/.test(part);
+    const magic = (part: string) => /[*?[\\]{}()!]/.test(part);
     const firstMagic = parts.findIndex(magic);
     const anchor = nodePath.join(workspace, ...parts.slice(0, firstMagic === -1 ? parts.length : firstMagic));
     // Allow specifically named dependencies (including pnpm store entries), never node_modules/**.
@@ -10124,11 +10129,11 @@ function planRuntimeFiles() {
       const next = parts[i + 1] ?? "";
       if (next === ".pnpm") return /^[\\w@+-]+.*?@/.test(parts[i + 2] ?? "") && !magic((parts[i + 2] ?? "").split("@").slice(0, -1).join("@"));
       const name = next.startsWith("@") ? parts[i + 2] : next;
-      return Boolean(name) && !magic(next) && !magic(name!);
+      return name !== undefined && name !== "" && !magic(next) && !magic(name);
     };
     if (nodePath.isAbsolute(pattern) || !withinRuntimeRoot(workspace, absolute) || !withinRuntimeRoot(workspace, traceRoot) ||
         !withinRuntimeRoot(traceRoot, anchor) || forbiddenRuntimePath(relative) ||
-        /(?:^|\\/)\\.\\.(?:\\/|$)/.test(pattern.slice(pattern.search(/[*?\\[\\]{}()!]/) < 0 ? pattern.length : pattern.search(/[*?\\[\\]{}()!]/))) ||
+        /(?:^|\\/)\\.\\.(?:\\/|$)/.test(pattern.slice(pattern.search(/[*?[\\]{}()!]/) < 0 ? pattern.length : pattern.search(/[*?[\\]{}()!]/))) ||
         !namedModules.every(namesDependency)) {
       console.warn("[runtime files] refused trace include " + pattern);
       return [];
@@ -10173,11 +10178,12 @@ function planRuntimeFiles() {
   }
   for (const [i, route] of traceRoutes.entries()) {
     for (const pattern of keys(trace.outputFileTracingIncludes, route)) {
-      if (!byPattern.has(pattern)) byPattern.set(pattern, traceGlob(pattern));
-      for (const item of byPattern.get(pattern)!) {
+      let items = byPattern.get(pattern);
+      if (!items) byPattern.set(pattern, (items = traceGlob(pattern)));
+      for (const item of items) {
         // Use the logical path here, not the real target of an explicitly allowed symlink.
         const path = item.to.startsWith(".workspace/") ? nodePath.join(workspace, item.to.slice(11)) : nodePath.join(appDir, item.to);
-        if (!excluded(routeExcludes[i]!, path)) explicit.set(item.to, item);
+        if (!excluded(routeExcludes[i] ?? [], path)) explicit.set(item.to, item);
       }
     }
   }
@@ -10204,9 +10210,11 @@ function planRuntimeFiles() {
     });
   };
   for (const [key, group] of groups) {
-    const pkg = Boolean(group[0]!.packageDirectory);
+    const first = group[0];
+    if (!first) continue;
+    const pkg = Boolean(first.packageDirectory);
     const root = pkg ? workspace : appDir;
-    const paths = group[0]!.file ? [key] : listDirectory(root, key);
+    const paths = first.file ? [key] : listDirectory(root, key);
     const candidates = paths.flatMap(path => {
       const from = nodePath.join(root, path);
       const to = pkg ? nodePath.join(".packages", path) : path;
@@ -10254,10 +10262,10 @@ function runtimeFileReads(): Plugin {
     enforce: "pre",
     applyToEnvironment: (environment) => environment.config.consumer === "server",
     buildStart() { runtimePlan ??= planRuntimeFiles(); },
-    resolveId(id) { if (id === helper) return "\\0" + helper; },
-    load(id) { if (id === "\\0" + helper) return runtimeFileHelpers(); },
+    resolveId(id) { return id === helper ? "\\0" + helper : null; },
+    load(id) { return id === "\\0" + helper ? runtimeFileHelpers() : null; },
     transform(code, id) {
-      const file = id.split("?")[0];
+      const file = id.split("?")[0] ?? id;
       const reads = runtimeReads.filter(read => fileURLToPath(new URL(read.module, import.meta.url)) === file);
       if (!reads.length) return null;
       const { active, cwdDirs, appDir, packageMembers } = runtimePlan ??= planRuntimeFiles();
@@ -10280,8 +10288,9 @@ function runtimeFileReads(): Plugin {
           const argText = arg ? code.slice(arg.start, arg.end) : "";
           let replacement: string;
           if (read.packagePrefix && read.packageDirectory) {
-            const lookup = Object.fromEntries((packageMembers.get(read.packageDirectory) ?? []).map(path =>
-              [read.packagePrefix + path.slice(read.packageDirectory!.length + 1), nodePath.join(".packages", path)]));
+            const packageDirectory = read.packageDirectory;
+            const lookup = Object.fromEntries((packageMembers.get(packageDirectory) ?? []).map(path =>
+              [read.packagePrefix + path.slice(packageDirectory.length + 1), nodePath.join(".packages", path)]));
             replacement = "__nextToStartLoadPackage(" + argText + ", " + JSON.stringify(lookup) + ", " + Boolean(read.require) + ")";
           } else {
             const base = read.moduleRelative ? JSON.stringify(appDir) : "process.cwd()";
@@ -10296,7 +10305,8 @@ function runtimeFileReads(): Plugin {
             } else {
               const path = "__nextToStartContentPath(" + argText + ", " + JSON.stringify(read.file ?? read.directory) +
                 ", " + base + ", " + liveModule + ")";
-              replacement = text.slice(0, arg!.start - node.start) + path + text.slice(arg!.end - node.start);
+              if (!arg) this.error("[runtime files] " + read.call + " in " + read.module + " has no argument " + read.argument + " (compared by syntax): update or remove it in runtimeReads in vite.config.ts");
+              replacement = text.slice(0, arg.start - node.start) + path + text.slice(arg.end - node.start);
             }
           }
           edits.push({ start: node.start, end: node.end, text: replacement });
@@ -10495,10 +10505,10 @@ export function __nextToStartLoadPackage(request, files, sync) {
 const SYNTAX_MATCHES = String.raw`
 // Reads the migration planned, found by their syntax rather than their text: the app's formatter may have
 // changed a module's quotes, spacing, line breaks or parentheses since the migration read it.
-type SyntaxNode = { type: string; start: number; end: number; [key: string]: unknown };
+type SyntaxNode = { type: string; start: number; end: number; arguments?: unknown; callee?: unknown; expression?: unknown; [key: string]: unknown };
 type SyntaxParse = (code: string, options: { lang: "js" | "jsx" | "ts" | "tsx" }) => unknown;
 type SyntaxEdit = { start: number; end: number; text: string };
-const syntaxLang = (file: string) => (/\.tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : /\.jsx$/.test(file) ? "jsx" : "js");
+const syntaxLang = (file: string) => (file.endsWith(".tsx") ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : file.endsWith(".jsx") ? "jsx" : "js");
 const unparenthesized = (node: SyntaxNode): SyntaxNode =>
   node.type === "ParenthesizedExpression" ? unparenthesized(node.expression as SyntaxNode) : node;
 function syntaxKey(node: SyntaxNode): string {
@@ -10511,7 +10521,8 @@ function syntaxKey(node: SyntaxNode): string {
 function syntaxExpression(parse: SyntaxParse, snippet: string, file: string): SyntaxNode | null {
   try {
     const body = (parse(snippet, { lang: syntaxLang(file) }) as { body?: SyntaxNode[] }).body ?? [];
-    return body.length === 1 && body[0]!.type === "ExpressionStatement" ? unparenthesized(body[0]!.expression as SyntaxNode) : null;
+    const only = body.length === 1 ? body[0] : undefined;
+    return only?.type === "ExpressionStatement" ? unparenthesized(only.expression as SyntaxNode) : null;
   } catch {
     return null;
   }
@@ -10529,7 +10540,7 @@ function syntaxMatches(parse: SyntaxParse, code: string, file: string, snippets:
     const n = node as SyntaxNode;
     if (typeof n.type === "string")
       wanted.forEach((want, i) => {
-        if (want && n.type === want.type && syntaxKey(n) === want.key) found[i]!.push(n);
+        if (want && n.type === want.type && syntaxKey(n) === want.key) found[i]?.push(n);
       });
     for (const key of Object.keys(n)) if (key !== "parent") visit(n[key]);
   };
@@ -10630,7 +10641,8 @@ function transformOnce<P extends { name?: string; transform?: unknown }>(plugin:
 
 function workflowOnce(): Plugin[] {
   return (workflow() as Plugin[]).map((plugin) => {
-    const nitroHooks = (plugin as { nitro?: { setup?: (nitro: { hooks: { hook: (name: string, fn: (...args: never[]) => void) => void } }) => unknown } }).nitro;
+    // Typed here as far as this reads it; the Plugin type may declare nitro differently, or not at all.
+    const nitroHooks = (plugin as unknown as { nitro?: { setup?: (nitro: { hooks: { hook: (name: string, fn: (...args: never[]) => void) => void } }) => unknown } }).nitro;
     if (!nitroHooks?.setup) return transformOnce(plugin);
     const setup = nitroHooks.setup;
     return {
@@ -10752,14 +10764,16 @@ import { parseSearch, stringifySearch } from "./start/search";
 
 export function getRouter() {
   const queryClient = new QueryClient();
+  const rewrite = pathPrefixRewrite();
   const router = createRouter({
     routeTree,
     context: { queryClient },
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
     stringifySearch,
-    // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js.
-    rewrite: pathPrefixRewrite(),
+    // Paths proxy.ts rewrites under a prefix (a locale) keep their URL in the browser, as in Next.js. Only
+    // when there is one: under exactOptionalPropertyTypes, \`rewrite: undefined\` isn't an absent option.
+    ...(rewrite ? { rewrite } : {}),
     // The request pipeline applies Next's configured slash policy before matching.
     trailingSlash: process.env.NEXT_TO_START_HAS_BASE_PATH ? "preserve" : "never",
     // Paths match case-sensitively, as in Next.js and as proxy.ts matchers and next.config sources match

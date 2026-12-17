@@ -10,7 +10,7 @@ export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
 
 export type RouteFailure = { kind: "error"; digest: string };
 export type RouteTerminal = RouteFailure | { kind: "not-found" } | {
-  kind: "redirect"; href?: string; to?: string; params?: Record<string, string>;
+  kind: "redirect"; href?: string | undefined; to?: string | undefined; params?: Record<string, string> | undefined;
 };
 type Result<T, Failure = RouteTerminal> = { ok: true; value: T } | { ok: false; failure: Failure };
 
@@ -31,7 +31,7 @@ export async function blockingRouteWork<T>(work: () => Promise<T>, notFoundTarge
   } catch (error) {
     if (isRedirect(error)) throw error;
     if (isNotFound(error)) {
-      error.routeId ??= notFoundTarget;
+      if (notFoundTarget !== undefined) error.routeId ??= notFoundTarget;
       throw error;
     }
     throw publicRouteError(failure(error).digest);
@@ -124,7 +124,7 @@ export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: bool
     }
     if (isNotFound(error)) {
       if (!deferred) {
-        error.routeId ??= notFoundTarget;
+        if (notFoundTarget !== undefined) error.routeId ??= notFoundTarget;
         throw error;
       }
       return { ok: false, failure: { kind: "not-found" } };

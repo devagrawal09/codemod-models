@@ -780,6 +780,24 @@ export default config;
   assert.doesNotMatch(app, /unusedPure/);
 });
 
+test("app.config pruning drops a root path that only a dropped option used: fileURLToPath(new URL(...)) runs nothing", async () => {
+  // codemod-app: `const monorepoRoot = fileURLToPath(new URL("../..", import.meta.url))` fed turbopack.root, which
+  // the migration drops; the const stayed and the app's lint (no-unused-vars) failed.
+  const out = await migrate({
+    "next.config.ts": `import { fileURLToPath } from "node:url";
+const monorepoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const registered = new Registry();
+class Registry {}
+export default { reactStrictMode: true, turbopack: { root: monorepoRoot } };
+`,
+  });
+  const app = out["app.config.ts"]!;
+  assert.doesNotMatch(app, /monorepoRoot/);
+  assert.doesNotMatch(app, /fileURLToPath/);
+  // Any other constructor may run code: kept.
+  assert.match(app, /const registered = new Registry\(\);/);
+});
+
 test("app.config pruning keeps an unused read that may run a getter, so loading the config runs what next.config ran", async () => {
   // Review of aa8978e9: a property read counted as pure, so a getter Next.js ran when it loaded the
   // config didn't run after migration.
@@ -1115,6 +1133,17 @@ test("a dynamic Next import inside a server action is rewritten before wrapping 
   assert.doesNotMatch(actions, /^import (?!type\b).*\.next-action-implementation\.server"/m);
 });
 
+// A rest parameter takes every argument: a .bind() value and a form's FormData both reach it.
+test("an action with a rest parameter passes on every argument", async () => {
+  const out = await migrate({
+    "app/actions.ts": `"use server";\n\nexport async function record(...args: unknown[]) {\n  return args.length;\n}\nexport async function pair(label: string, ...rest: unknown[]) {\n  return label + rest.length;\n}\nexport async function one(formData: FormData) {\n  return formData.get("a");\n}\n`,
+  });
+  const actions = out["app/actions.ts"]!;
+  assert.match(actions, /serverAction<typeof implementation\["record"\]>\(record\$fn, Infinity, record\$action\);/);
+  assert.match(actions, /serverAction<typeof implementation\["pair"\]>\(pair\$fn, Infinity, pair\$action\);/);
+  assert.match(actions, /serverAction<typeof implementation\["one"\]>\(one\$fn, 1, one\$action\);/);
+});
+
 test("an action built by a library call is a server action that passes on every argument", async () => {
   const out = await migrate({
     "app/actions.ts": `"use server";\nimport { client } from "./client";\n\nexport const upgrade = client.action(async ({ input }) => {\n  const session = (id: string) => input + id;\n  return session("a");\n});\n`,
@@ -1346,7 +1375,7 @@ test("Vite and Nitro both keep packages that need their on-disk resource files",
   });
   const vite = out["vite.config.ts"]!;
   assert.match(vite, /nextServerExternals = .*"jsdom"/);
-  assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig\.serverExternalPackages/);
+  assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig as \{ serverExternalPackages\?: string\[\] \}\)\.serverExternalPackages/);
   const traceList = /const serverFileAssets = new Set\((\[[^\n]+\])\);/.exec(vite)?.[1];
   assert.ok(traceList);
   const packages: string[] = JSON.parse(traceList);
