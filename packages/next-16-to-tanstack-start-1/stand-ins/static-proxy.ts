@@ -5,7 +5,9 @@ import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
 import type * as RequestPipeline from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
-import { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } from "./static-proxy-path.ts";
+import * as publicPaths from "./static-proxy-path.ts";
+
+const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = publicPaths;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 
@@ -112,7 +114,12 @@ export default (
     // srvx calls next() when it has no such file: a sentinel response, read back as "not a static file".
     const missing = new Response(null, { status: 404 });
     const served = await (buildAsset ? serveBuildAsset : serveFile)(request, () => missing);
-    return served === missing ? undefined : served;
+    if (served === missing) return undefined;
+    // srvx sets the right age but omits the public directive Next writes for static files.
+    const cacheControl = served.headers.get("Cache-Control");
+    if (cacheControl === "max-age=0" || cacheControl === "max-age=31536000, immutable")
+      served.headers.set("Cache-Control", `public, ${cacheControl}`);
+    return served;
   };
   bindPublicAssets({
     has: indexed,

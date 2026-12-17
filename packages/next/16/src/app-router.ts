@@ -4,7 +4,7 @@ import { files } from "codemod/files";
 
 import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag } from "./assets.ts";
 import { boundaryLockfiles } from "./boundary-lockfiles.ts";
-import { configMembers, configOptionOf, readConfig } from "./config.ts";
+import { configMembers, configOptionOf, readConfig, spreadKeys } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import type { Segment } from "./paths.ts";
@@ -25,6 +25,7 @@ export interface AppRouterApp {
   hasSrc: boolean;
   /** If set, extension-sensitive inventory is provisional and may omit routes or conventions. */
   pageExtensionsUnknown: UnknownFact | null;
+  pageExtensionsAssumed?: UnknownFact | null;
 }
 
 /** One file of the app router: where it is and which segments lead to it. */
@@ -79,7 +80,7 @@ export function appRouterApp(wanted?: string): AppRouterApp {
   if (found.pagesDir && parent(found.pagesDir) !== parent(found.appDir!)) {
     throw new Error(`${found.dir}: Next.js requires app and pages directories at the same level; found ${found.appDir} and ${found.pagesDir}`);
   }
-  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown };
+  return { dir: found.dir, manifest: found.manifest, configFile: found.configFile, appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown, pageExtensionsAssumed: found.pageExtensionsAssumed ?? null };
 }
 
 export function appRouterFiles(app: AppRouterApp): AppRouterFile[] {
@@ -494,8 +495,10 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
   const unknownOptions = members.flatMap((member, index) =>
     (["spread_element", "computed_property_name"] as const).flatMap(kind =>
       (member.kind() === kind ? [member] : member.findAll({ rule: { kind } })).map(node => {
+        // A spread of an imported object with known keys can only override those.
+        const sets = member.kind() === "spread_element" ? spreadKeys(member) : null;
         const earlier = member.kind() === "spread_element"
-          ? [...lastKnown].filter(([, at]) => at < index).map(([key]) => key).sort()
+          ? [...lastKnown].filter(([key, at]) => at < index && (!sets || sets.has(key))).map(([key]) => key).sort()
           : [];
         const warning = earlier.length ? `; this spread could override earlier options: ${earlier.join(", ")}` : "";
         return {

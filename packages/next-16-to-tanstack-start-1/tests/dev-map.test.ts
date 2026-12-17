@@ -2,7 +2,7 @@
 // continued, or redone when a module it reached lost something) instead of being recomputed on every write.
 // These tests hold it to the map computed from scratch over the same modules, after every step of random
 // sessions, and hold its cost to the size of the app.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
@@ -11,6 +11,30 @@ import { parseAst } from "rolldown/parseAst";
 
 import { serverFunctionPages, type ServerFunctionPages } from "../stand-ins/server-function-pages.ts";
 import { coldDev, scalingApp } from "./tools/dev-map-scaling.mjs";
+
+/**
+ * Waits for vite dev's debounced dev-map write to land and settle (no change for 400 ms, up to 3 s), so the test's
+ * folder isn't removed under a write still pending: the delay grows with the last write's duration under load.
+ */
+async function writesSettled(root: string): Promise<void> {
+  const file = join(root, "node_modules/.next-to-start/server-function-pages.json");
+  const mtime = () => {
+    try {
+      return statSync(file).mtimeMs;
+    } catch {
+      return -1;
+    }
+  };
+  let last = mtime();
+  let since = Date.now();
+  for (const started = Date.now(); Date.now() - started < 3000; await new Promise((done) => setTimeout(done, 20))) {
+    const now = mtime();
+    if (now !== last) {
+      last = now;
+      since = Date.now();
+    } else if (Date.now() - since >= 400) return;
+  }
+}
 
 type Api = { devPages: () => ServerFunctionPages; computedPages: () => ServerFunctionPages; failNextDevUpdate: () => void };
 
@@ -97,7 +121,7 @@ test("the dev map kept as modules arrive, change and go is the map computed from
         assert.deepEqual(api.devPages(), api.computedPages(), `seed ${seed}, step ${step}: ${what}`);
       }
       // The write the last step scheduled, before the folder goes.
-      await new Promise((done) => setTimeout(done, 300));
+      await writesSettled(root);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -157,7 +181,7 @@ test("an update that fails part-way leaves no page with its old reach: every pag
     assert.match(logs.join("\n"), /the dev map's update failed \(app\/admin\/page\.tsx: injected failure\)/);
     assert.deepEqual(api.devPages().actions["app/actions.ts#remove$fn"], [], "after the failed update, the page no longer reaches the action");
     assert.deepEqual(api.devPages(), api.computedPages());
-    await new Promise((done) => setTimeout(done, 300));
+    await writesSettled(root);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

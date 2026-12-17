@@ -7,6 +7,7 @@ type IconDescriptor = { url: Url; type?: string; sizes?: string; color?: string;
 type Icon = Url | IconDescriptor;
 type Image = Url | { url: Url; width?: number | string; height?: number | string; alt?: string; type?: string };
 type Images = Image | Image[];
+type Alternate = Url | null | undefined | { url: Url; title?: string }[];
 type Robots = string | {
   index?: boolean;
   follow?: boolean;
@@ -28,7 +29,12 @@ export interface Metadata {
   creator?: string | null;
   publisher?: string | null;
   robots?: Robots | null;
-  alternates?: { canonical?: Url | null; languages?: Record<string, Url>; types?: Record<string, Url> } | null;
+  alternates?: {
+    canonical?: Url | null;
+    languages?: Record<string, Alternate>;
+    media?: Record<string, Alternate>;
+    types?: Record<string, Alternate>;
+  } | null;
   icons?: Icon | Icon[] | { icon?: Icon | Icon[]; shortcut?: Icon | Icon[]; apple?: Icon | Icon[]; other?: IconDescriptor | IconDescriptor[] } | null;
   manifest?: Url | null;
   openGraph?: {
@@ -84,6 +90,24 @@ function absolute(url: Url | undefined | null, base: URL | null | undefined): st
   if (url instanceof URL) return url.toString();
   if (!base || /^[a-z]+:/i.test(url) || url.startsWith("//")) return url;
   return new URL(url, base).toString();
+}
+
+/** alternates.languages, media and types as Next.js renders them: one <link rel="alternate"> per URL, in that order. */
+function alternateLinks(alternates: Metadata["alternates"], base: URL | null | undefined): Link[] {
+  const links: Link[] = [];
+  const groups = [["hrefLang", alternates?.languages], ["media", alternates?.media], ["type", alternates?.types]] as const;
+  for (const [attribute, group] of groups) {
+    for (const [key, value] of Object.entries(group ?? {})) {
+      const descriptors = Array.isArray(value) ? value : value === null || value === undefined ? [] : [{ url: value }];
+      for (const descriptor of descriptors) {
+        const href = absolute(descriptor.url, base);
+        if (href === undefined) continue;
+        const title: Link = "title" in descriptor && typeof descriptor.title === "string" ? { title: descriptor.title } : {};
+        links.push({ rel: "alternate", [attribute]: key, href, ...title });
+      }
+    }
+  }
+  return links;
 }
 
 function list<T>(value: T | T[] | undefined | null): T[] {
@@ -174,17 +198,51 @@ export interface RouteHead {
   titleTemplate?: string;
 }
 
+/** The head a layout guard attached to its notFound() (the guard in the layout's route file). */
+function notFoundHead(error: unknown): RouteHead | undefined {
+  if (typeof error !== "object" || error === null || !("isNotFound" in error) || error.isNotFound !== true) return undefined;
+  const data = "data" in error ? error.data : undefined;
+  if (typeof data !== "object" || data === null || !("notFoundHead" in data)) return undefined;
+  const head = data.notFoundHead;
+  if (typeof head !== "object" || head === null || !("meta" in head) || !("links" in head)) return undefined;
+  if (!Array.isArray(head.meta) || !Array.isArray(head.links)) return undefined;
+  return head as RouteHead;
+}
+
+/** `top` is a deeper segment's head: its tags replace the same tags of `base`, as Next.js merges metadata. */
+function overlayHead(base: RouteHead, top: RouteHead): RouteHead {
+  const key = (tag: Meta) => ("title" in tag ? "title" : tag["name"] ?? tag["property"] ?? tag["httpEquiv"] ?? JSON.stringify(tag));
+  const replaced = new Set(top.meta.map(key));
+  const topTitle = top.meta.some((tag) => "title" in tag);
+  return {
+    meta: [...base.meta.filter((tag) => !replaced.has(key(tag))), ...top.meta],
+    links: [...base.links, ...top.links],
+    ...(topTitle ? (top.title === undefined ? {} : { title: top.title }) : base.title === undefined ? {} : { title: base.title }),
+    ...(base.titleTemplate === undefined ? {} : { titleTemplate: base.titleTemplate }),
+  };
+}
+
 /**
  * A route's `head` option: its head with the nearest parent's title template applied, as Next.js
  * does (`title: { template: "%s | Site" }` in a layout, `title: "About"` in a page below it).
  */
 export function routeHead(
   head: RouteHead | undefined,
-  { matches, match }: { matches: readonly { id: string; loaderData?: unknown }[]; match: { id: string } },
+  { matches, match }: {
+    matches: readonly { id: string; loaderData?: unknown }[];
+    match: { id: string; error?: unknown };
+  },
 ): { meta: Meta[]; links: Link[] } {
+  // A layout guard's notFound() stops that layout's loader, and the router shows the not-found at
+  // this match, an ancestor or the layout itself. Next.js shows the throwing layout's metadata on
+  // that 404, over its ancestors'; this match's own title template applies to it.
+  const thrown = notFoundHead(match.error);
+  const template = thrown?.title !== undefined ? head?.titleTemplate : undefined;
+  if (thrown) head = head ? overlayHead(head, thrown) : thrown;
   if (!head) return { meta: [], links: [] };
   const { meta, links, title } = head;
   if (title === undefined) return { meta, links };
+  if (template) return { meta: meta.map((tag) => ("title" in tag ? { title: template.replace("%s", title) } : tag)), links };
   const index = matches.findIndex((m) => m.id === match.id);
   for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
     const loader = matches[i]?.loaderData as { head?: RouteHead; value?: { head?: RouteHead }; ok?: boolean } | undefined;
@@ -212,6 +270,7 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     if (metadata.robots) meta.push({ name: "robots", content: robotsContent(metadata.robots) });
     const canonical = absolute(metadata.alternates?.canonical, base);
     if (canonical) links.push({ rel: "canonical", href: canonical });
+    links.push(...alternateLinks(metadata.alternates, base));
     links.push(...iconLinks(metadata.icons, base));
     const manifest = absolute(metadata.manifest, base);
     if (manifest) links.push({ rel: "manifest", href: manifest });

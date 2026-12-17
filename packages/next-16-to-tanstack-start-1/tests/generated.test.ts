@@ -66,7 +66,13 @@ export default function Layout({ children }: { children: React.ReactNode; params
   declare module "react" { export function useMemo<T>(value: () => T, deps: readonly unknown[]): T }
   declare module "@tanstack/react-router" {
     export function Outlet(): JSX.Element;
-    export function createFileRoute(path: string): (options: { component: () => JSX.Element }) => { useParams: () => object };
+    // Every layout route starts its beforeLoad with noPageNotFound(matches) (src/start/no-page.ts).
+    export function createFileRoute(path: string): (options: {
+      beforeLoad?: (context: { matches: Array<{ staticData: {}; params: object }> }) => void;
+      component: () => JSX.Element;
+    }) => { useParams: () => object };
+    export function notFound(options?: { routeId?: string }): Error;
+    export const rootRouteId: "__root__";
     export function useLocation<T>(options: { select: (location: { pathname: string }) => T }): T;
   }`;
   const app = {

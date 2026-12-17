@@ -1,5 +1,7 @@
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, remove, replace } from "codemod/ast-edit";
+import { dependencies } from "codemod/deps";
+import { files } from "codemod/files";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
 import { fileOf, findExports, isFunction, localDeclaration, parseFile, stringValue, where } from "./syntax.ts";
@@ -115,7 +117,245 @@ function pairs(object: SgNode): SgNode[] {
   return object.children().filter((c) => c.kind() === "pair" || c.kind() === "method_definition" || c.kind() === "shorthand_property_identifier");
 }
 
-/** Flatten statically visible object spreads in evaluation order. Imported or mutable values stay opaque. */
+/** `a/./b/../c` as `a/c`; null when it climbs above the target. */
+function normalizePath(path: string): string | null {
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (!out.length) return null;
+      out.pop();
+    } else out.push(part);
+  }
+  return out.join("/");
+}
+
+/** Every target a package.json `imports` or `exports` map gives `request`, under any condition; null when none matches. */
+function mappedTargets(map: unknown, request: string): string[] | null {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return null;
+  const leaves = (value: unknown): string[] =>
+    typeof value === "string" ? [value]
+    : Array.isArray(value) ? value.flatMap(leaves)
+    : value && typeof value === "object" ? Object.values(value).flatMap(leaves)
+    : [];
+  const entries = Object.entries(map as Record<string, unknown>);
+  const exact = entries.find(([key]) => key === request);
+  if (exact) return leaves(exact[1]);
+  const pattern = entries
+    .filter(([key]) => key.split("*").length === 2 && request.startsWith(key.split("*")[0]!) && request.endsWith(key.split("*")[1]!) &&
+      request.length >= key.length - 1)
+    .sort(([a], [b]) => b.length - a.length)[0];
+  if (!pattern) return null;
+  const [prefix, suffix] = pattern[0].split("*") as [string, string];
+  const star = request.slice(prefix.length, request.length - suffix.length);
+  return leaves(pattern[1]).map(target => target.split("*").join(star));
+}
+
+/** The files a bare specifier loads from a package of this repository, under any export condition; null otherwise. */
+function packageTargets(specifier: string): string[] | null {
+  const match = /^((?:@[^/]+\/)?[^/@][^/]*)(?:\/(.+))?$/.exec(specifier);
+  if (!match) return null;
+  const pkg = dependencies().package(match[1]!);
+  if (!pkg || pkg.name !== match[1]) return null;
+  const manifest = JSON.parse(files.read(pkg.manifest)) as { exports?: unknown };
+  const request = match[2] ? `./${match[2]}` : ".";
+  const exports = manifest.exports;
+  const map = exports === undefined ? null
+    : typeof exports === "string" || Array.isArray(exports) || (exports && typeof exports === "object" && !Object.keys(exports).some(key => key.startsWith(".")))
+      ? { ".": exports } : exports;
+  const targets = map ? mappedTargets(map, request) : request === "." ? null : [request];
+  return targets && filesIn(pkg.dir, targets);
+}
+
+function filesIn(dir: string, targets: string[]): string[] | null {
+  const out: string[] = [];
+  for (const target of targets) {
+    if (!target.startsWith("./")) return null;
+    const file = normalizePath(`${dir}/${target}`);
+    if (!file || (dir !== "." && !file.startsWith(`${dir}/`)) || !files.exists(file)) return null;
+    out.push(file);
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * Every file `specifier` can load from `file`: a relative path, a `#` import of its package (every
+ * condition's target, since the one Node picks depends on --conditions), or a package of this
+ * repository. null when one of them can't be found statically.
+ */
+function moduleTargets(file: string, specifier: string): string[] | null {
+  const dir = file.split("/").slice(0, -1).join("/") || ".";
+  if (specifier.startsWith("./") || specifier.startsWith("../")) {
+    const target = normalizePath(`${dir}/${specifier}`);
+    return target && files.exists(target) ? [target] : null;
+  }
+  if (!specifier.startsWith("#")) return packageTargets(specifier);
+  const pkg = dependencies().packageOf(file, { all: true });
+  if (!pkg) return null;
+  const targets = mappedTargets((JSON.parse(files.read(pkg.manifest)) as { imports?: unknown }).imports, specifier);
+  if (!targets?.length) return null;
+  const out: string[] = [];
+  for (const target of targets) {
+    const found = target.startsWith("./") ? filesIn(pkg.dir, [target]) : packageTargets(target);
+    if (!found) return null;
+    out.push(...found);
+  }
+  return out;
+}
+
+const readingKeys = new Set<string>();
+
+/**
+ * The options an imported config object can set, when `name` is a default import whose module (under
+ * every condition) exports an object literal with static keys and nothing else touches it; else null.
+ * Its values stay unread: only which keys it may set is known.
+ */
+function importedObjectKeys(root: SgNode, file: string, name: string): Set<string> | null {
+  const statement = root.children().find(child => child.kind() === "import_statement" && !/^import\s+type\b/.test(child.text()) &&
+    child.children().find(c => c.kind() === "import_clause")?.children().some(c => c.kind() === "identifier" && c.text() === name));
+  const specifier = statement && stringValue(statement.field("source"));
+  const used = root.findAll({ rule: { kind: "identifier" } }).filter(id => id.text() === name);
+  if (!specifier || !used.every(id => id.parent()?.kind() === "spread_element" || id.parent()?.kind() === "import_clause")) return null;
+  const targets = moduleTargets(file, specifier);
+  if (!targets) return null;
+  const keys = new Set<string>();
+  for (const target of targets) {
+    if (!/\.[cm]?[jt]sx?$/.test(target) || readingKeys.has(target)) return null;
+    readingKeys.add(target);
+    try {
+      const targetRoot = parseFile(target).root();
+      const exported = findExports(targetRoot).find(entry => entry.name === "default");
+      let value: SgNode | null = exported?.valueNode ?? null;
+      while (value && ["parenthesized_expression", "as_expression", "satisfies_expression"].includes(String(value.kind()))) {
+        value = value.children().find(child => child.isNamed() && child.kind() !== "comment") ?? null;
+      }
+      if (value?.kind() !== "object") return null;
+      // A named object is only static when the export is its one use.
+      if (exported?.nameNode && exported.nameNode.id() !== value.id()) {
+        const local = exported.nameNode.text();
+        const statement = exported.nameNode.parent()?.parent();
+        const uses = targetRoot.findAll({ rule: { kind: "identifier" } }).filter(id => id.text() === local);
+        if (statement?.kind() !== "lexical_declaration" || statement.child(0)?.kind() !== "const" || uses.length > 2) return null;
+      }
+      for (const member of configMembers(value)) {
+        const key = member.kind() === "shorthand_property_identifier" ? member : member.field("key") ?? member.field("name");
+        if (member.kind() === "spread_element" || !key || key.kind() === "computed_property_name") return null;
+        keys.add(keyOf(member));
+      }
+    } finally {
+      readingKeys.delete(target);
+    }
+  }
+  return keys;
+}
+
+/** files.exists, false where the files API refuses the path (a symlinked package, as pnpm and npm's file: links install). */
+function readable(path: string): boolean {
+  try {
+    return files.exists(path);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a module, or a module it imports relatively (within `within`), mentions `word`; at most `limit` files. */
+function mentionsInModules(entries: string[], word: RegExp, within: string, limit = 400): boolean {
+  const seen = new Set<string>();
+  const queue = [...entries];
+  while (queue.length && seen.size < limit) {
+    const file = queue.shift()!;
+    if (seen.has(file) || !readable(file)) continue;
+    seen.add(file);
+    const text = files.read(file);
+    if (word.test(text)) return true;
+    for (const [, spec] of text.matchAll(/(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g)) {
+      const base = normalizePath(`${file.split("/").slice(0, -1).join("/")}/${spec}`);
+      if (!base || (within !== "." && !base.startsWith(`${within}/`))) continue;
+      for (const candidate of [base, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}.ts`, `${base}/index.js`]) {
+        if (readable(candidate)) { queue.push(candidate); break; }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * An installed package's directory, looked up from `fromDir` toward the target root as Node.js does; null if absent or
+ * not readable here (a symlink, which the files API doesn't follow).
+ */
+function installedPackageDir(fromDir: string, name: string): string | null {
+  for (let dir = fromDir; ; dir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : ".") {
+    const candidate = dir === "." || dir === "" ? `node_modules/${name}` : `${dir}/node_modules/${name}`;
+    if (readable(`${candidate}/package.json`)) return candidate;
+    if (dir === "." || dir === "") return null;
+  }
+}
+
+export type WrapperExtensions =
+  | { sets: true; why: string }
+  | { sets: false; uninstalled?: string };
+
+/**
+ * Whether a plugin the config is wrapped in (`withMDX(config)`, `withNextIntl(config)`) can set pageExtensions: its
+ * code mentions the option. The wrapper is followed to its import (through a local `const withX = createX()`): a
+ * local module is read, an installed package's modules from its entry. A package that isn't installed can't be read:
+ * `uninstalled` names it, and the default is assumed. A wrapper that can't be followed counts as setting it.
+ */
+export function wrapperPageExtensions(root: SgNode, file: string, wrapper: string): WrapperExtensions {
+  const word = /\bpageExtensions\b/;
+  let name = /^[A-Za-z_$][\w$]*/.exec(wrapper)?.[0] ?? "";
+  for (let hops = 0; name && hops < 4; hops++) {
+    const decl = localDeclaration(root, name);
+    if (decl) {
+      const value = decl.valueNode;
+      if (value.kind() === "call_expression") {
+        name = /^[A-Za-z_$][\w$]*/.exec(value.field("function")?.text() ?? "")?.[0] ?? "";
+        continue;
+      }
+      return word.test(value.text()) ? { sets: true, why: `${wrapper} may set pageExtensions` } : { sets: false };
+    }
+    const statement = root.children().find((child) => child.kind() === "import_statement" &&
+      child.children().find((c) => c.kind() === "import_clause")?.findAll({ rule: { kind: "identifier" } }).some((id) => id.text() === name));
+    const specifier = statement && stringValue(statement.field("source"));
+    if (!specifier) break;
+    if (specifier.startsWith(".") || specifier.startsWith("#")) {
+      const targets = moduleTargets(file, specifier);
+      if (!targets) break;
+      return mentionsInModules(targets, word, ".") ? { sets: true, why: `${wrapper} (from ${specifier}) may set pageExtensions` } : { sets: false };
+    }
+    const match = /^((?:@[^/]+\/)?[^/@][^/]*)(?:\/(.+))?$/.exec(specifier);
+    if (!match) break;
+    const dir = installedPackageDir(file.split("/").slice(0, -1).join("/") || ".", match[1]!);
+    if (!dir) return { sets: false, uninstalled: match[1]! };
+    const manifest = JSON.parse(files.read(`${dir}/package.json`)) as { exports?: unknown; main?: string; module?: string };
+    const request = match[2] ? `./${match[2]}` : ".";
+    const exportsMap = manifest.exports === undefined ? null
+      : typeof manifest.exports === "string" || Array.isArray(manifest.exports) || (manifest.exports && typeof manifest.exports === "object" && !Object.keys(manifest.exports).some((key) => key.startsWith(".")))
+        ? { ".": manifest.exports } : manifest.exports;
+    const targets = (exportsMap ? mappedTargets(exportsMap, request) : [request === "." ? `./${manifest.main ?? "index.js"}` : request]) ?? [];
+    const entries = targets.flatMap((target) => {
+      const path = normalizePath(`${dir}/${target}`);
+      return path ? [path, `${path}.js`, `${path}/index.js`].filter((p) => readable(p)).slice(0, 1) : [];
+    });
+    if (!entries.length) break;
+    return mentionsInModules(entries, word, dir) ? { sets: true, why: `${wrapper} (from ${match[1]}) may set pageExtensions` } : { sets: false };
+  }
+  return { sets: true, why: `${wrapper} may set pageExtensions (its code couldn't be read)` };
+}
+
+/** For a spread in a config object: the options it may set when they are known statically (see importedObjectKeys); else null. */
+export function spreadKeys(spread: SgNode): Set<string> | null {
+  const value = spread.children().find(child => child.isNamed() && child.kind() !== "comment");
+  if (value?.kind() !== "identifier") return null;
+  const root = spread.getRoot().root();
+  if (localDeclaration(root, value.text())) return null;
+  return importedObjectKeys(root, fileOf(spread), value.text());
+}
+
+/**
+ * Flatten statically visible object spreads in evaluation order. A spread of an imported object that is
+ * empty under every condition sets nothing and is left out; other imported or mutable values stay opaque.
+ */
 export function configMembers(object: SgNode): SgNode[] {
   const root = object.getRoot().root();
   const flatten = (object: SgNode, seen: ReadonlySet<number>): SgNode[] =>
@@ -123,6 +363,7 @@ export function configMembers(object: SgNode): SgNode[] {
       if (member.kind() !== "spread_element") {
         return ["pair", "method_definition", "shorthand_property_identifier"].includes(String(member.kind())) ? [member] : [];
       }
+      if (spreadKeys(member)?.size === 0) return [];
       let value = member.children().find(child => child.isNamed() && child.kind() !== "comment");
       if (value?.kind() === "identifier") {
         const decl = localDeclaration(root, value.text());

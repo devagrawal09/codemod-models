@@ -79,12 +79,21 @@ function codeDirs(appDir: string): { dirs: string[]; flagged: Flag[] } {
   const deps = dependencies();
   const dirs = new Set<string>();
   const flagged: Flag[] = [];
+  // npm, Yarn and Bun link a workspace member for a plain range its version satisfies ("msgs": "*");
+  // pnpm links only workspace:* (by default), which the declaration resolves itself.
+  const linksRanges = deps.packageManager !== null && deps.packageManager.name !== "pnpm";
+  const members = new Map(linksRanges ? deps.packages().filter((p) => p.dir !== "." && p.name).map((p) => [p.name, p]) : []);
+  const memberFor = (declaration: { name: string; protocol: string; accepts(version: string): boolean | null }) => {
+    const member = declaration.protocol === "registry" ? members.get(declaration.name) : undefined;
+    return member && (member.version === null || declaration.accepts(member.version) !== false) ? member : undefined;
+  };
   const visit = (dir: string) => {
     if (dirs.has(dir)) return;
     dirs.add(dir);
     const pkg = deps.package(dir);
     for (const declaration of pkg?.declarations() ?? []) {
-      if (declaration.local) visit(declaration.local.dir);
+      const local = declaration.local ?? memberFor(declaration);
+      if (local) visit(local.dir);
       else if (declaration.protocol === "workspace") flagged.push({
         file: pkg!.manifest,
         why: `workspace package ${declaration.name} could not be resolved; its font and asset reads are unknown`,
@@ -556,7 +565,7 @@ export function findAssetReads(appDir: string): {
     const json = selected.filter(file => file.endsWith(".json"));
     const preview = selected.length ? ` (${selected.slice(0, 5).join(", ")}${selected.length > 5 ? "; full list in build log" : ""})` : "";
     const example = `${label.replace(/\/$/, "")}/extra.txt`;
-    const advice = !manual ? `the build copies ${selected.length} currently matched files into .output${preview} subject to runtimeFiles.maxFilesPerDirectory (default 256); for more data, set runtimeFiles.include to ["${example}"] in vite.config${json.length ? `; review JSON being shipped: ${json.join(", ")}` : ""}${path.dynamic ? "; writes use the application's paths, not the shipped copy" : ""}`
+    const advice = !manual ? `the build copies ${selected.length} currently matched files into .output${preview} subject to runtimeFiles.maxFilesPerDirectory in vite.config (256, or twice the largest directory when one already holds more); for more data, set runtimeFiles.include to ["${example}"] in vite.config${json.length ? `; review JSON being shipped: ${json.join(", ")}` : ""}${path.dynamic ? "; writes use the application's paths, not the shipped copy" : ""}`
       : path.origin === "cwd"
       ? `ship ${label} in the server's working directory next to .output, or make the read use bundled server assets`
       : "ship these files as server assets and adjust the read; the deployed bundle is not next to the source module";

@@ -75,7 +75,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false, readyTries = 60 }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", onServerLog, cwd = dir, exactNextNetwork = false }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -83,7 +83,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
   await new Promise((done) => socket.close(done));
   const origin = `http://127.0.0.1:${port}`;
   const entry = framework === "next" || framework === "next-dev"
-    ? ["node_modules/next/dist/bin/next", ...(framework === "next-dev" ? ["dev", "--webpack"] : ["start"]), "-H", "127.0.0.1", "-p", String(port)]
+    ? ["node_modules/next/dist/bin/next", framework === "next" ? "start" : "dev", "-H", "127.0.0.1", "-p", String(port)]
     : framework === "dev" || framework === "preview"
       ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
@@ -118,10 +118,10 @@ export async function withBuiltServer(dir, { framework, ready = "/", onServerLog
         // that process's, while this one failed to listen.
         if (!serverLog.includes(origin)) throw new Error(`${framework} (pid ${server.pid}) hasn't announced ${origin}`);
         if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited`);
-        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework.endsWith("dev") ? 15000 : 1000) })).text();
+        await (await fetch(`${origin}${ready}`, { signal: AbortSignal.timeout(framework === "dev" || framework === "next-dev" ? 60000 : 1000) })).text();
         break;
       } catch (e) {
-        if (tries === readyTries || !alive()) throw e;
+        if (tries === 60 || !alive()) throw e;
         await delay(150);
       }
     }
@@ -203,10 +203,38 @@ export async function bootRace(dir, { boots, paths, leak, cwd = dir }) {
 }
 
 /** Fetch without following redirects; preserve observable chunks and their order. */
+/** Whether fetch failed at the connection, before any response: the socket closed or was reset. */
+function isConnectionError(error) {
+  const code = error?.cause?.code ?? error?.code;
+  return code === "UND_ERR_SOCKET" || code === "ECONNRESET";
+}
+
+/**
+ * fetch, tried a second time when the connection fails before any response on a GET or HEAD: a reused keep-alive
+ * socket the server closed as the client sent on it ("other side closed", seen only on a loaded machine). Not a
+ * refusal closing it: after a refused POST with an unread body, the built server keeps the connection, as Next.js's
+ * does (measured). Never retried: another method, a status or a body. A second connection failure fails with both
+ * errors.
+ */
+export async function fetchRetryingConnection(input, init = {}) {
+  const method = (init.method ?? "GET").toUpperCase();
+  try {
+    return await fetch(input, init);
+  } catch (first) {
+    if ((method !== "GET" && method !== "HEAD") || !isConnectionError(first)) throw first;
+    try {
+      return await fetch(input, init);
+    } catch (second) {
+      const describe = (error) => `${error?.message ?? error} (${error?.cause?.code ?? error?.code ?? "no code"}: ${error?.cause?.message ?? ""})`;
+      throw new Error(`the connection failed twice: ${describe(first)}; then ${describe(second)}`, { cause: second });
+    }
+  }
+}
+
 export async function request(origin, path, { headers = {}, ...options } = {}) {
   const start = performance.now();
   const elapsed = () => Math.round(performance.now() - start);
-  const response = await fetch(new URL(path, origin), {
+  const response = await fetchRetryingConnection(new URL(path, origin), {
     redirect: "manual", signal: AbortSignal.timeout(15_000), ...options,
     headers: { "accept-encoding": "identity", ...headers },
   });

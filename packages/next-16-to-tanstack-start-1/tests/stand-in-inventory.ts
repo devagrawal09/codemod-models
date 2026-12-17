@@ -16,19 +16,24 @@ export const infrastructure = {
   "action-references.rsc.ts": ["rsc", "registerActionReference installActionCallback"],
   "action-references.ts": ["rsc", "registerActionReference installActionCallback"],
   "action-args.ts": ["rsc", "ACTION_ARGS_FIELD encodeActionArgs decodeActionArgs"],
+  "app-env.ts": ["config", "appEnv"],
   "actions.ts": ["rsc", "setActionRouter ACTION_ARGS_FIELD encodeActionArgs decodeActionArgs runAction serverAction"],
+  "client.tsx": ["browser", ""],
   "client-navigation.tsx": ["ssr", "NavigationError"],
   "client-stylesheets.ts": ["config", "clientStylesheetNames"],
-  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages"],
+  "dev-server.ts": ["config", "devServer actionReferenceEnvironments flightControlDigests commonJsOnlyPackages forwardedHeadersDev"],
   "exit-on-signal.ts": ["rsc", "pendingAfterWork exitOnSignal default"],
   "flight-control.ts": ["rsc", "flightRedirectTarget flightErrorDigest restoreFlightControl"],
   "flight-rows.ts": ["rsc", "checkFlightRows"],
+  "forwarded-headers.ts": ["config/nitro", "fillForwardedHeaders"],
+  "forwarded-headers-nitro.ts": ["nitro", "default"],
   "html-navigation.ts": ["ssr", "streamWithNavigation"],
   "instrumentation-types.ts": ["rsc", ""],
   "load-env.ts": ["config", ""],
   "metadata-route-types.ts": ["rsc", ""],
   "next/client-hook.ts": ["rsc", "requireClientComponent"],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
+  "next/internal-headers.ts": ["rsc", "PATH_PREFIX_HEADER ORIGINAL_COOKIE_HEADER INTERNAL_HEADER_PREFIX INTERNAL_REQUEST_HEADERS isInternalRequestHeader withoutInternalHeaders hasInternalHeader"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
   "next/request.ts": ["rsc", "compileSource requestPath proxyCoversPath outsideBasePath basePathSlashLocation runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail withinCheckedCall"],
   "next/root-params.ts": ["rsc", "withRootParams"],
@@ -44,8 +49,12 @@ export const infrastructure = {
   "path-prefix.ts": ["rsc", "pathPrefixRewrite"],
   "request-cache.ts": ["rsc", "cache"],
   "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
-  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
+  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork documentAttributesWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
+  "no-page.ts": ["rsc", "noPageNotFound"],
   "runtime-env.ts": ["nitro", "default"],
+  "runtime-env-build.ts": ["config", "runtimeEnvBuild"],
+  "runtime-env-bootstrap.mjs": ["config/nitro", "loadEnvFiles loadRuntimeEnv"],
+  "runtime-env-bootstrap.d.mts": ["types", ""],
   "search.ts": ["rsc", "parseSearch stringifySearch"],
   "server-externals.ts": ["config", "lazyRequireExternals shipRequiredExternals optionalRequiresInDeps"],
   "server-function-pages.ts": ["config", "SERVER_FUNCTION_PAGES_PROTOCOL moduleFacts serverFunctionPages"],
@@ -93,9 +102,9 @@ export function names(value: string): string[] {
 // Inspect emitted JS rather than matching 'export' in source text, so type
 // exports, export lists, aliases and default assignments are handled correctly.
 export function runtimeExports(path: string): string[] {
-  if (path.endsWith(".d.ts")) return [];
+  if (path.endsWith(".d.ts") || path.endsWith(".d.mts")) return [];
   const source = STAND_IN_FILES[path];
-  if (source === undefined || !/\.tsx?$/.test(path)) throw new Error(`Classify new stand-in format: ${path}`);
+  if (source === undefined || !/\.(tsx?|mjs)$/.test(path)) throw new Error(`Classify new stand-in format: ${path}`);
   const output = ts.transpileModule(source, {
     fileName: path,
     compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve },

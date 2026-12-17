@@ -1,6 +1,6 @@
 // Vite serves public files before delegating to Nitro. Forward public URLs to
 // the Nitro worker first, including requests arriving before a watcher update.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { posix, resolve } from "node:path";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { normalizePath, type DevEnvironment, type Plugin } from "vite";
@@ -71,6 +71,17 @@ export function staticProxyDev(base: string): Plugin {
         define: { ...config.define, "process.env.NEXT_TO_START_DEV_PUBLIC_DIR": JSON.stringify(publicDir) },
       };
       return undefined;
+    },
+    // The deny above is for URLs. Server code may import a module from public/ (nodejs.org's
+    // next.json.mjs imports ./public/blog-data.json), as it can on Next.js: Vite's fs check would refuse
+    // to load it, so server environments read it here. Browser requests still go through the middleware.
+    load(id) {
+      if (!publicDir || this.environment.config.consumer !== "server" || id.includes("?") || id.startsWith("\0")) return null;
+      if (!/\.(?:json|[cm]?[jt]sx?)$/.test(id)) return null;
+      const dirs = [normalizePath(publicDir), realPath(publicDir)].flatMap(dir => dir ? [fold(dir)] : []);
+      const file = realPath(id) ?? normalizePath(id);
+      if (!dirs.some(dir => contains(dir, fold(normalizePath(id))) || contains(dir, fold(file)))) return null;
+      return readFileSync(file, "utf8");
     },
     configureServer(server) {
       const dir = server.config.publicDir;

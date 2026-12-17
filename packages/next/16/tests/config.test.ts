@@ -77,6 +77,95 @@ export default { ...base, [process.env.KEY!]: true, poweredByHeader: Boolean(pro
   ]]);
 });
 
+test("an imported config object with static keys: empty under every condition sets nothing; otherwise it only overrides the options it names, and sets pageExtensions only if it names it", async () => {
+  const probe = () => {
+    const n = next();
+    const a = n.appRouterApp();
+    return { proxy: n.proxyFile(a), unknown: n.nextConfig(a)?.unknownOptions, flag: a.pageExtensionsUnknown };
+  };
+  // nodejs.org: a #platform/* import whose default condition is `export default {}`.
+  const empty = await inStep(probe, app({
+    "app/page.tsx": "",
+    "middleware.ts": "export function middleware() {}",
+    "extra.config.mjs": "/** @type {import('next').NextConfig} */\nexport default {};\n",
+    "next.config.mjs": `import extra from "./extra.config.mjs";\nexport default { skipTrailingSlashRedirect: true, async redirects() { return []; }, ...extra };`,
+  }));
+  assert.deepEqual(empty, { proxy: "middleware.ts", unknown: [], flag: null });
+  const platforms = app({
+    "app/page.tsx": "",
+    "middleware.ts": "export function middleware() {}",
+    "next.config.mjs": `import platformConfig from "#platform/next.config.mjs";\nconst config = { skipTrailingSlashRedirect: true, images: { unoptimized: true } }; const withPlugin = (c) => c;\nexport default withPlugin({ ...config, ...platformConfig });`,
+  });
+  const manifest = (extra: object) => JSON.stringify({ name: "web", private: true, workspaces: ["platforms/*"], dependencies: { next: "^16.0.0", react: "^19.0.0" }, ...extra });
+  const conditional = await inStep(probe, {
+    ...platforms,
+    "package.json": manifest({ imports: { "#platform/*": { cloud: "@site/platform-cloud/*", default: "./platform-default/*" } } }),
+    "platform-default/next.config.mjs": "export default {};\n",
+    "platforms/cloud/package.json": JSON.stringify({ name: "@site/platform-cloud", private: true }),
+    "platforms/cloud/next.config.mjs": "const config = { images: { loader: \"custom\" }, env: { A: \"1\" } };\nexport default config;\n",
+  });
+  assert.deepEqual(conditional, {
+    proxy: "middleware.ts", flag: null,
+    unknown: [{ line: 3, why: "spread options are not evaluated (...platformConfig); this spread could override earlier options: images" }],
+  });
+  const setsExtensions = await inStep(probe, {
+    ...platforms,
+    "package.json": manifest({ imports: { "#platform/*": "./platform-default/*" } }),
+    "platform-default/next.config.mjs": "export default { pageExtensions: [\"tsx\"] };\n",
+  });
+  assert.equal((setsExtensions.proxy as { why?: string }).why, "spread or computed option may set pageExtensions");
+  const mutated = await inStep(probe, app({
+    "app/page.tsx": "",
+    "middleware.ts": "export function middleware() {}",
+    "extra.config.mjs": "export default {};\n",
+    "next.config.mjs": `import extra from "./extra.config.mjs";\nextra.pageExtensions = ["tsx"];\nexport default { ...extra };`,
+  }));
+  assert.equal((mutated.proxy as { why?: string }).why, "spread or computed option may set pageExtensions");
+});
+
+// Review of 1083d5a8: a plugin the config is wrapped in runs last and can set pageExtensions. Followed to its code:
+// a package whose code mentions the option makes them unknown; one that doesn't (next-intl's, @next/mdx's: only
+// @next/mdx's readme does) leaves the default; one that isn't installed can't be read, so the default is assumed
+// and said so.
+test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's code can set them, assumed when it isn't installed", async () => {
+  const probe = () => {
+    const n = next();
+    const a = n.appRouterApp();
+    return { proxy: n.proxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null, assumed: a.pageExtensionsAssumed?.why ?? null };
+  };
+  const pkg = (name: string, main: string, files: Record<string, string>) => ({
+    [`node_modules/${name}/package.json`]: JSON.stringify({ name, version: "1.0.0", main }),
+    ...Object.fromEntries(Object.entries(files).map(([path, text]) => [`node_modules/${name}/${path}`, text])),
+  });
+  const boundary = { "app/page.tsx": "", "middleware.page.ts": "export function middleware() {}", "middleware.ts": "export function middleware() {}" };
+  const mdxSets = await inStep(probe, app({
+    ...boundary,
+    ...pkg("mdx-plugin", "index.js", { "index.js": `const lib = require("./lib/plugin");\nmodule.exports = lib;\n`, "lib/plugin.js": `module.exports = (options) => (config) => ({ ...config, pageExtensions: ["page.ts", "tsx"] });\n` }),
+    "next.config.mjs": `import createMDX from "mdx-plugin";\nconst withMDX = createMDX({});\nexport default withMDX({ reactStrictMode: true });`,
+  }));
+  assert.equal(mdxSets.unknown, "withMDX (from mdx-plugin) may set pageExtensions");
+  assert.equal((mdxSets.proxy as { why?: string }).why, "withMDX (from mdx-plugin) may set pageExtensions");
+  const intl = await inStep(probe, app({
+    "app/page.tsx": "", "middleware.ts": "export function middleware() {}",
+    ...pkg("intl-plugin", "plugin.js", { "plugin.js": `module.exports = (request) => (config) => ({ ...config, env: { ...config.env, REQUEST: request } });\n` }),
+    "next.config.mjs": `import createNextIntlPlugin from "intl-plugin";\nconst withNextIntl = createNextIntlPlugin("./i18n.tsx");\nexport default withNextIntl({ reactStrictMode: true });`,
+  }));
+  assert.deepEqual(intl, { proxy: "middleware.ts", unknown: null, assumed: null });
+  const missing = await inStep(probe, app({
+    "app/page.tsx": "", "middleware.ts": "export function middleware() {}",
+    "next.config.mjs": `import createNextIntlPlugin from "not-installed-plugin";\nconst withNextIntl = createNextIntlPlugin();\nexport default withNextIntl({});`,
+  }));
+  assert.deepEqual(missing, { proxy: "middleware.ts", unknown: null, assumed: "withNextIntl (from not-installed-plugin, not installed, or a symlink the migration doesn't follow) wasn't read" });
+  // The case 1083d5a8 widened: withPlugin({ ...imported }) with an empty imported object, and a plugin that sets them.
+  const spreadInPlugin = await inStep(probe, app({
+    ...boundary,
+    ...pkg("page-plugin", "index.js", { "index.js": `export default (config) => ({ ...config, pageExtensions: ["page.ts"] });\n` }),
+    "extra.mjs": "export default {};\n",
+    "next.config.mjs": `import withPlugin from "page-plugin";\nimport extra from "./extra.mjs";\nexport default withPlugin({ ...extra });`,
+  }));
+  assert.equal(spreadInPlugin.unknown, "withPlugin (from page-plugin) may set pageExtensions");
+});
+
 test("dynamic pageExtensions flags provisional inventory without aborting app discovery", async () => {
   const target = withConfig(`import { base } from "./base";
 export default { pageExtensions: [...base, "mdx"] };`);
