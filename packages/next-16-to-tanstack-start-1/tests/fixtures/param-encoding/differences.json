@@ -23,7 +23,6 @@
   "rows one/%20 header rule": "\"x%20\" → null",
   "rows one/%20 redirect status": "307 → 404",
   "rows one/%20 redirect location": "\"/target/%20\" → null",
-  "rows one/%C3%A9 header rule": "\"x%C3%A9\" → \"xé\"",
   "rows many/%2F header rule": "\"x%2Ftail\" → \"x%2F/tail\"",
   "rows many/%2f page proxy": "\"/many/%2f/tail\" → \"/many/%2F/tail\"",
   "rows many/%2f page hooks path": "\"/many/%2f/tail\" → \"/many/%2F/tail\"",
