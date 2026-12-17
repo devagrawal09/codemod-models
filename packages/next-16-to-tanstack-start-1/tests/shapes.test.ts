@@ -468,9 +468,55 @@ test("an uncertain wrapper stops for mixed convention endings, even for an unins
   }
 });
 
-// The last check before the write is independent of how the inventory chose the files: given an inventory that
-// planned no proxy and no instrumentation for an app with src/proxy.ts and src/instrumentation.ts, the run stops
-// before anything is written.
+test("mutated pageExtensions stop before a frozen install can touch the app", async () => {
+  const { runWorkflow } = await import("codemod/testing");
+  const { fileURLToPath } = await import("node:url");
+  const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
+  const install = "Install dependencies from the lockfile, so the modules tests import resolve";
+  const target = {
+    "package.json": manifest(),
+    "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": {} } }),
+    "next.config.mjs": `const config = {}; export default config; config.pageExtensions = ["page.ts", "tsx"];`,
+    "app/layout.tsx": LAYOUT,
+    "app/page.tsx": PAGE,
+    "proxy.page.ts": "export function proxy() {}",
+  };
+  const run = await runWorkflow(workflow, {
+    host: "quickjs", target, params: { finalize: false },
+    given: { [install]: { stdout: "", exitCode: 0 } } as never,
+  });
+  assert.equal(run.status, "failed");
+  assert.match(String(run.error ?? run.steps.find(step => step.error)?.error), /proxy\.page\.ts:[^]*config reference[^]*Nothing was written/);
+  assert.ok(!run.steps.some(step => step.label === install));
+  assert.deepEqual(Object.keys(run.changes), []);
+});
+
+test("the convention check stops if the frozen install changes the selected boundary", async () => {
+  const { runWorkflow } = await import("codemod/testing");
+  const { fileURLToPath } = await import("node:url");
+  const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
+  const target = {
+    "package.json": manifest(),
+    "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": {} } }),
+    "next.config.mjs": "export default {};",
+    "app/layout.tsx": LAYOUT,
+    "app/page.tsx": PAGE,
+    "proxy.ts": "export function proxy() {}",
+  };
+  // Simulate the effect of an opted-in lifecycle script without installing dependencies.
+  const changedConfig = `export default { pageExtensions: ["tsx"] };`;
+  const run = await runWorkflow(workflow, { host: "quickjs", target, params: { finalize: false }, given: {
+    "Check where the dependencies install, and with which package manager": {
+      manager: "npm", lockfile: "package-lock.json", declaredVersion: null, config: {}, skippedScripts: [],
+      frozen: `node -e 'require("node:fs").writeFileSync(process.argv[1], process.argv[2])' next.config.mjs '${changedConfig}'`,
+    },
+  } as never });
+  assert.equal(run.status, "failed");
+  assert.match(String(run.error ?? run.steps.find(step => step.error)?.error), /Installing dependencies changed which Next\.js convention files would run/);
+  assert.deepEqual({ ...run.changes }, { "next.config.mjs": changedConfig });
+});
+
+// The final audit is independent of how the inventory chose the files.
 test("an inventory that plans no proxy or instrumentation for an app that has them stops the run before the write", async () => {
   const { runWorkflow } = await import("codemod/testing");
   const { fileURLToPath } = await import("node:url");

@@ -221,11 +221,12 @@ export function localDeclaration(root: SgNode, name: string): { valueNode: SgNod
 }
 
 /** Every export of the file `node` is in. */
-export function findExports(node: SgNode): ModuleExport[] {
+export function findExports(node: SgNode, options: { runtimeOnly?: boolean } = {}): ModuleExport[] {
   const root = node.getRoot().root();
   const out: ModuleExport[] = [];
   for (const statement of root.children()) {
     if (statement.kind() !== "export_statement") continue;
+    if (options.runtimeOnly && statement.children().some(child => child.kind() === "type")) continue;
     const from = stringValue(statement.field("source"));
     const isDefault = statement.children().some((c) => c.kind() === "default");
     const decl = statement.field("declaration");
@@ -264,6 +265,7 @@ export function findExports(node: SgNode): ModuleExport[] {
       continue;
     }
     for (const spec of statement.findAll({ rule: { kind: "export_specifier" } })) {
+      if (options.runtimeOnly && spec.children().some(child => child.kind() === "type")) continue;
       const local = spec.field("name")!;
       const exported = spec.field("alias") ?? local;
       const decl2 = from ? null : localDeclaration(root, local.text());

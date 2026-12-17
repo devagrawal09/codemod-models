@@ -71,6 +71,8 @@ export function next(options: project.NextOptions = {}) {
     appOf: (node: SgNode | string) => project.appOf(path(node), o),
     /** Every Next.js 16 app in the target (every app, with `checkVersion: false`). */
     findApps: () => project.findApps(o),
+    /** Forget the apps read so far (an install changed node_modules): the next read re-reads next.config's plugins. */
+    forgetApps: project.forgetApps,
 
     /** The app router app at `dir`, else the target's only one; an app whose version can't be read counts. */
     appRouterApp: appRouter.appRouterApp,

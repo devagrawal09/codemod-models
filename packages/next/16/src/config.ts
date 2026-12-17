@@ -31,7 +31,7 @@ export interface ConfigOption {
 }
 
 /** The value `node` stands for: looks through identifiers bound at the top level, wrappers, `as`/`satisfies`. */
-function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], depth = 0): { node: SgNode; shape: NextConfig["shape"] } | null {
+function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], references: SgNode[], depth = 0): { node: SgNode; shape: NextConfig["shape"] } | null {
   let current = node;
   for (let guard = depth; current && guard < 20; guard++) {
     switch (current.kind()) {
@@ -39,6 +39,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], de
         return { node: current, shape: "object" };
       case "identifier": {
         const decl = localDeclaration(root, current.text());
+        if (decl) references.push(current, decl.nameNode);
         current = decl?.valueNode ?? null;
         break;
       }
@@ -52,7 +53,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], de
       case "ternary_expression": {
         const branches = [current.field("consequence"), current.field("alternative")].map((branch) => {
           const own: string[] = [];
-          return { found: resolveConfig(branch, root, own, guard + 1), wrappers: own };
+          return { found: resolveConfig(branch, root, own, references, guard + 1), wrappers: own };
         });
         const [a, b] = branches;
         if (!a!.found || !b!.found || a!.found.node.range().start.index !== b!.found.node.range().start.index) return null;
@@ -68,7 +69,7 @@ function resolveConfig(node: SgNode | null, root: SgNode, wrappers: string[], de
       case "function_expression":
       case "function_declaration": {
         const body = current.field("body");
-        const found = resolveConfig(returnedValue(body), root, wrappers, guard + 1);
+        const found = resolveConfig(returnedValue(body), root, wrappers, references, guard + 1);
         return found && { node: found.node, shape: "function" };
       }
       default:
@@ -100,16 +101,28 @@ export function configOf(node: SgNode | string, options: NextOptions = {}): Next
 }
 
 /** The statically visible object in this config, before any plugins run. */
-export function readConfig(root: SgNode, file: string): NextConfig | null {
-  let exported = findExports(root).find(entry => entry.name === "default")?.valueNode ?? null;
+export function readConfig(root: SgNode, file: string, references: SgNode[] = []): NextConfig | null {
+  const entry = findExports(root).find(entry => entry.name === "default");
+  let exported = entry?.node.field("value") ?? entry?.valueNode ?? null;
+  // `export { config as default }` has no value field; findExports resolved it for us.
+  if (entry?.nameNode && !entry.node.field("value")) {
+    references.push(entry.nameNode);
+    for (const spec of entry.node.findAll({ rule: { kind: "export_specifier" } })) {
+      const name = spec.field("name");
+      if (name && spec.field("alias")?.text() === "default" && name.text() === entry.nameNode.text())
+        references.push(name);
+    }
+  }
   for (const child of root.children()) {
     const assignment = child.kind() === "expression_statement" ? child.child(0) : null;
     if (assignment?.kind() === "assignment_expression" && assignment.field("left")?.text() === "module.exports") {
+      const module = assignment.field("left")?.field("object");
+      if (module) references.push(module);
       exported = assignment.field("right");
     }
   }
   const wrappers: string[] = [];
-  const found = resolveConfig(exported, root, wrappers);
+  const found = resolveConfig(exported, root, wrappers, references);
   return found ? { node: found.node, file, shape: found.shape, wrappers } : null;
 }
 
@@ -205,6 +218,14 @@ function moduleTargets(file: string, specifier: string): string[] | null {
 
 const readingKeys = new Set<string>();
 
+/** Include shorthand captures, e.g. `const aliases = { config }`. */
+export function configReferenceNodes(root: SgNode): SgNode[] {
+  return root.findAll({ rule: { any: [
+    { kind: "identifier" }, { kind: "shorthand_property_identifier" },
+    { kind: "shorthand_property_identifier_pattern" },
+  ] } });
+}
+
 /**
  * The options an imported config object can set, when `name` is a default import whose module (under
  * every condition) exports an object literal with static keys and nothing else touches it; else null.
@@ -214,7 +235,7 @@ function importedObjectKeys(root: SgNode, file: string, name: string): Set<strin
   const statement = root.children().find(child => child.kind() === "import_statement" && !/^import\s+type\b/.test(child.text()) &&
     child.children().find(c => c.kind() === "import_clause")?.children().some(c => c.kind() === "identifier" && c.text() === name));
   const specifier = statement && stringValue(statement.field("source"));
-  const used = root.findAll({ rule: { kind: "identifier" } }).filter(id => id.text() === name);
+  const used = configReferenceNodes(root).filter(id => id.text() === name);
   if (!specifier || !used.every(id => id.parent()?.kind() === "spread_element" || id.parent()?.kind() === "import_clause")) return null;
   const targets = moduleTargets(file, specifier);
   if (!targets) return null;
@@ -234,7 +255,7 @@ function importedObjectKeys(root: SgNode, file: string, name: string): Set<strin
       if (exported?.nameNode && exported.nameNode.id() !== value.id()) {
         const local = exported.nameNode.text();
         const statement = exported.nameNode.parent()?.parent();
-        const uses = targetRoot.findAll({ rule: { kind: "identifier" } }).filter(id => id.text() === local);
+        const uses = configReferenceNodes(targetRoot).filter(id => id.text() === local);
         if (statement?.kind() !== "lexical_declaration" || statement.child(0)?.kind() !== "const" || uses.length > 2) return null;
       }
       for (const member of configMembers(value)) {
@@ -359,7 +380,7 @@ export function configMembers(object: SgNode): SgNode[] {
         const decl = localDeclaration(root, value.text());
         const statement = decl?.nameNode.parent()?.parent();
         const name = value.text();
-        const onlySpread = root.findAll({ rule: { kind: "identifier" } })
+        const onlySpread = configReferenceNodes(root)
           .filter(id => id.text() === name).every(id =>
             id.id() === decl?.nameNode.id() || id.parent()?.kind() === "spread_element");
         value = onlySpread && statement?.kind() === "lexical_declaration" && statement.child(0)?.kind() === "const"

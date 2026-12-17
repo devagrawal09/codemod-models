@@ -460,7 +460,7 @@ function staticConst(node: SgNode | null): string | null {
       return node.text() === "undefined" ? "void 0" : null;
     case "template_string":
       return children.some(child => child.kind() === "template_substitution") ? null : node.text();
-    case "parenthesized_expression":
+    // Next 16.4.6 accepts TS assertions but not ParenthesisExpression, even inside a matcher.
     case "as_expression":
     case "satisfies_expression":
       return staticConst(children[0] ?? null);
@@ -501,7 +501,7 @@ export function proxyModule(file: string): { handler: "proxy" | "middleware"; co
       return { handler, config: null, flag: null };
     pending.push(...children);
   }
-  const exports = findExports(root).filter(entry => !/^export\s+type\b/.test(entry.node.text()) &&
+  const exports = findExports(root, { runtimeOnly: true }).filter(entry =>
     !/^(?:interface_declaration|type_alias_declaration)$/.test(entry.valueNode?.kind() ?? ""));
   const cannotBeHandler = new Set([
     "array", "class", "class_declaration", "false", "null", "number", "object",

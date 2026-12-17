@@ -166,7 +166,7 @@ export default async function nextToTanStackStart({
           ),
         )
       : null);
-  const app = await step("Find the app that uses Next.js's app router", () => {
+  const foundApp = await step("Find the app that uses Next.js's app router", () => {
     try { return next().appRouterApp(wanted ?? undefined); }
     catch (error) {
       if (!manifestFlags.length) throw error;
@@ -177,14 +177,21 @@ export default async function nextToTanStackStart({
   await step(
     "Check that the files TanStack Start writes are free in the app",
     () => {
-      const { taken, why } = startFilesTaken(app);
+      const { taken, why } = startFilesTaken(foundApp);
       if (why) throw new Error(why);
       return { taken };
     },
   );
 
   // Where the dependencies install and with what, checked before anything is installed or written.
-  const installer = await preflight(app, params);
+  const installer = await preflight(foundApp, params);
+  const beforeInstallFiles = await step(
+    "List physical convention files before installing",
+    shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
+  );
+  const beforeInstall = await step("Check Next.js convention files before installing", () =>
+    checkConventionSources(foundApp, beforeInstallFiles.stdout),
+  );
 
   // What tests load is found by following imports; one that resolves to no installed package
   // makes it unknown, and every call site a test might reach keeps its stand-in.
@@ -209,6 +216,22 @@ export default async function nextToTanStackStart({
         skipped: `no ${installer.manager} lockfile at the root, so nothing is installed first; what tests load may read as unknown`,
       }));
   }
+
+  const afterInstallFiles = params.install !== false && installer.lockfile
+    ? await step(
+      "List physical convention files after installing",
+      shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS}`,
+    ) : null;
+  const app = afterInstallFiles
+    ? await step("Re-check Next.js convention files after installing", () => {
+      const nextjs = next();
+      nextjs.forgetApps();
+      const refreshed = nextjs.appRouterApp(foundApp.dir);
+      const after = checkConventionSources(refreshed, afterInstallFiles.stdout);
+      if (after.proxy !== beforeInstall.proxy || after.hook !== beforeInstall.hook)
+        throw new Error("Installing dependencies changed which Next.js convention files would run. Nothing was written by the migration. Review the installed config and run again");
+      return refreshed;
+    }) : foundApp;
 
   const nextPeers = await step(
     "List packages that declare next as a peer dependency",
@@ -1389,15 +1412,8 @@ function otherEndingStop(candidates: readonly string[], what: string, why: strin
   return `${candidates.join(", ")}: cannot determine the app's ${what}: ${why}. With uncertain pageExtensions the migration can only move a sole default-extension candidate beside the active router. Nothing was written: ${failOpen}. Make next.config's pageExtensions statically readable without an opaque wrapper, or leave just the intended file with a default ending (.ts, .tsx, .js, .jsx), and run the migration again`;
 }
 
-/**
- * Re-read the actual config and disk instead of trusting inventory or writer facts. Compare the candidate
- * to the generated server entry and Nitro plugins that the write step will use.
- */
-function checkConventionFilesMoved(
-  app: Pick<NextApp, "dir">,
-  changes: readonly CommitChange[],
-  physical: string | undefined,
-): { checked: string[] } {
+/** Re-read the actual config and disk rather than trusting the cached app inventory. */
+function expectedConventions(app: Pick<NextApp, "dir">, physical: string | undefined) {
   const { pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
   const uncertain = pageExtensionsUnknown ?? pageExtensionsAssumed;
   const expected = (names: readonly string[], what: string): string | null => {
@@ -1408,13 +1424,34 @@ function checkConventionFilesMoved(
     const runs = candidates.filter(path => matchesConvention(app, path, names, uncertain ? DEFAULT_CONVENTION_EXTENSIONS : pageExtensions));
     if (uncertain && candidates.length && (runs.length !== 1 || candidates.length !== 1))
       throw new Error(otherEndingStop(candidates, what, uncertain.why, "the migration cannot choose which file to run"));
-    if (runs.length > 1)
-      throw new Error(`${runs.join(", ")}: multiple candidates for the app's ${what}. Nothing was written: the migration won't choose one`);
+    if (runs.length > 1) {
+      const ordered = names.flatMap(name => runs.filter(path => path.split("/").at(-1)!.startsWith(`${name}.`)));
+      const why = names === REQUEST_BOUNDARIES ? "Next.js only allows one request boundary" : "multiple instrumentation files; cannot select one";
+      throw new Error(`${ordered.join(", ")}: ${why}. Nothing was written: the migration won't choose one`);
+    }
     return runs[0] ?? null;
   };
 
-  const proxy = expected(REQUEST_BOUNDARIES, "request boundary");
-  const hook = expected(INSTRUMENTATION, "instrumentation file");
+  return { proxy: expected(REQUEST_BOUNDARIES, "request boundary"), hook: expected(INSTRUMENTATION, "instrumentation file") };
+}
+
+function checkConventionSources(app: Pick<NextApp, "dir">, physical: string | undefined) {
+  const { proxy, hook } = expectedConventions(app, physical);
+  for (const [file, names] of [[proxy, REQUEST_BOUNDARIES], [hook, INSTRUMENTATION]] as const) {
+    if (file && !conventionCandidates(app, names).includes(file))
+      throw new Error(`${file}: Next.js runs this convention file but the migration cannot read it. Nothing was written`);
+  }
+  if (proxy) next().proxyModule(proxy);
+  return { proxy, hook };
+}
+
+/** Compare the current conventions to the exact server entry and Nitro plugins about to be written. */
+function checkConventionFilesMoved(
+  app: Pick<NextApp, "dir">,
+  changes: readonly CommitChange[],
+  physical: string | undefined,
+): { checked: string[] } {
+  const { proxy, hook } = expectedConventions(app, physical);
   const at = (path: string) => inApp(app, path);
   const planned = (path: string) => changes.flatMap(change =>
     "op" in change && change.op === "create" && change.path === at(path) ? [change.text] : []);

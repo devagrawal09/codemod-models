@@ -210,6 +210,23 @@ test("a readable wrapper that delegates or computes a key cannot prove pageExten
   assert.match(result?.why ?? "", /wrap \(from \.\/wrapper\.js\) may set pageExtensions/);
 });
 
+test("a config reference that can mutate pageExtensions makes the initializer provisional", async () => {
+  const probe = () => next().appRouterApp().pageExtensionsUnknown;
+  const start = `const config = { pageExtensions: ["tsx"] };`;
+  for (const source of [
+    `${start}\nexport default config;\nconfig.pageExtensions = ["page.ts"];`,
+    `${start}\nconfig.pageExtensions.push("page.ts");\nexport { config as default };`,
+    `${start}\nconst alias = config;\nObject.assign(alias, { pageExtensions: ["page.ts"] });\nexport default config;`,
+    `${start}\nconst extra = { pageExtensions: ["page.ts"] };\nObject.assign(config, { ...extra });\nmodule.exports = config;`,
+    `module.exports = { pageExtensions: ["tsx"] };\nmodule.exports["pageExtensions"].push("page.ts");`,
+  ]) {
+    assert.match((await inStep(probe, withConfig(source)))?.why ?? "", /config reference.*may change them/, source);
+  }
+  assert.equal(await inStep(probe, withConfig(`${start}\nconst alias = config;\nexport { alias as default };`)), null);
+  const spread = `${start}\nconst aliases = { config }; aliases.config.pageExtensions.push("page.ts");\nexport default { ...config };`;
+  assert.match((await inStep(probe, withConfig(spread)))?.why ?? "", /spread or computed option may set pageExtensions/);
+});
+
 test("dynamic pageExtensions flags provisional inventory without aborting app discovery", async () => {
   const target = withConfig(`import { base } from "./base";
 export default { pageExtensions: [...base, "mdx"] };`);

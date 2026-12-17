@@ -193,6 +193,38 @@ test("a proxy re-export wins over the default; matcher comes from a static direc
   assert.ok((await outputOf(computed)).flagged.some(({ why }) => /config\.matcher.*matches all paths/.test(why)));
 });
 
+test("matcher extraction rejects parentheses but accepts TS assertions, as in Next 16.4.6", async () => {
+  for (const value of [
+    `({ matcher: ["/secret"] })`,
+    `{ matcher: (["/secret"]) }`,
+    `({ matcher: ["/secret"] }) as const`,
+  ]) {
+    const files = { "proxy.ts": `export function proxy() {};\nexport const config = ${value};` };
+    assert.doesNotMatch((await migrate(files))["src/start/proxy-pipeline.ts"]!, /const matcher|\/secret/, value);
+    assert.ok((await outputOf(files)).flagged.some(({ why }) => /config\.matcher.*matches all paths/.test(why)), value);
+  }
+  for (const value of [
+    `{ matcher: ["/secret"] } satisfies object`,
+    `<object>{ matcher: ["/secret"] }`,
+  ]) {
+    const out = await migrate({ "proxy.ts": `export function proxy() {};\nexport const config = ${value};` });
+    assert.match(out["src/start/proxy-pipeline.ts"]!, /const matcher = [^\n]*"\/secret"/, value);
+  }
+});
+
+test("type-only handler exports never count as runtime handlers", async () => {
+  for (const source of [
+    `export /* comment */ type proxy = string;`,
+    `type proxy = string; export { type proxy };`,
+    `type Gate = string; export { type Gate as proxy };`,
+    `interface proxy {} export type { proxy };`,
+  ]) {
+    await assert.rejects(migrate({ "proxy.ts": source }), /requires a named proxy or default request handler export\. Nothing was written/, source);
+  }
+  const out = await migrate({ "proxy.ts": `export type proxy = string; export default function () {}` });
+  assert.ok(out["src/start/proxy-pipeline.ts"]);
+});
+
 test("empty or handler-less proxy files stop before the write; unparsable source stays for the build to diagnose", async () => {
   for (const source of ["", "/* no handler */", "export function middleware() {}", "export const proxy = undefined;", "export default ({}) satisfies object;"]) {
     await assert.rejects(migrate({ "proxy.ts": source }), /proxy\.ts: Next\.js requires a named proxy or default request handler export\. Nothing was written/);

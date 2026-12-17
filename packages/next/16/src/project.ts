@@ -1,6 +1,7 @@
+import type { SgNode } from "codemod/ast-grep";
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
-import { readConfig, configMembers, configOptionOf, spreadKeys, wrapperPageExtensions } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, configReferenceNodes, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile } from "./syntax.ts";
 import {
@@ -82,14 +83,22 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
   if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
   const root = parseFile(file).root();
-  const config = readConfig(root, file);
+  const references: SgNode[] = [];
+  const config = readConfig(root, file, references);
   if (!config) return result(unknownFact(file, 1, "cannot determine pageExtensions: no single static config object"));
+  // The export's initializer is not the final object if another expression can reach it.
+  // An alias, computed key, or call can mutate it without naming pageExtensions here.
+  const allowed = new Set(references.map(node => node.id()));
+  const names = new Set([...references.map(node => node.text()), "module", "exports"]);
+  const escaped = configReferenceNodes(root).find(node => names.has(node.text()) && !allowed.has(node.id()));
+  if (escaped) wrapperUnknown = unknownFact(file, escaped.range().start.line + 1,
+    "cannot determine pageExtensions: a config reference outside its initializer and export may change them");
   // A plugin the config is wrapped in runs last: one whose code can set pageExtensions decides them.
   const line = config.node.range().start.line + 1;
   for (const wrapper of config.wrappers) {
     const found = wrapperPageExtensions(root, file, wrapper);
     if (found.sets) {
-      wrapperUnknown = unknownFact(file, line, found.why);
+      wrapperUnknown ??= unknownFact(file, line, found.why);
       break;
     }
     if (found.uninstalled && !assumed) assumed = unknownFact(file, line, `${wrapper} (from ${found.uninstalled}, not installed, or a symlink the migration doesn't follow) wasn't read`);
@@ -113,6 +122,14 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
 }
 
 const appCache = new Map<string, NextApp | null>();
+
+/**
+ * Forget the apps read so far, so the next read sees the target as it is now: after an install, a
+ * next.config plugin that wasn't installed (pageExtensionsAssumed) can be read.
+ */
+export function forgetApps(): void {
+  appCache.clear();
+}
 
 /**
  * The Next.js app whose package directory is `dir`, or null when its
