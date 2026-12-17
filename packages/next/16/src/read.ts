@@ -119,17 +119,19 @@ export interface ServerAction {
 /** Every server action in `node`'s subtree. */
 export function findServerActions(node: SgNode): ServerAction[] {
   const out: ServerAction[] = [];
+  const moduleFunctions = new Set<number>();
   const root = node.getRoot().root();
   const within = (n: SgNode) => n.range().start.index >= node.range().start.index && n.range().end.index <= node.range().end.index;
   if (isServerActionModule(root)) {
     for (const exp of findExports(root)) {
       if (exp.functionNode && within(exp.functionNode)) {
+        moduleFunctions.add(exp.functionNode.id());
         out.push({ node: exp.functionNode, name: exp.name, nameNode: exp.nameNode, declared: "module" });
       }
     }
   }
   for (const fn of node.findAll({ rule: { any: [{ kind: "function_declaration" }, { kind: "arrow_function" }, { kind: "function_expression" }] } })) {
-    if (!hasDirective(fn, "use server")) continue;
+    if (moduleFunctions.has(fn.id()) || !hasDirective(fn, "use server")) continue;
     const nameNode = fn.field("name") ?? (fn.parent()?.kind() === "variable_declarator" ? fn.parent()!.field("name") : null);
     out.push({ node: fn, name: nameNode?.text() ?? null, nameNode, declared: "inline" });
   }

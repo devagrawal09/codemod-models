@@ -509,18 +509,24 @@ test("headers() and cookies() can be read without await, as libraries written fo
   assert.equal((await headers).get("x-id"), "1");
 });
 
-test("next/headers cookies().set accepts both a cookie object and positional arguments", async () => {
+test("next/headers cookie writes accept both signatures and mark only their own request for refresh", async () => {
   const server = `data:text/javascript,${encodeURIComponent(`
     export const calls = [];
     export const setCookie = (...args) => calls.push(args);
     export const getCookies = () => ({});
     export const getRequestHeaders = () => ({});
-    export const deleteCookie = () => {};
+    export const deleteCookie = (...args) => calls.push(args);
+    let request;
+    export const useRequest = () => { request = new Request("http://fixture.invalid"); };
+    export const getRequest = () => request;
   `)}`;
-  const guard = "data:text/javascript,export const createServerOnlyFn = fn => fn;";
+  const guard = `data:text/javascript,${encodeURIComponent(`
+    export const createServerOnlyFn = fn => fn;
+    export const createIsomorphicFn = () => ({ server: fn => ({ client: () => fn }) });
+  `)}`;
   const hook = registerHooks({
     resolve(specifier, context, next) {
-      if (context.parentURL?.endsWith("/stand-ins/next/headers.ts")) {
+      if (/\/stand-ins\/next\/(?:headers|cache)\.ts$/.test(context.parentURL ?? "")) {
         if (specifier === "@tanstack/react-start/server") return { url: server, shortCircuit: true };
         if (specifier === "@tanstack/react-start") return { url: guard, shortCircuit: true };
       }
@@ -529,13 +535,22 @@ test("next/headers cookies().set accepts both a cookie object and positional arg
   });
   try {
     const { cookies } = await import("../stand-ins/next/headers.ts");
-    const { calls } = await import(server);
+    const { wasRevalidated } = await import("../stand-ins/next/cache.ts");
+    const { calls, useRequest } = await import(server);
+    useRequest();
     const store = await cookies();
+    assert.equal(wasRevalidated(), false);
     store.set({ name: "choice", value: "yes", path: "/", httpOnly: true });
+    assert.equal(wasRevalidated(), true);
     store.set("another", "no", { maxAge: 10 });
+    useRequest();
+    assert.equal(wasRevalidated(), false);
+    (await cookies()).delete("choice");
+    assert.equal(wasRevalidated(), true);
     assert.deepEqual(calls, [
       ["choice", "yes", { path: "/", httpOnly: true }],
       ["another", "no", { maxAge: 10 }],
+      ["choice"],
     ]);
   } finally {
     hook.deregister();

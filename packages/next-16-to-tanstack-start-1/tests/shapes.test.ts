@@ -76,7 +76,7 @@ test("a route handler answers the methods it doesn't export as Next.js does: OPT
 // it without JavaScript answers 200 without running the action, where Next.js runs it.
 test("an inline server action is flagged with its line; a \"use server\" module's are not", async () => {
   const { flagged } = await outputOf({
-    "app/actions.ts": `"use server";\nexport async function save(form: FormData) {\n  return form.get("x");\n}\n`,
+    "app/actions.ts": `"use server";\nexport async function save(form: FormData) {\n  "use server";\n  return form.get("x");\n}\n`,
     "app/form/page.tsx": `export default function FormPage() {\n  async function inline(form: FormData) {\n    "use server";\n    console.log(form.get("x"));\n  }\n  return <form action={inline}><input name="x" /></form>;\n}\n`,
   });
   const actions = flagged.filter((f) => /server action/.test(f.why));

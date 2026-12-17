@@ -1,5 +1,6 @@
 import { redirect, useRouter } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import { NavigationError } from "./client-navigation";
 import type { RouteTerminal } from "./route-work";
 
 export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
@@ -30,8 +31,18 @@ function DeferredRedirect({ href, to, params }: Extract<RouteTerminal, { kind: "
   const router = useRouter();
   // The server resolved the Next call to href or to + params. Its route key
   // is dynamic here, so defer validation/interpolation to the live router.
-  const options = { ...(href === undefined ? {} : { href }), ...(to === undefined ? {} : { to }), ...(params ? { params: () => params } : {}) } as unknown as Parameters<typeof redirect>[0];
-  const location = router.resolveRedirect(redirect(options)).headers.get("Location");
-  useEffect(() => { if (location) window.location.replace(location); }, [location]);
-  return location ? <meta httpEquiv="refresh" content={`0;url=${location}`} /> : null;
+  const result = useMemo(() => {
+    const options = { ...(href === undefined ? {} : { href }), ...(to === undefined ? {} : { to }), ...(params ? { params: () => params } : {}), replace: true } as unknown as Parameters<typeof redirect>[0];
+    return router.resolveRedirect(redirect(options));
+  }, [href, to, params, router]);
+  const location = result.headers.get("Location");
+  const content = `0;url=${location}`;
+  // Once the HTML shell has gone out, only a meta refresh can redirect a
+  // direct document request without JavaScript. Let that tag act alone.
+  if (router.isServer) return location ? <meta data-next-to-start-deferred-redirect="" httpEquiv="refresh" content={content} /> : null;
+  const fromDocument = Array.from(document.querySelectorAll<HTMLMetaElement>("meta[data-next-to-start-deferred-redirect]"))
+    .some(meta => meta.content === content);
+  // A client navigation to the intermediate route has already spent a
+  // history entry. Replace it, and don't emit a tag that reloads the document.
+  return location && !fromDocument ? <NavigationError error={result} /> : null;
 }
