@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { requireClientComponent } from "./client-hook";
 import { nextParams, type ParamSpec } from "./route-params";
+import { refreshVisiblePage } from "../shallow-history";
 
 export enum RedirectType {
   push = "push",
@@ -64,7 +65,7 @@ export function useRouter(): AppRouterInstance {
       replace: (href, options) => void router.navigate({ href, replace: true, ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) }),
       back: () => router.history.back(),
       forward: () => router.history.forward(),
-      refresh: () => void router.invalidate(),
+      refresh: () => void refreshVisiblePage(router),
       prefetch: (href) => void router.preloadRoute({ href } as never).catch(() => undefined),
     }),
     [router],
@@ -120,7 +121,13 @@ export function useSearchParams(): ReadonlyURLSearchParams {
 export function useParams<T extends Record<string, string | string[]> = Record<string, string | string[]>>(): T {
   requireClientComponent("useParams");
   const params = useRouterParams({ strict: false }) as Record<string, unknown>;
-  const path = useLocation({ select: (location) => location.pathname });
+  const path = useRouterState({
+    // The address bar can spell a non-matching URL after a shallow history write. Recover encoded
+    // catch-all boundaries from the URL for the loaded matches, not the address just written.
+    select: (state) => Object.hasOwn(state.location.state ?? {}, "__nextToStartShallow")
+      ? state.resolvedLocation?.pathname ?? state.location.pathname
+      : state.location.pathname,
+  });
   const leaf = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
   const router = useTanStackRouter();
   // Generated route trees type this map with literal keys; the active match supplies a runtime key.

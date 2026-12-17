@@ -8265,7 +8265,7 @@ interface NativeNavigation {
 /**
  * next/link and next/navigation call sites written with TanStack Router's own API where that is
  * shown to do the same: `<Link href>` as `<Link to params>` when the URL names a page route,
- * `useRouter()` as `useNavigate()` or the router's `invalidate()` and `history.back()` when the
+ * `useRouter()` as `useNavigate()` or the visible-page refresh helper and `history.back()` when the
  * router is used for nothing else, `notFound()` and `redirect()` as the router's thrown values.
  * Every other call site keeps the stand-in, and so does a whole module that a test loads with
  * the Next.js module mocked.
@@ -8474,6 +8474,9 @@ function nativeNavigation(
     }
   }
 
+  let refreshName = "refreshVisiblePage";
+  for (let suffix = 2; taken(refreshName); suffix++) refreshName = `refreshVisiblePage${suffix}`;
+  const hasRefresh = routers.some((found) => found.refreshes.length > 0);
   for (const found of routers) {
     const navigates = onlyNavigates(found);
     const wanted = navigates ? "navigate" : found.name.text();
@@ -8503,7 +8506,7 @@ function nativeNavigation(
       report.navigate[proven(site) ? "typed" : "href"]++;
     }
     for (const call of found.refreshes)
-      edits.push(replace(call, `${floating(call)}${local}.invalidate()`));
+      edits.push(replace(call, `${floating(call)}${refreshName}(${local})`));
     for (const call of found.backs) edits.push(replace(call, `${local}.history.back()`));
     report.useRouter.native++;
   }
@@ -8528,7 +8531,10 @@ function nativeNavigation(
   if (nativeLinks.length)
     fromRouter.push(linkLocal === "Link" || linkStays ? "Link" : `Link as ${linkLocal}`);
   const routerImport = fromRouter.length
-    ? `import { ${fromRouter.sort().join(", ")} } from "${ROUTER_PACKAGE}";`
+    ? `import { ${fromRouter.sort().join(", ")} } from "${ROUTER_PACKAGE}";` +
+      (hasRefresh
+        ? `\nimport { ${refreshName === "refreshVisiblePage" ? refreshName : `refreshVisiblePage as ${refreshName}`} } from "${relativeImport(file, `${supportDir}/shallow-history.ts`)}";`
+        : "")
     : null;
   let routerImported = false;
   const putRouterImport = (statement: SgNode, rest = "") => {
@@ -10816,7 +10822,7 @@ function viteConfigText({
     'import appConfig from "./app.config";',
     'import { appEnv } from "./src/start/app-env";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { actionReferenceEnvironments, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, basePathDev, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
     'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
@@ -10825,6 +10831,7 @@ function viteConfigText({
   ];
   const plugins = [
     "forwardedHeadersDev()",
+    "basePathDev(basePath)",
     ...(facts.proxyAssets ? ["staticProxyDev(basePath)"] : []),
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
@@ -11952,13 +11959,16 @@ import { setActionRouter } from "./start/actions";
 import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
+import { shallowBrowserHistory } from "./start/shallow-history";
 
 export function getRouter() {
   const queryClient = new QueryClient();
   const rewrite = pathPrefixRewrite();
+  const browser = typeof window === "undefined" ? undefined : shallowBrowserHistory();
   const router = createRouter({
     routeTree,
     context: { queryClient },
+    ...(browser ? { history: browser.history } : {}),
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
     stringifySearch,
@@ -11973,6 +11983,7 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
   });
+  browser?.connect(router);
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);
   // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).
