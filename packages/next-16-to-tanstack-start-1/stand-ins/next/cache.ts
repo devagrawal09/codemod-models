@@ -1,8 +1,8 @@
 // next/cache without Next.js's data cache. Written by the Next.js to TanStack Start codemod.
 // unstable_cache keeps results in this server's memory, for `revalidate` seconds, until a tag or path
-// it was cached under is revalidated. revalidatePath(), revalidateTag(), updateTag() and refresh() in a
-// server action also make the page re-run its loaders once the action returns (support/actions.ts), as
-// Next.js re-renders it. "use cache" and its cacheLife()/cacheTag() don't cache; they are accepted.
+// it was cached under is revalidated. Immediate revalidation, refresh() and cookie writes in a server
+// action make the page re-run its loaders once the action returns (actions.ts). "use cache" and its
+// cacheLife()/cacheTag() don't cache; they are accepted.
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 
@@ -15,7 +15,7 @@ interface Entry {
 const entries = new Map<string, Entry>();
 const revalidatedRequests = new WeakSet<Request>();
 
-const markRevalidated = createIsomorphicFn()
+export const markRevalidated = createIsomorphicFn()
   .server(() => {
     try {
       revalidatedRequests.add(getRequest());
@@ -36,13 +36,14 @@ export const wasRevalidated = createIsomorphicFn()
   })
   .client(() => false);
 
-function invalidate(matches: (entry: Entry) => boolean): void {
+function invalidate(matches: (entry: Entry) => boolean, refreshPage = true): void {
   for (const [key, entry] of entries) if (matches(entry)) entries.delete(key);
-  markRevalidated();
+  if (refreshPage) markRevalidated();
 }
 
-export function revalidateTag(tag: string, _profile?: string | { expire?: number }): void {
-  invalidate((entry) => entry.tags.includes(tag));
+export function revalidateTag(tag: string, profile?: string | { expire?: number }): void {
+  // A stale-while-revalidate profile like "max" doesn't immediately refresh the current Next page.
+  invalidate((entry) => entry.tags.includes(tag), !profile || (typeof profile === "object" && profile.expire === 0));
 }
 
 export function updateTag(tag: string): void {
