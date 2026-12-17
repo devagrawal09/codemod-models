@@ -3417,7 +3417,7 @@ function buildSetup(
     facts = migrated.facts;
     const computedTargets: { file: string; line: number; why: string }[] = [];
     const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null), computedTargets);
-    computedTargets.push(...fallbackRewriteFlags(configRoot, config.file));
+    computedTargets.push(...fallbackRewriteFlags(configRoot, config.file), ...serverPhaseFlags(configRoot, config.file));
     facts.computedTargets = computedTargets;
     facts.commonJsOnly = commonJsOnlyUses(configRoot);
     facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
@@ -9165,6 +9165,14 @@ function bindingScope(id: SgNode): SgNode | null {
     up = up.parent();
   }
   const upKind = String(up?.kind() ?? "");
+  // for (var require of …), for (const { require } in …): a declaration; for (require of …) assigns.
+  if (upKind === "for_in_statement" && isNode(up!.field("left"), site)) {
+    const declared = up!.field("kind")?.text();
+    if (!declared) return null;
+    if (declared !== "var") return up;
+    const scope = enclosing(FUNCTION_SCOPES, up!);
+    return scope?.kind() === "program" ? scope : (scope?.field("body") ?? scope);
+  }
   if (upKind === "variable_declarator" && (same(up?.field("name")) || site !== id)) {
     const declaration = up?.parent();
     const isVar = declaration?.kind() === "variable_declaration";
@@ -9217,16 +9225,61 @@ function fallbackRewriteFlags(root: SgNode, file: string): { file: string; line:
     .map((node) => ({ file, line: node.range().start.line + 1, why: FALLBACK_REWRITES_GAP }));
 }
 
+/** What a branch on the production server's phase becomes: it never runs (the config is called only at build). */
+const SERVER_PHASE_GAP =
+  "next.config reads the production server's phase (PHASE_PRODUCTION_SERVER, \"phase-production-server\"), and that branch won't run: the migrated app calls the config once, when it builds, with PHASE_PRODUCTION_BUILD (PHASE_DEVELOPMENT_SERVER in vite dev), and the built server uses that result, as Next.js's standalone output does. Under `next start`, Next.js loads it again with this phase for its server's own options (its headers(), redirects(), rewrites() and env still come from the build, as here). Move what the branch sets into the build's, or read the value at request time in the app.";
+
+/** Every line where next.config reads PHASE_PRODUCTION_SERVER, by its constant or its string value. */
+function serverPhaseFlags(root: SgNode, file: string): { file: string; line: number; why: string }[] {
+  const lines = new Set<number>();
+  for (const node of root.findAll({ rule: { any: [{ kind: "identifier", regex: "^PHASE_PRODUCTION_SERVER$" }, { kind: "property_identifier", regex: "^PHASE_PRODUCTION_SERVER$" }, { kind: "string_fragment", regex: "^phase-production-server$" }] } })) {
+    const parent = String(node.parent()?.kind() ?? "");
+    // Its import or destructuring from next/constants names it; a use reads it.
+    if (["import_specifier", "pair_pattern"].includes(parent)) continue;
+    if (node.kind() === "property_identifier" && parent !== "member_expression") continue;
+    lines.add(node.range().start.line + 1);
+  }
+  return [...lines].sort((a, b) => a - b).map((line) => ({ file, line, why: SERVER_PHASE_GAP }));
+}
+
 /** CommonJS features app.config.ts, an ES module, doesn't have, used through the module's free names. */
 function commonJsOnlyUses(root: SgNode): { name: string; line: number }[] {
   const uses: { name: string; line: number }[] = [];
   const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
-  for (const member of root.findAll({ rule: { kind: "member_expression" } })) {
-    const object = member.field("object");
-    const property = member.field("property")?.text();
+  const line = (node: SgNode) => node.range().start.line + 1;
+  // CommonJS's module, unless the config binds its own; and names it's copied to (`const m = module`).
+  const aliases = new Set<string>();
+  if (!boundNames(root).has("module")) aliases.add("module");
+  for (const declarator of root.findAll({ rule: { kind: "variable_declarator" } })) {
+    const value = declarator.field("value");
+    const name = declarator.field("name");
+    if (value?.kind() !== "identifier" || value.text() !== "module" || !aliases.has("module") || !name) continue;
+    if (name.kind() === "identifier") aliases.add(name.text());
+    // const { require: r, id } = module: each key is a read of module's property.
+    if (name.kind() === "object_pattern")
+      for (const part of name.children()) {
+        const key = part.kind() === "pair_pattern" ? part.field("key")?.text().replace(/^["'`]|["'`]$/g, "") : part.kind() === "shorthand_property_identifier_pattern" ? part.text() : part.kind() === "object_assignment_pattern" ? part.field("left")?.text() : undefined;
+        if (key && key !== "exports") uses.push({ name: `module.${key}`, line: line(part) });
+      }
+  }
+  // module.x, module?.x, module["x"], module[`x`] (and require.main, require["main"] through the free require).
+  const property = (node: SgNode): string | undefined => {
+    if (node.kind() === "member_expression") return node.field("property")?.text();
+    const index = node.field("index");
+    if (!index) return undefined;
+    if (["string", "template_string"].includes(String(index.kind())) && !index.children().some((part) => part.kind() === "template_substitution"))
+      return index.children().find((part) => part.kind() === "string_fragment")?.text() ?? "";
+    return `[${index.text()}]`;
+  };
+  for (const access of root.findAll({ rule: { any: [{ kind: "member_expression" }, { kind: "subscript_expression" }] } })) {
+    const object = access.field("object");
     if (object?.kind() !== "identifier") continue;
-    if (object.text() === "module" && property !== "exports") uses.push({ name: `module.${property}`, line: member.range().start.line + 1 });
-    if (object.text() === "require" && property === "main" && free.has(object.range().start.index)) uses.push({ name: "require.main", line: member.range().start.line + 1 });
+    const key = property(access);
+    if (key === undefined) continue;
+    const named = (base: string) => (key.startsWith("[") ? `${base}${key}` : `${base}.${key}`);
+    if (aliases.has(object.text()) && key !== "exports")
+      uses.push({ name: object.text() === "module" ? named("module") : `${named("module")} (through ${object.text()})`, line: line(access) });
+    if (object.text() === "require" && key === "main" && free.has(object.range().start.index)) uses.push({ name: "require.main", line: line(access) });
   }
   return uses;
 }
@@ -9250,7 +9303,8 @@ function boundNames(root: SgNode): Set<string> {
       (binders.includes(kind) && isField("name")) ||
       id.kind() === "shorthand_property_identifier_pattern" ||
       ["import_specifier", "import_clause", "namespace_import", "formal_parameters", "required_parameter", "optional_parameter", "catch_clause", "array_pattern", "rest_pattern", "assignment_pattern", "pair_pattern"].includes(kind) ||
-      (kind === "arrow_function" && isField("parameter"))
+      (kind === "arrow_function" && isField("parameter")) ||
+      (kind === "for_in_statement" && isField("left") && !!parent.field("kind"))
     )
       names.add(id.text());
   }

@@ -1555,6 +1555,39 @@ test("app.config's require shim is decided per reference, as JavaScript resolves
   assert.ok(!literal.flagged.some((f) => /computed target/.test(f.why)));
 });
 
+// for…in/of declares; a module's other spellings are flagged as its dot form is; a branch on the server's phase is flagged.
+test("for (var require …) binds require, module's bracket, optional and aliased reads are flagged, and so is the production server's phase", async () => {
+  const config = async (text: string) => (await migrate({ "next.config.js": text, "data.json": `{ "a": 1 }\n` }))["app.config.ts"]!;
+  // A module-scope var in a for…of is the config's own require: nothing is added (it was, and redeclared it).
+  const own = await config(`for (var require of [(name) => ({ a: name })]) {}\nmodule.exports = { env: { A: String(require("x").a) } };\n`);
+  assert.doesNotMatch(own, /createRequire/);
+  // Inside a function, or a let/const one, binds only there: a free one elsewhere gets the shim, once.
+  for (const text of [
+    `function pick(list) { for (var require of list) return require; }\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a + pick([1])) } };\n`,
+    `let picked;\nfor (const { require } of [{ require: 1 }]) picked = require;\nconst data = require("./data.json");\nmodule.exports = { env: { A: String(data.a + picked) } };\n`,
+  ]) {
+    const out = await config(text);
+    assert.equal(out.match(/^const require = /gm)?.length, 1, text);
+  }
+  // for (require of …) assigns the free one: it's a reference.
+  assert.match(await config(`let x;\nfor (require of []) x = 1;\nmodule.exports = { env: { A: String(x) } };\n`), /const require = __nextToStartCreateRequire\(import\.meta\.url\)/);
+  const why = async (text: string, pattern: RegExp) => (await outputOf({ "next.config.js": text, "data.json": `{ "a": 1 }\n` })).flagged.filter((f) => f.file === "next.config.js" && pattern.test(f.why)).map((f) => f.line);
+  // module["require"], module?.require, module[`require`], an alias and a destructuring of module: each flagged, by line.
+  assert.deepEqual(
+    await why(`const a = module["require"]("./data.json");\nconst b = module?.require("./data.json");\nconst c = module[\`require\`]("./data.json");\nconst m = module;\nconst d = m.require("./data.json");\nconst { require: r } = module;\nconst e = module[process.env.K ?? "id"];\nmodule.exports = { env: { A: String(a.a + b.a + c.a + d.a + r) + e } };\n`, /^next\.config uses module/),
+    [1, 2, 3, 5, 6, 7],
+  );
+  assert.ok((await why(`const m = module;\nconst d = m.require("./data.json");\nmodule.exports = { env: { A: String(d.a) } };\n`, /module\.require \(through m\)/)).length === 1);
+  // A config that binds its own module isn't CommonJS's.
+  assert.deepEqual(await why(`const module = { require: () => ({ a: 1 }) };\nexport default { env: { A: String(module.require("x").a) } };\n`, /^next\.config uses module/), []);
+  // PHASE_PRODUCTION_SERVER by constant, member or string: flagged where it's read, not where it's imported.
+  const phase = /PHASE_PRODUCTION_SERVER.*won't run/;
+  assert.deepEqual(await why(`const { PHASE_PRODUCTION_SERVER, PHASE_DEVELOPMENT_SERVER } = require("next/constants");\nmodule.exports = (phase) => {\n  if (phase === PHASE_PRODUCTION_SERVER) return { env: { P: "server" } };\n  return { env: { P: phase === PHASE_DEVELOPMENT_SERVER ? "dev" : "build" } };\n};\n`, phase), [3]);
+  assert.deepEqual(await why(`const constants = require("next/constants");\nmodule.exports = (phase) => ({ env: { P: phase === constants.PHASE_PRODUCTION_SERVER ? "server" : "other" } });\n`, phase), [2]);
+  assert.deepEqual(await why(`module.exports = (phase) => {\n  switch (phase) {\n    case "phase-production-server":\n      return { env: { P: "server" } };\n    default:\n      return { env: { P: "other" } };\n  }\n};\n`, phase), [3]);
+  assert.deepEqual(await why(`module.exports = (phase) => ({ env: { P: phase } });\n`, phase), []);
+});
+
 // rewrites() fallback rules aren't applied yet: flagged at migration, by line, wherever rewrites is written.
 test("next.config's rewrites() fallback rules are flagged at migration", async () => {
   const fallbackLines = async (text: string) =>

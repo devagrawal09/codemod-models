@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { STAND_IN_FILES } from "../stand-ins.generated.ts";
 
 // @ts-expect-error: a plain .mjs module without types
-import { buildMigrated, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
+import { buildMigrated, buildNext, migrateFixture, request, run, withBuiltServer } from "./tools/built-fixture.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -1392,6 +1392,8 @@ test("carried next.config shapes (own require, own createRequire, top-level requ
     ["require free inside a default parameter, beside the body's var", true, { "next.config.js": `function load(data = require("./data.json")) { var require = null; return data; }\nmodule.exports = {\n${headersFrom("load().a")}};\n`, "data.json": `{ "a": "in-default" }\n` }, () => ["in-default", "in-default"]],
     ["a destructured own require", true, { "next.config.js": `const { require } = { require: (name) => ({ a: "own-" + name }) };\nmodule.exports = {\n${headersFrom('require("x").a')}};\n` }, () => ["own-x", "own-x"]],
     ["require destructured from a createRequire result", false, { "next.config.mjs": `import { createRequire } from "node:module";\nconst { require, resolved } = { require: createRequire(import.meta.url), resolved: true };\nconst site = require("./site.json");\nexport default {\n${headersFrom('site.name + "/" + resolved')}};\n`, "site.json": `{ "name": "destructured" }\n` }, () => ["destructured/true", "destructured/true"]],
+    ["a module-scope for (var require of …)", true, { "next.config.js": `for (var require of [(name) => ({ a: "loop-" + name })]) {}\nmodule.exports = {\n${headersFrom('require("x").a')}};\n` }, () => ["loop-x", "loop-x"]],
+    ["a for (const { require } of …) beside a free one", true, { "next.config.js": `let picked = "";\nfor (const { require } of [{ require: (n) => "inner-" + n }]) picked = require("y");\nconst data = require("./data.json");\nmodule.exports = {\n${headersFrom('picked + "/" + data.a')}};\n`, "data.json": `{ "a": "free" }\n` }, () => ["inner-y/free", "inner-y/free"]],
     ["the helper's name taken", true, { "next.config.js": `const __nextToStartCreateRequire = "taken";\nconst data = require("./data.json");\nmodule.exports = {\n${headersFrom('__nextToStartCreateRequire + "/" + data.a')}};\n`, "data.json": `{ "a": "free" }\n` }, () => ["taken/free", "taken/free"]],
     ["local require() and import()", true, { "next.config.js": `const a = require("./from-require");\nmodule.exports = async () => ({ ...(await import("./from-import.mjs")).default, reactStrictMode: a.strict,\n${headersFrom("a.label")}});\n`, "from-require.js": `module.exports = { strict: true, label: "required" };\n`, "from-import.mjs": `export default { serverActions: { allowedOrigins: ["x.example"] } };\n` }, () => ["required", "required"]],
   ];
@@ -1463,6 +1465,8 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
     ["a lazy require of an import-only package", { "next.config.js": `module.exports = {\n${headersOf('require("import-only").value')}};\n`, "import-only/package.json": JSON.stringify({ name: "import-only", version: "1.0.0", type: "module", exports: { ".": { import: "./index.js" } } }), "import-only/index.js": `export const value = "import-only";\n` }, /next\.config's headers\(\) failed when the app builds: .*(?:exports|ERR_PACKAGE_PATH_NOT_EXPORTED)/],
     // The baked rules are the server's: a client module that imports them fails the build, naming itself.
     ["a client module importing the baked config", { "next.config.js": `module.exports = {\n${headersOf('"x"')}};\n`, "app/leak.tsx": `"use client";\nimport config from "virtual:next-to-start/config";\nexport function Leak() { return <p>{JSON.stringify(config)}</p>; }\n`, "app/page.tsx": `import { Leak } from "./leak";\nexport default function Page() { return <Leak />; }\n` }, /virtual:next-to-start\/config holds next\.config's evaluated headers\(\), redirects\(\) and rewrites\(\), which are server-only, but \S*app\/leak\.tsx imports it in the browser's bundle/],
+    // module's other spellings (flagged at migration): app.config.ts has no CommonJS module, so the build fails, loudly.
+    ["module[\"require\"]", { "next.config.js": `const data = module["require"]("./data.json");\nmodule.exports = {\n${headersOf("data.a")}};\n`, "data.json": `{ "a": "bracket" }\n` }, /module is not defined/],
     // A rule Next.js refuses fails the build, named by function, index and field.
     ["a header value that isn't a string", { "next.config.js": `module.exports = {\n  async headers() {\n    return [{ source: "/", headers: [{ key: "x-n", value: 1 }] }];\n  },\n};\n` }, /next\.config's headers\(\) rule 0: `headers\[0\]`\.value must be a string \(got a number\)/],
   ] as const) {
@@ -1526,6 +1530,54 @@ test("next.config's headers(), redirects() and rewrites() are evaluated once whe
       }
     },
   );
+});
+
+// A config function with a branch on PHASE_PRODUCTION_SERVER (flagged at migration): measured on Next.js 16.2 first
+// (next build, then next start, which loads the config again with that phase), then the migrated app. The headers
+// each serves say which phase's headers() result the server uses, and whether the server branch ran for other options.
+test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start against the migrated app", options, async () => {
+  const root = mkdtempSync(join(tmpdir(), "phase-branch-"));
+  try {
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({ name: "phase-branch", private: true, scripts: { build: "next build" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } }),
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": `export default function Page() { return <p id="v">PHASE-${"{"}process.env.CONFIG_PHASE}</p>; }\n`,
+      "next.config.js": `const { appendFileSync } = require("node:fs");\nconst { PHASE_PRODUCTION_SERVER } = require("next/constants");\nmodule.exports = (phase) => {\n  appendFileSync(require("node:path").join(__dirname, "phases.log"), phase + "\\n");\n  const server = phase === PHASE_PRODUCTION_SERVER;\n  return {\n    env: { CONFIG_PHASE: server ? "server" : "build" },\n    async headers() {\n      return [{ source: "/", headers: [{ key: "x-phase", value: phase }, { key: "x-server-branch", value: String(server) }] }];\n    },\n  };\n};\n`,
+    };
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), body);
+    }
+    const phases = () => (existsSync(join(root, "phases.log")) ? readFileSync(join(root, "phases.log"), "utf8").trim().split("\n") : []);
+    buildNext(root);
+    const measure = async (framework: string) => {
+      let seen: unknown[] = [];
+      await withBuiltServer(root, { framework }, async (origin: string) => {
+        const home = await request(origin, "/");
+        seen = [home.status, home.headers["x-phase"], home.headers["x-server-branch"], /PHASE-(\w+)/.exec(home.body)?.[1]];
+      });
+      return seen;
+    };
+    const before = phases().length;
+    const next = await measure("next");
+    const nextPhases = phases().slice(before);
+    process.stderr.write(`phase branch, next start: ${JSON.stringify(next)}, config loaded with ${JSON.stringify(nextPhases)}\n`);
+    rmSync(join(root, ".next"), { recursive: true, force: true });
+    rmSync(join(root, "phases.log"), { force: true });
+    migrateFixture(root);
+    run(root, "npm", ["install", "--no-audit", "--no-fund"]);
+    const build = viteBuild(root);
+    assert.equal(build.status, 0, build.log);
+    const start = await measure("start");
+    process.stderr.write(`phase branch, migrated: ${JSON.stringify(start)}\n`);
+    // Next.js serves the build's headers() and env from next start too (they're in its build output); the
+    // migrated app serves the same. The flag covers what next start's own load of the config would change.
+    assert.deepEqual(start, [200, "phase-production-build", "false", "build"], "the migrated app: the build phase's result");
+    assert.deepEqual(next, start, "the same as next start");
+    assert.ok(nextPhases.includes("phase-production-server"), `next start loads the config with the server phase: ${nextPhases.join(", ")}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 /** Every file under `dir`. */
