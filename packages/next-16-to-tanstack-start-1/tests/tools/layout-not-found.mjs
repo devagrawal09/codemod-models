@@ -54,14 +54,60 @@ export default async function Protected({children}) {
   files["app/(protected)/vault/layout.tsx"] = shell("vault");
   files["app/(protected)/vault/sub/page.tsx"] = page;
   rows.push("/grouped", "/dynamic/missing", "/dynamic/open", "/vault");
+  // Throwing layouts that read a record for their metadata, and log what runs. Rows: the
+  // layout's own URL (no page serves it) and a page below it, per not-found placement.
+  const metaRows = [];
+  const guardRows = [];
+  const ran = (name) => `console.error("RAN:${name}");`;
+  const throwing = (id, name) => `${guard}
+export const dynamic = "force-dynamic";
+const record = async () => { await new Promise(resolve => setTimeout(resolve, 5)); return "SECRET-RECORD-${name}"; };
+export async function generateMetadata() { ${ran(`meta:${name}`)} return { title: "BLOCKED-LAYOUT-TITLE-${name} " + await record() }; }
+export default async function Layout({children}) { ${ran(`guard:${name}`)}
+  const data = await Promise.resolve("BLOCKED-DATA-${name}");
+  if (await record()) notFound();
+  return <section data-fixture="${id}">{data}{children}</section>
+}`;
+  const blockedPage = (name) => `export const dynamic = "force-dynamic";
+export async function generateMetadata() { ${ran(`page-meta:${name}`)} return { title: "BLOCKED-PAGE-TITLE-${name}" }; }
+export default function Page() { ${ran(`page:${name}`)} return <p data-fixture="page">BLOCKED-PAGE-${name}</p> }`;
+  for (const boundary of ["root", "parent", "own", "all", "error", "nested"]) {
+    const id = `meta-${boundary}`;
+    const parent = `app/${id}`;
+    const child = `${parent}/section`;
+    files[`${parent}/layout.tsx`] = `export const dynamic = "force-dynamic";
+export default async function Layout({children}) { ${ran(`parent:${id}`)} return <section data-fixture="parent">{children}</section> }`;
+    files[`${child}/layout.tsx`] = throwing("child", id);
+    if (boundary === "parent" || boundary === "all") files[`${parent}/not-found.tsx`] = missing("parent");
+    if (boundary === "own" || boundary === "all") files[`${child}/not-found.tsx`] = missing("child");
+    if (boundary === "error") files[`${parent}/error.tsx`] = '"use client";\nexport default function Failure() { return <p data-fixture="error">error</p> }';
+    if (boundary === "nested") {
+      files[`${child}/inner/layout.tsx`] = throwing("inner", `${id}-inner`);
+      files[`${child}/inner/leaf/page.tsx`] = blockedPage(id);
+      metaRows.push(`/${id}/section/inner/leaf`);
+      guardRows.push(`/${id}/section`, `/${id}/section/inner`);
+    } else {
+      files[`${child}/leaf/page.tsx`] = blockedPage(id);
+      if (boundary === "all") files[`${child}/leaf/not-found.tsx`] = missing("leaf");
+      metaRows.push(`/${id}/section/leaf`);
+      guardRows.push(`/${id}/section`);
+    }
+  }
+  const links = [...rows, ...metaRows, ...guardRows];
   files["app/page.tsx"] = `import Link from "next/link";
-export default function Home() { return <nav>${rows.map(path => `<Link prefetch={false} href="${path}">${path}</Link>`).join("")}</nav> }`;
-  return { files, rows };
+export default function Home() { return <nav>${links.map(path => `<Link prefetch={false} href="${path}">${path}</Link>`).join("")}</nav> }`;
+  return { files, rows, metaRows, guardRows };
 }
 
-export async function layoutNotFoundHttp(origin, rows) {
+/**
+ * `log` (optional) returns everything the server printed so far: the row then also lists the
+ * fixture's `RAN:` lines printed while it was answered (requests run one at a time), and
+ * whether a blocked record, data or page appears anywhere in the answer.
+ */
+export async function layoutNotFoundHttp(origin, rows, log) {
   const out = {};
   for (const path of rows) {
+    const before = log?.().length ?? 0;
     const { status, body } = await request(origin, path);
     const head = body.split("</head>", 1)[0];
     out[path] = {
@@ -71,8 +117,43 @@ export async function layoutNotFoundHttp(origin, rows) {
       title: head.match(/<title>([^<]*)<\/title>/)?.[1] ?? null,
       noindex: /<meta[^>]+name="robots"[^>]+content="noindex"/.test(head),
     };
+    if (log) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      Object.assign(out[path], {
+        // Next can stream a 404's <title> after </head>: the browser still shows the first one.
+        title: body.match(/<title>([^<]*)<\/title>/)?.[1] ?? null,
+        ran: [...new Set([...log().slice(before).matchAll(/RAN:([\w:-]+)/g)].map(match => match[1]))].sort(),
+        secretRecord: body.includes("SECRET-RECORD"),
+        blockedData: /BLOCKED-(DATA|PAGE)-/.test(body),
+      });
+    }
   }
   return out;
+}
+
+/** Load each path as a document and read it once hydrated: Next can stream the title into the body. */
+export async function layoutNotFoundDocuments(dir, origin, paths) {
+  const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
+  const browser = await chromium.launch();
+  const out = {};
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    const page = await context.newPage();
+    for (const path of paths) {
+      const response = await page.goto(origin + path);
+      await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");
+      await page.locator("[data-fixture^='missing:']").first().waitFor();
+      out[path] = { status: response.status(), ...await page.evaluate(() => ({
+        markers: [...new Set(Array.from(document.querySelectorAll("[data-fixture]"), el => el.dataset.fixture))],
+        data: document.querySelector("[data-shell-value]")?.textContent ?? null,
+        title: document.title || null,
+      })) };
+    }
+    return out;
+  } finally {
+    await browser.close();
+  }
 }
 
 export async function layoutNotFoundBrowser(dir, origin, expected, side) {
@@ -121,7 +202,7 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
       console.log(`${side} navigation ${path}: ${sameDocument ? "client" : "document"} (${[...statuses].join(", ") || "cached"})`);
       out[path] = await snapshot();
     }
-    if (side === "start") for (const path of ["/grouped", "/dynamic/missing"]) {
+    if (side === "start") for (const path of ["/grouped", "/dynamic/missing"].filter(path => path in expected)) {
       const response = await page.goto(origin + path);
       assert.equal(response.status(), 404, `${path}: document status`);
       await page.waitForFunction(() => document.documentElement.dataset.hydrated === "yes");

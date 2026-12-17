@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 // @ts-expect-error: a plain .mjs module without types
 import { bootRace, buildMigrated, migrateFixture, rawRequest, request, run, setRuntimeFiles, withBuiltServer } from "./tools/built-fixture.mjs";
 // @ts-expect-error: a plain .mjs module without types
-import { layoutNotFoundBrowser, layoutNotFoundFixture, layoutNotFoundHttp } from "./tools/layout-not-found.mjs";
+import { layoutNotFoundBrowser, layoutNotFoundDocuments, layoutNotFoundFixture, layoutNotFoundHttp } from "./tools/layout-not-found.mjs";
 
 type Response = { status: number; headers: Record<string, string>; body: string };
 const skip = process.env.NEXT_TO_START_HTTP ? false : "builds real servers: set NEXT_TO_START_HTTP=1";
@@ -70,7 +70,12 @@ test("layout and page not-found preserve the same shells as Next", options, asyn
     assert.ok(Number(disk.stdout.trim().split("\n").at(-1)!.trim().split(/\s+/)[3]) >= 22, "need 22 GiB free before install/build");
   };
   try {
-    const { files, rows } = layoutNotFoundFixture();
+    const { files, rows, metaRows, guardRows }: { files: Record<string, string>; rows: string[]; metaRows: string[]; guardRows: string[] } = layoutNotFoundFixture();
+    const newRows = [...metaRows, ...guardRows];
+    // The fixture's layouts and pages print RAN:<what> as they run (one request at a time).
+    let serverLog = "";
+    const onServerLog = (text: string) => { serverLog += text; };
+    const log = () => serverLog;
     const pkg = JSON.parse(manifest("layout-not-found"));
     pkg.devDependencies.playwright = "1.65.1";
     for (const [path, content] of Object.entries({ ...files, "package.json": JSON.stringify(pkg) })) {
@@ -83,7 +88,7 @@ test("layout and page not-found preserve the same shells as Next", options, asyn
     run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
     checkDisk();
     run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
-    const baseline = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, async (origin: string) => {
+    const baseline = await withBuiltServer(dir, { framework: "next", exactNextNetwork: true, onServerLog }, async (origin: string) => {
       const http = await layoutNotFoundHttp(origin, rows);
       console.log("Next 16.2 layout not-found HTTP", JSON.stringify(http));
       const browser = await layoutNotFoundBrowser(dir, origin, http, "next");
@@ -91,7 +96,19 @@ test("layout and page not-found preserve the same shells as Next", options, asyn
       assert.deepEqual(browser["/grouped"].markers, ["root", "protected", "missing:protected"]);
       assert.equal(browser["/grouped"].data, "parent-data");
       assert.equal(http["/grouped"].status, 404);
-      return { http, browser };
+      const guarded = await layoutNotFoundHttp(origin, newRows, log);
+      console.log("Next 16.2 throwing-layout metadata and own-URL HTTP", JSON.stringify(guarded));
+      // A throwing layout's own URL (no page under it) is Next's root 404: nothing of the layout runs.
+      for (const path of guardRows) assert.deepEqual(
+        { status: guarded[path].status, markers: guarded[path].markers, ran: guarded[path].ran, secretRecord: guarded[path].secretRecord },
+        { status: 404, markers: ["root", "missing:root"], ran: [], secretRecord: false }, `Next ${path}`);
+      // Below it, Next runs the layout's generateMetadata and sends that title with the 404.
+      for (const path of metaRows) assert.match(guarded[path].title ?? "", /^BLOCKED-LAYOUT-TITLE-/, `Next ${path}`);
+      const documents = await layoutNotFoundDocuments(dir, origin, metaRows);
+      console.log("Next 16.2 throwing-layout documents", JSON.stringify(documents));
+      const navigation = await layoutNotFoundBrowser(dir, origin, Object.fromEntries(newRows.map((path) => [path, guarded[path]])), "next");
+      console.log("Next 16.2 throwing-layout navigation", JSON.stringify(navigation));
+      return { http, browser, guarded, documents, navigation };
     });
     // On these hard 404s Next can send an empty __next_error__ document, then
     // render the actual boundary and shell from Flight. Require Start to put
@@ -106,22 +123,49 @@ test("layout and page not-found preserve the same shells as Next", options, asyn
       // Start deliberately does not run below a failed beforeLoad guard.
       "/dynamic/missing": { ...baseline.browser["/dynamic/missing"], title: baseline.http["/dynamic/missing"].title },
     };
+    // The throwing-layout rows. A layout's own URL: exactly Next's answer, nothing of the layout run or
+    // sent. A page below it: Next's status, its title from the layout's metadata and, from the
+    // hydrated document, its shell. Start never runs the blocked page or its metadata, nor sends its
+    // data or the layout's (Next does); in nested throwing layouts it stops at the outer one, so the
+    // title is the outer layout's where Next's is the inner's.
+    const expectedGuarded = Object.fromEntries(newRows.map((path) => {
+      const next = baseline.guarded[path];
+      if (guardRows.includes(path)) return [path, next];
+      const id = path.split("/")[1] ?? "";
+      const markers: string[] = baseline.documents[path].markers;
+      const ran = [`guard:${id}`, `meta:${id}`, ...(markers.includes("parent") ? [`parent:${id}`] : [])].sort();
+      for (const name of ran) assert.ok(next.ran.includes(name), `Next ran ${name} for ${path}`);
+      const title = `BLOCKED-LAYOUT-TITLE-${id} SECRET-RECORD-${id}`;
+      if (id !== "meta-nested") assert.equal(next.title, title, `Next ${path}`);
+      return [path, { ...next, markers, data: baseline.documents[path].data, title, ran, blockedData: false }];
+    }));
+    // Client navigation: a layout's own URL is exactly Next's (Next reloads the document, Start
+    // stays client-side). Below it Next shows the blocked page's title, which Start never computes.
+    const expectedNavigation = Object.fromEntries(newRows.map((path) => [path, guardRows.includes(path)
+      ? baseline.navigation[path] : { ...baseline.navigation[path], title: expectedGuarded[path].title }]));
     checkDisk();
     migrateFixture(dir);
     checkDisk();
     run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
-    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+    await withBuiltServer(dir, { framework: "start", onServerLog }, async (origin: string) => {
       const http = await layoutNotFoundHttp(origin, rows);
       console.log("Start layout not-found HTTP", JSON.stringify(http));
       assert.deepEqual(http, expectedHttp, "built HTTP");
       assert.deepEqual(await layoutNotFoundBrowser(dir, origin, baseline.http, "start"), expectedBrowser, "built client navigation");
+      const guarded = await layoutNotFoundHttp(origin, newRows, log);
+      console.log("Start throwing-layout metadata and own-URL HTTP", JSON.stringify(guarded));
+      assert.deepEqual(guarded, expectedGuarded, "built throwing-layout HTTP");
+      const navigation = await layoutNotFoundBrowser(dir, origin, Object.fromEntries(newRows.map((path) => [path, expectedGuarded[path]])), "start");
+      assert.deepEqual(navigation, expectedNavigation, "built throwing-layout client navigation");
     });
-    await withBuiltServer(dir, { framework: "dev" }, async (origin: string) => {
+    await withBuiltServer(dir, { framework: "dev", onServerLog }, async (origin: string) => {
       assert.deepEqual(await layoutNotFoundHttp(origin, rows), expectedHttp, "dev HTTP");
+      assert.deepEqual(await layoutNotFoundHttp(origin, newRows, log), expectedGuarded, "dev throwing-layout HTTP");
     });
     for (const name of readdirSync(dir)) if (name !== ".output") rmSync(join(dir, name), { recursive: true, force: true });
-    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+    await withBuiltServer(dir, { framework: "start", onServerLog }, async (origin: string) => {
       assert.deepEqual(await layoutNotFoundHttp(origin, rows), expectedHttp, "isolated HTTP");
+      assert.deepEqual(await layoutNotFoundHttp(origin, newRows, log), expectedGuarded, "isolated throwing-layout HTTP");
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });

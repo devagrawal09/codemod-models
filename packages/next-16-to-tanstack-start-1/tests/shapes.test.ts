@@ -41,10 +41,30 @@ test("a layout's URL no page serves is the root 404, as in Next.js, through an i
   });
   assert.equal(
     out["src/routes/$team/_dashboard/index.tsx"],
-    `import { createFileRoute, notFound, rootRouteId } from "@tanstack/react-router";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was its root 404, without the layouts.\n  beforeLoad: () => {\n    throw notFound({ routeId: rootRouteId });\n  },\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
+    `import { createFileRoute } from "@tanstack/react-router";\nimport { noPageNotFound } from "../../../start/no-page";\n\nexport const Route = createFileRoute("/$team/_dashboard/")({\n  // Next.js had no page here, only layout.tsx, so the URL was its root 404, without the layouts.\n  beforeLoad: ({ matches }) => noPageNotFound(matches),\n  // Not a page: the server's checks (src/start/next/request.ts) don't take this URL as one.\n  staticData: { nextToStartNoPage: true },\n});\n`,
   );
   // A layout whose URL has a page gets no such route.
-  assert.equal(out["src/routes/admin/index.tsx"]?.includes("throw notFound()"), false);
+  assert.equal(out["src/routes/admin/index.tsx"]?.includes("noPageNotFound"), false);
+});
+
+// Built and served (built-apps.test.ts, layout not-found): Next.js answers /guarded/section with
+// its root 404 and runs nothing of the layout; the guard ran, with its metadata, before this rule.
+test("a guarded layout applies the no-page rule before its guard runs, so its own URL is the root 404", async () => {
+  const out = await migrate({
+    "app/guarded/layout.tsx": `export default function Guarded({ children }) { return <section>{children}</section>; }`,
+    "app/guarded/not-found.tsx": page("GuardedMissing"),
+    "app/guarded/mid/layout.tsx": `export default function Mid({ children }) { return <div>{children}</div>; }`,
+    "app/guarded/mid/section/layout.tsx": `import { notFound } from "next/navigation";\nexport async function generateMetadata() { return { title: "Section" }; }\nexport default async function Section({ children }) { if (await Promise.resolve(true)) notFound(); return children; }`,
+    "app/guarded/mid/section/leaf/page.tsx": page("Leaf"),
+  });
+  const section = out["src/routes/guarded/mid/section/route.tsx"] ?? "";
+  assert.match(section, /beforeLoad: \(\{ params, matches \}\) => \{\n\s+noPageNotFound\(matches\);\n\s+return guardLayout\(/);
+  assert.match(out["src/routes/guarded/mid/section/index.tsx"] ?? "", /beforeLoad: \(\{ matches \}\) => noPageNotFound\(matches\)/);
+  // The guard's notFound() shows at /guarded/mid, the first match below the boundary's layout: that
+  // route's head carries the throwing layout's metadata, though it has none of its own.
+  assert.match(section, /error\.routeId = "\/guarded\/mid"/);
+  assert.match(out["src/routes/guarded/mid/route.tsx"] ?? "", /head: \(ctx\) => routeHead\(undefined, ctx\)/);
+  assert.doesNotMatch(out["src/routes/guarded/route.tsx"] ?? "", /routeHead/);
 });
 
 test("not-found replaces the first match below the boundary's layout", async () => {
