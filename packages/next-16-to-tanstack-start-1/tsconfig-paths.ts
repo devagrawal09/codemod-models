@@ -36,18 +36,28 @@ export function tsconfigRelative(base: string, target: string) {
 
 type ReadPackage = (path: string) => Record<string, unknown> | undefined;
 type PhysicalPackages = (dir: string, name: string) => string[];
+type ExtendsResolution = string | { reason: string } | undefined;
 
-function resolveExtends(from: string, value: string, exists: (path: string) => boolean, packageJson: ReadPackage, physicalPackages: PhysicalPackages) {
+function resolveExtends(from: string, value: string, exists: (path: string) => boolean, packageJson: ReadPackage, physicalPackages: PhysicalPackages): ExtendsResolution {
   const candidate = (path: string) => [path, ...(path.endsWith(".json") ? [] : [`${path}.json`])].find(exists);
   if (absolute(value) || value.startsWith("./") || value.startsWith("../")) {
     const path = join(from, value);
-    return !absolute(path) && !path.startsWith("../") ? candidate(path) : undefined;
+    return !absolute(path) && path !== ".." && !path.startsWith("../") ? candidate(path) : undefined;
   }
   const match = /^(@[\w.-]+\/[\w.-]+|[\w.-]+)(?:\/(.+))?$/.exec(value);
   if (!match || value.split("/").some(part => part === ".." || part === ".")) return;
   const name = match[1]!;
   const subpath = match[2];
-  const configIn = (base: string) => {
+  const configIn = (base: string): ExtendsResolution => {
+    const inPackage = (target: string, origin: "exports" | "tsconfig" | "subpath", directory: boolean): ExtendsResolution => {
+      const path = join(base, slash(target));
+      const relative = tsconfigRelative(base, path);
+      if (/^(?:[a-z]:|\/)/i.test(slash(target)) || (relative !== "." && !relative.startsWith("./"))) {
+        return { reason: `${base}/package.json ${origin} target ${JSON.stringify(target)} escapes the package` };
+      }
+      if (origin === "exports" && !target.startsWith("./")) return;
+      return (relative === "." ? undefined : candidate(path)) ?? (directory ? candidate(join(path, "tsconfig.json")) : undefined);
+    };
     const manifest = packageJson(`${base}/package.json`);
     // TypeScript resolves package configs in require mode. Respect a package's
     // exact export (including conditional branches); otherwise use its config
@@ -60,11 +70,10 @@ function resolveExtends(from: string, value: string, exists: (path: string) => b
       while (entry && typeof entry === "object" && !Array.isArray(entry)) {
         entry = Object.entries(entry).find(([condition]) => /^(?:node|require|types|default)$/.test(condition))?.[1];
       }
-      return typeof entry === "string" && entry.startsWith("./") ? candidate(join(base, entry)) : undefined;
+      return typeof entry === "string" ? inPackage(entry, "exports", false) : undefined;
     }
     const target = subpath || (typeof manifest?.tsconfig === "string" ? manifest.tsconfig : "tsconfig.json");
-    const found = candidate(join(base, target)) ?? candidate(join(base, `${target}/tsconfig.json`));
-    return found;
+    return inPackage(target, subpath ? "subpath" : "tsconfig", true);
   };
   for (let dir = from; ; dir = dirname(dir)) {
     const installed = configIn(join(dir, `node_modules/${name}`));
@@ -81,6 +90,7 @@ function resolveExtends(from: string, value: string, exists: (path: string) => b
       if (found) return found;
     }
     const physical = physicalPackages(dir, name);
+    if (physical.length > 1) return { reason: `ambiguous pnpm store for ${name} under ${dir}: ${physical.length} matches` };
     if (physical.length === 1) {
       const found = configIn(physical[0]!);
       if (found) return found;
@@ -118,8 +128,8 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
     // map, while its declaring directory remains relevant without baseUrl.
     for (const base of Array.isArray(config.extends) ? config.extends : config.extends === undefined ? [] : [config.extends]) {
       const found = typeof base === "string" && resolveExtends(dir, slash(base), exists, packageJson, physicalPackages);
-      if (!found) {
-        unresolved.add(`${path}: can't resolve ${JSON.stringify(base)}`);
+      if (typeof found !== "string") {
+        unresolved.add(`${path}: can't resolve ${JSON.stringify(base)}${found ? ` (${found.reason})` : ""}`);
         continue;
       }
       const parent = visit(found);

@@ -23,6 +23,8 @@ The migration follows relative and package `extends`, including ordered arrays, 
 
 Vite's own config reader still has to support the original `extends`. In the expanded fixture, TypeScript accepts a bare package whose manifest redirects `tsconfig` to a nonstandard filename; Vite 8 did not. Use an explicit config subpath or the conventional `tsconfig.json` in such packages.
 
+The migration rejects package `exports` and `tsconfig` targets outside the declaring package. Ambiguous physical pnpm configs stop resolution at that level instead of falling back to an ancestor package. Both cases flag the chain and leave inherited paths alone.
+
 ## 6. Retained Jest projects
 
 A conventional single-project Jest config with an explicit CommonJS transform (for example `ts-jest`) keeps its transform, mappings and setup. The migration adds missing Next stand-in aliases, a resolver that retries Start's import-only exports, and a JS transform scoped to Start/Nitro's ESM dependencies. Existing custom resolvers are left in place and flagged. ESM, external Jest projects, and less recognizable configs are flagged rather than rewritten.

@@ -82,6 +82,31 @@ test("an unreadable pnpm link can use a unique physical config, never choose bet
   assert.equal(effectiveTsconfig("tsconfig.json", read, exists, () => undefined, () => [store, "other-version"]).unresolved.length, 1);
 });
 
+test("does not fall back to an ancestor when the nearest pnpm store is ambiguous", () => {
+  const files: Record<string, Config> = {
+    "apps/site/tsconfig.json": { extends: "@fixture/config" },
+    "node_modules/@fixture/config/tsconfig.json": { compilerOptions: { paths: { "unexpected/*": ["./lib/*"] } } },
+  };
+  const result = effectiveTsconfig("apps/site/tsconfig.json", path => files[path], path => Object.hasOwn(files, path),
+    () => undefined, dir => dir === "apps/site" ? ["one", "two"] : []);
+  assert.deepEqual(result.compilerPaths, {});
+  assert.match(result.unresolved[0]!, /ambiguous pnpm store.*under apps\/site/);
+});
+
+test("rejects escaping package config targets without reading them or an ancestor fallback", () => {
+  for (const target of ["./../../../../outside.json", ".\\..\\..\\..\\..\\outside.json", "/outside.json", "C:\\outside.json"]) {
+    for (const manifest of [{ tsconfig: target }, { exports: { ".": { require: target } } }]) {
+      const checked: string[] = [];
+      const result = effectiveTsconfig("apps/site/tsconfig.json", () => ({ extends: "@fixture/config" }), path => {
+        checked.push(path);
+        return path === "apps/outside.json" || path === "node_modules/@fixture/config/tsconfig.json";
+      }, path => path === "apps/site/node_modules/@fixture/config/package.json" ? manifest : undefined);
+      assert.deepEqual(checked, []);
+      assert.match(result.unresolved[0]!, /escapes the package/);
+    }
+  }
+});
+
 test("the writer retains split tsconfig aliases for TypeScript and Vite", async () => {
   const files = {
     "tsconfig.json": JSON.stringify({ extends: "./configs/base", compilerOptions: { strict: true } }),
