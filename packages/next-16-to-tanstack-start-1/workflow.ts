@@ -8414,12 +8414,13 @@ function makeAsync(
 /** The helper test files render under: Next.js's router contexts, as a TanStack Router at the same URL. */
 
 /** Pinned target versions. */
+const QUERY_VERSION = "5.108.7";
 const VERSIONS = {
   dependencies: {
     [START_MODULES.start]: "1.170.0",
     [ROUTER_PACKAGE]: "1.170.46",
     "@tanstack/react-router-ssr-query": "1.167.3",
-    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-query": QUERY_VERSION,
     isbot: "5.2.6",
     react: "19.2.7",
     "react-dom": "19.2.7",
@@ -10963,6 +10964,11 @@ function startDependencies(
     }
   };
   add("dependencies", VERSIONS.dependencies);
+  // react-query depends on this exact query-core; the router integration peers on it with a wide
+  // range. Install the pair together when introducing Query, or npm can install a second
+  // QueryClient class whose private fields make it incompatible in src/router.tsx.
+  if (!(json.dependencies?.["@tanstack/react-query"] ?? json.devDependencies?.["@tanstack/react-query"] ?? workspace["@tanstack/react-query"]))
+    add("dependencies", { "@tanstack/query-core": QUERY_VERSION });
   add("devDependencies", VERSIONS.devDependencies);
   for (const [name, version] of Object.entries({
     ...VERSIONS.reactTypes,
