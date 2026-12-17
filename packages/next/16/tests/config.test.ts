@@ -5,6 +5,60 @@ import { app, inStep } from "./harness.ts";
 
 const withConfig = (text: string, file = "next.config.ts") => app({ [file]: text, "app/page.tsx": "" });
 
+test("pageExtensions uses cooked literals and fully static concatenations to select the convention", async () => {
+  const read = () => {
+    const n = next();
+    const a = n.appRouterApp();
+    return { file: n.proxyFile(a), uncertain: a.pageExtensionsUnknown?.why ?? null };
+  };
+  for (const expression of [
+    `"page.ts"`,
+    String.raw`"page\.ts"`,
+    String.raw`"page\x2ets"`,
+    "`page\\u{2e}ts`",
+    `"pa" + ('ge' + ".ts")`,
+    '"page\\\r\n.ts"',
+  ]) {
+    const target = withConfig(`export default { pageExtensions: [${expression}] };`, "next.config.mjs");
+    assert.deepEqual(await inStep(read, { ...target, "proxy.page.ts": "export function proxy() {}" }),
+      { file: "proxy.page.ts", uncertain: null }, expression);
+  }
+  const escapedKey = withConfig(String.raw`export default { page\u0045xtensions: ["page.ts"] };`, "next.config.mjs");
+  assert.deepEqual(await inStep(read, { ...escapedKey, "proxy.page.ts": "export function proxy() {}" }),
+    { file: "proxy.page.ts", uncertain: null });
+  for (const expression of ["`page.${ext}`", '"page." + ext', '"page." + 1n', '"page.ts",, "tsx"']) {
+    const target = withConfig(`export default { pageExtensions: [${expression}] };`);
+    assert.match((await inStep(read, target)).uncertain ?? "", /cannot determine pageExtensions statically/, expression);
+  }
+});
+
+test("escaped next.config route rules and option keys are read as cooked JS strings", async () => {
+  const target = withConfig(String.raw`module.exports = {
+    "base\u0050ath": "\x2fdocs",
+    redirects() { return [{ "sour\u0063e": "/a\x2fb", destination: "/" + "c\u002fd", permanent: false }]; },
+    headers() { return [{ source: "\/x", headers: [{ key: "x\u002dname", value: "a\x20b" }] }]; },
+    escapes: ["\0\b\f\n\r\t\v\\\"\'", "\141\8\9", "\u{1F600}", "\uD83D\uDE00"],
+  };`, "next.config.js");
+  const result = await inStep(() => {
+    const n = next();
+    const config = n.configOf("app/page.tsx")!;
+    return {
+      basePath: n.configOptionOf(config, "basePath")?.value,
+      redirects: n.configRoutesOf(config, "redirects"),
+      headers: n.configRoutesOf(config, "headers"),
+      escapes: n.configOptionOf(config, "escapes")?.value,
+      matcher: n.middlewareOf("middleware.ts")?.matcher,
+    };
+  }, { ...target, "middleware.ts": String.raw`export function middleware() {} export const config = { "ma\u0074cher": ["\x2fsecret"] };` });
+  assert.deepEqual(result, {
+    basePath: "/docs",
+    redirects: [{ source: "/a/b", destination: "/c/d", permanent: false }],
+    headers: [{ source: "/x", headers: [{ key: "x-name", value: "a b" }] }],
+    escapes: ["\0\b\f\n\r\t\v\\\"'", "a89", "😀", "😀"],
+    matcher: ["/secret"],
+  });
+});
+
 test("a config exported through a conditional is found when both branches wrap the same object", async () => {
   const target = withConfig(`const config = { output: "standalone" };\nconst analyzed = withAnalyzer(config);\nexport default process.env.SELF_HOSTED ? analyzed : withSentry(analyzed, {});`);
   const result = await inStep(() => { const n = next(); const config = n.configOf("app/page.tsx")!; return [n.configOptionOf(config, "output")?.value, config.wrappers]; }, target);

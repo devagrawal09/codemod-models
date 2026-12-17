@@ -11,7 +11,7 @@ import { DEFAULT_PAGE_EXTENSIONS, type Segment } from "./paths.ts";
 import { MAJOR, appOf, findApps, supportedNextConfig } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type PackageBoundary, type RouteModule } from "./route-module.ts";
-import { findExports, languageOfPath, parseFile, stringValue } from "./syntax.ts";
+import { fileOf, findExports, languageOfPath, parseFile, propertyName } from "./syntax.ts";
 
 /** One Next.js app router app, as the readers below take it. Paths are relative to the target. */
 export interface AppRouterApp {
@@ -461,6 +461,8 @@ function staticConst(node: SgNode | null): string | null {
     case "template_string":
       return children.some(child => child.kind() === "template_substitution") ? null : node.text();
     // Next 16.4.6 accepts TS assertions but not ParenthesisExpression, even inside a matcher.
+    case "parenthesized_expression":
+      throw new Error(`${fileOf(node)}:${node.range().start.line + 1}: Next.js 16.4.6 cannot build this app with a parenthesized value in the exported proxy/middleware config (Webpack or Turbopack). Write the matcher directly, for example export const config = { matcher: ["/secret"] }, with no parentheses around the object or its values. Nothing was written`);
     case "as_expression":
     case "satisfies_expression":
       return staticConst(children[0] ?? null);
@@ -580,8 +582,8 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
   for (const [index, member] of members.entries()) {
     const key = member.kind() === "shorthand_property_identifier"
       ? member : member.field("key") ?? member.field("name");
-    if (key && key.kind() !== "computed_property_name")
-      lastKnown.set(stringValue(key) ?? key.text(), index);
+    const name = propertyName(key);
+    if (name !== null) lastKnown.set(name, index);
   }
   const unknownOptions = members.flatMap((member, index) =>
     (["spread_element", "computed_property_name"] as const).flatMap(kind =>

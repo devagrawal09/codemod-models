@@ -193,15 +193,14 @@ test("a proxy re-export wins over the default; matcher comes from a static direc
   assert.ok((await outputOf(computed)).flagged.some(({ why }) => /config\.matcher.*matches all paths/.test(why)));
 });
 
-test("matcher extraction rejects parentheses but accepts TS assertions, as in Next 16.4.6", async () => {
+test("parenthesized proxy config stops before writing but TS assertions are accepted, as in Next 16.4.6", async () => {
   for (const value of [
     `({ matcher: ["/secret"] })`,
     `{ matcher: (["/secret"]) }`,
     `({ matcher: ["/secret"] }) as const`,
   ]) {
     const files = { "proxy.ts": `export function proxy() {};\nexport const config = ${value};` };
-    assert.doesNotMatch((await migrate(files))["src/start/proxy-pipeline.ts"]!, /const matcher|\/secret/, value);
-    assert.ok((await outputOf(files)).flagged.some(({ why }) => /config\.matcher.*matches all paths/.test(why)), value);
+    await assert.rejects(migrate(files), /Next\.js 16\.4\.6 cannot build.*Webpack or Turbopack.*Write the matcher directly.*Nothing was written/, value);
   }
   for (const value of [
     `{ matcher: ["/secret"] } satisfies object`,

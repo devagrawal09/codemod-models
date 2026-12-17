@@ -22,7 +22,9 @@ import {
   isNextApi,
   languageOf,
   nextImportOf,
+  numberValue,
   parseFile,
+  propertyName,
   stringValue,
   unknownBinding,
 } from "./syntax.ts";
@@ -244,14 +246,14 @@ export function findSegmentConfig(node: SgNode): SegmentConfig[] {
     .map((e) => ({ node: e.valueNode, key: e.name as SegmentConfigKey, value: literalValue(e.valueNode), exportNode: e.node }));
 }
 
-/** A literal's value: strings, numbers, booleans, null, arrays and objects of them; undefined for anything else. */
+/** A literal or a statically readable string concatenation; undefined for anything else. */
 export function literalValue(node: SgNode | null | undefined): unknown {
   if (!node) return undefined;
   const s = stringValue(node);
   if (s !== null) return s;
   switch (node.kind()) {
     case "number":
-      return Number(node.text().replace(/_/g, ""));
+      return numberValue(node);
     case "true":
       return true;
     case "false":
@@ -262,8 +264,27 @@ export function literalValue(node: SgNode | null | undefined): unknown {
       const v = literalValue(node.child(1));
       return node.child(0)?.text() === "-" && typeof v === "number" ? -v : undefined;
     }
+    case "binary_expression": {
+      if (node.field("operator")?.text() !== "+") return undefined;
+      const left = literalValue(node.field("left"));
+      const right = literalValue(node.field("right"));
+      const primitive = (v: unknown): v is string | number | boolean | null =>
+        v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+      if (!primitive(left) || !primitive(right)) return undefined;
+      return typeof left === "string" || typeof right === "string" ? String(left) + String(right) : Number(left) + Number(right);
+    }
     case "array": {
-      const items = node.children().filter((c) => c.isNamed() && c.kind() !== "comment").map(literalValue);
+      const items: unknown[] = [];
+      let expectsItem = true;
+      for (const child of node.children().filter(c => c.kind() !== "comment")) {
+        if (child.kind() === ",") {
+          if (expectsItem) return undefined;
+          expectsItem = true;
+        } else if (child.isNamed()) {
+          items.push(literalValue(child));
+          expectsItem = false;
+        }
+      }
       return items.some((v) => v === undefined) ? undefined : items;
     }
     case "object": {
@@ -273,15 +294,18 @@ export function literalValue(node: SgNode | null | undefined): unknown {
         const key = pair.field("key")!;
         const value = literalValue(pair.field("value"));
         if (value === undefined) return undefined;
-        out[stringValue(key) ?? key.text()] = value;
+        const name = propertyName(key);
+        if (name === null) return undefined;
+        out[name] = value;
       }
       return out;
     }
     case "as_expression":
     case "satisfies_expression":
-      return literalValue(node.child(0));
     case "parenthesized_expression":
-      return literalValue(node.child(1));
+      return literalValue(node.children().find(c => c.isNamed() && c.kind() !== "comment"));
+    case "type_assertion":
+      return literalValue(node.children().findLast(c => c.isNamed() && c.kind() !== "comment"));
   }
   return undefined;
 }
@@ -523,7 +547,7 @@ export function middlewareOf(node: SgNode | string, options: NextOptions = {}): 
   const fn = exports.find((e) => e.name === found.kind || e.name === "default" || (e.name === "middleware"))?.functionNode ?? null;
   const config = exports.find((e) => e.name === "config")?.valueNode ?? null;
   const matcherNode = config?.kind() === "object"
-    ? config.children().find((c) => c.kind() === "pair" && c.field("key")?.text() === "matcher")?.field("value")
+    ? config.children().find((c) => c.kind() === "pair" && propertyName(c.field("key")) === "matcher")?.field("value")
     : null;
   const matcherValue = literalValue(matcherNode);
   const matcher = typeof matcherValue === "string" ? [matcherValue]

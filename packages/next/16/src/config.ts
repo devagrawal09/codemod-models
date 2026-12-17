@@ -4,7 +4,7 @@ import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
-import { fileOf, findExports, isFunction, localDeclaration, parseFile, stringValue, where } from "./syntax.ts";
+import { fileOf, findExports, isFunction, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
 
 export interface NextConfig {
   /** The config object literal. */
@@ -260,8 +260,9 @@ function importedObjectKeys(root: SgNode, file: string, name: string): Set<strin
       }
       for (const member of configMembers(value)) {
         const key = member.kind() === "shorthand_property_identifier" ? member : member.field("key") ?? member.field("name");
-        if (member.kind() === "spread_element" || !key || key.kind() === "computed_property_name") return null;
-        keys.add(keyOf(member));
+        const name = propertyName(key);
+        if (member.kind() === "spread_element" || name === null) return null;
+        keys.add(name);
       }
     } finally {
       readingKeys.delete(target);
@@ -399,7 +400,7 @@ export function configMembers(object: SgNode): SgNode[] {
 
 function keyOf(pair: SgNode): string {
   const key = pair.kind() === "shorthand_property_identifier" ? pair : pair.field("key") ?? pair.field("name");
-  return key ? stringValue(key) ?? key.text() : "";
+  return key ? propertyName(key) ?? key.text() : "";
 }
 
 /** Every option of the config, nested objects flattened to dotted keys (both the object and its keys are listed). */
