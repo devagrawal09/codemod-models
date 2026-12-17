@@ -70,11 +70,12 @@ export function staticProxyDev(base: string): Plugin {
       if (name === "nitro") return {
         define: { ...config.define, "process.env.NEXT_TO_START_DEV_PUBLIC_DIR": JSON.stringify(publicDir) },
       };
+      return undefined;
     },
     configureServer(server) {
       const dir = server.config.publicDir;
       if (!dir) return;
-      const nitro = server.environments.nitro as DevEnvironment & { dispatchFetch(request: Request): Promise<Response> };
+      const nitro = server.environments["nitro"] as DevEnvironment & { dispatchFetch(request: Request): Promise<Response> };
       server.middlewares.use((req, res, next) => {
         if (!req.url) return next();
         // Check the origin-form path before URL parsing changes its spelling.

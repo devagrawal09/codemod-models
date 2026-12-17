@@ -156,7 +156,7 @@ function withFileImages(metadata: Metadata | null | undefined, images: FileImage
   if (images.twitter) out.twitter = { card: "summary_large_image", ...out.twitter, images: images.twitter };
   if (images.icon || images.apple) {
     const icons = out.icons;
-    const named = icons && typeof icons === "object" && !(icons instanceof URL) && !Array.isArray(icons) && !("url" in icons) ? icons : { icon: icons ?? undefined };
+    const named = icons && typeof icons === "object" && !(icons instanceof URL) && !Array.isArray(icons) && !("url" in icons) ? icons : icons ? { icon: icons } : {};
     out.icons = { ...named, ...(images.icon ? { icon: images.icon } : {}), ...(images.apple ? { apple: images.apple } : {}) };
   }
   return out;

@@ -301,7 +301,7 @@ function contentType(header: string): { type: string; charset: string | undefine
     }
     if (index !== header.length) return plain;
   }
-  return { type: type.toLowerCase(), charset: parameters.charset };
+  return { type: type.toLowerCase(), charset: parameters["charset"] };
 }
 
 /** The request body, up to `max` bytes. Past it, the rest is read and dropped, so the connection can serve the next request. */

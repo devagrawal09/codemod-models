@@ -55,8 +55,9 @@ const nextPageRequest = createMiddleware({ type: "function" })
     // A server function called by one already checked for this request (an action calling another): the
     // app's own server code, which Next.js runs as a plain function call. The browser's call was checked.
     if (withinCheckedCall()) return next();
-    const { serverFnMeta, data } = call as { serverFnMeta?: { id?: string; filename?: string; name?: string }; data?: { params?: unknown } };
-    const checks = await pageChecks(request, { id: serverFnMeta?.id, filename: serverFnMeta?.filename, name: serverFnMeta?.name, params: data?.params, router: await appRouter() });
+    const { serverFnMeta, data } = call as { serverFnMeta?: { id?: string | undefined; filename?: string | undefined; name?: string | undefined } | undefined; data?: unknown };
+    const params = data && typeof data === "object" && "params" in data ? data.params : undefined;
+    const checks = await pageChecks(request, { id: serverFnMeta?.id, filename: serverFnMeta?.filename, name: serverFnMeta?.name, params, router: await appRouter() });
     for (const [key, value] of checks.responseHeaders) {
       if (key === "set-cookie") appendResponseHeader(key, value);
       else setResponseHeader(key, value);

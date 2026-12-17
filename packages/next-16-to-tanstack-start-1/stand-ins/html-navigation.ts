@@ -34,7 +34,7 @@ export const streamWithNavigation = defineHandlerCallback(async ({ request, rout
       (await import("react-dom/server.edge")).renderToReadableStream;
     const html = await render(createElement(StartServer, { router }), {
       signal,
-      nonce: router.options.ssr?.nonce,
+      ...(router.options.ssr?.nonce === undefined ? {} : { nonce: router.options.ssr.nonce }),
       progressiveChunkSize: Number.POSITIVE_INFINITY,
       onError(error, info) {
         if (signal.aborted) return;

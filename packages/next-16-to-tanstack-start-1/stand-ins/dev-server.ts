@@ -29,6 +29,7 @@ export function devServer({ appDir, replacedModules, nextPeers = [] }: DevServer
         needsVite ??= packagesUsingReplacements(installedPackages(appDir), replacedModules);
         const noExternal = [...new Set(name === "nitro" ? [...nextPeers, ...needsVite] : needsVite)];
         if (noExternal.length) return { resolve: { noExternal } };
+        return undefined;
       },
       configResolved(config) {
         if (needsVite?.length)
@@ -66,7 +67,7 @@ export function flightControlDigests(file: string): Plugin {
     name: "next-to-start:flight-control",
     enforce: "pre",
     transform(code, id) {
-      if (this.environment.name !== "rsc" || id.replace(/^\0/, "") !== "virtual:tanstack-rsc-runtime") return null;
+      if (this.environment.name !== "rsc" || (id.startsWith("\0") ? id.slice(1) : id) !== "virtual:tanstack-rsc-runtime") return null;
       const upstream = "export { renderToReadableStream,";
       if (!code.includes(upstream)) return null;
       return `${code.replace(upstream, "export {")}
@@ -205,6 +206,7 @@ function commonJsOnNode(appDir: string, replacedModules: readonly string[]): Plu
       configEnvironment(name) {
         if (name === "ssr")
           return { resolve: { external: commonJsOnlyPackages(appDir, replacedModules) } };
+        return undefined;
       },
     },
     {
@@ -241,6 +243,7 @@ export function commonJsOnlyPackages(appDir: string, replacedModules: readonly s
         if (entry !== undefined) return entry;
       }
     }
+    return undefined;
   };
   const syntax = new Map<string, boolean>();
   const entryIsCommonJs = (entry: string, dir: string, legacy = false) => {
@@ -426,7 +429,7 @@ function workflowJsx(): Plugin {
       if (!/\/\.nitro\/workflow\/[^/]+\.mjs$/.test(file)) return null;
       const { transformWithOxc } = await import("vite");
       const result = await transformWithOxc(code, file, { lang: "jsx", jsx: { runtime: "automatic", development: true } });
-      return { code: result.code, map: result.map };
+      return result.map ? { code: result.code, map: result.map } : { code: result.code };
     },
   };
 }

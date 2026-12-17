@@ -13,5 +13,8 @@ async function readRootParam(name: string): Promise<string> {
   const params = renderParams.getStore();
   if (!params)
     throw new Error(`next/root-params: ${name}() is only available during a page or layout server render, not in route handlers or server actions`);
-  return params[name];
+  const value = params[name];
+  // The migration checked that every root param is a dynamic segment of the root layout, so a page render has it.
+  if (value === undefined) throw new Error(`next/root-params: ${name} is not a param of this render's root layout`);
+  return value;
 }

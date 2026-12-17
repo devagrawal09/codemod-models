@@ -60,14 +60,37 @@ interface ModuleFacts {
   unplaced: string[];
 }
 
-// Loosely typed ESTree, as this.parse returns it.
+// Loosely typed ESTree, as this.parse returns it: the fields read here are named (so a strict tsconfig's
+// noPropertyAccessFromIndexSignature accepts them), each still unknown until checked.
 interface Node {
   type: string;
+  arguments?: unknown;
+  body?: unknown;
+  callee?: unknown;
+  declaration?: unknown;
+  declarations?: unknown;
+  declare?: unknown;
+  end?: unknown;
+  exportKind?: unknown;
+  exported?: unknown;
+  id?: unknown;
+  imported?: unknown;
+  importKind?: unknown;
+  init?: unknown;
+  kind?: unknown;
+  local?: unknown;
+  name?: unknown;
+  object?: unknown;
+  property?: unknown;
+  source?: unknown;
+  specifiers?: unknown;
+  start?: unknown;
+  value?: unknown;
   [key: string]: unknown;
 }
 
 const RUNTIME = "server-function-pages-runtime";
-const langOf = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : /\.jsx$/.test(file) ? "jsx" : "js");
+const langOf = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : file.endsWith(".jsx") ? "jsx" : "js");
 const nameOf = (node: unknown): string | null => {
   const n = node as Node | null;
   return !n ? null : n.type === "Identifier" ? (n.name as string) : n.type === "Literal" ? String(n.value) : null;
@@ -85,7 +108,7 @@ const typeOnly = (declaration: unknown): boolean => {
   return Boolean(d && ((d.type.startsWith("TS") && d.type !== "TSEnumDeclaration") || d.declare === true));
 };
 
-/** Every node of the tree, depth first. */
+// Every node of the tree, depth first.
 function* walk(node: unknown): Generator<Node> {
   if (!node || typeof node !== "object") return;
   if (Array.isArray(node)) {
@@ -358,7 +381,7 @@ export function serverFunctionPages(
     }
     return {
       pages: {
-        routes: Object.fromEntries(routes.flatMap((id) => {
+        routes: Object.fromEntries(routes.flatMap((id): [string, string][] => {
           const routeId = facts.get(id)?.routeId;
           return routeId ? [[relative(id), routeId]] : [];
         }).sort(([a], [b]) => a.localeCompare(b))),

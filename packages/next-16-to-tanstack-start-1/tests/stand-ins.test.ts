@@ -1149,7 +1149,8 @@ test("next/image's getImageProps gives the <img> attributes <Image> renders, wit
   // codemod-app's apps/website builds <picture> sources from getImageProps().props.
   const { getImageProps } = await import("../stand-ins/next/image-props.ts");
   const { props } = getImageProps({ src: "/light.png", alt: "Feature", width: 900, height: 780, sizes: "50vw", quality: 80, loading: "lazy", className: "rounded", decoding: "async" });
-  assert.deepEqual(props, { decoding: "async", fetchPriority: undefined, alt: "Feature", sizes: "50vw", className: "rounded", src: "/light.png", width: 900, height: 780, loading: "lazy", style: {} });
+  // No fetchPriority key when it isn't "high" (Next.js sets it to undefined; React renders both the same).
+  assert.deepEqual(props, { decoding: "async", alt: "Feature", sizes: "50vw", className: "rounded", src: "/light.png", width: 900, height: 780, loading: "lazy", style: {} });
   assert.equal(props.srcSet, undefined);
   assert.deepEqual(getImageProps({ src: { src: "/a.png", width: 10, height: 20 }, alt: "", priority: true }).props, { decoding: "async", fetchPriority: "high", alt: "", src: "/a.png", width: 10, height: 20, loading: "eager", style: {} });
 });

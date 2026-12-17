@@ -58,8 +58,8 @@ export function useRouter(): AppRouterInstance {
   const router = useTanStackRouter();
   return useMemo<AppRouterInstance>(
     () => ({
-      push: (href, options) => void router.navigate({ href, resetScroll: options?.scroll }),
-      replace: (href, options) => void router.navigate({ href, replace: true, resetScroll: options?.scroll }),
+      push: (href, options) => void router.navigate({ href, ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) }),
+      replace: (href, options) => void router.navigate({ href, replace: true, ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) }),
       back: () => router.history.back(),
       forward: () => router.history.forward(),
       refresh: () => void router.invalidate(),
