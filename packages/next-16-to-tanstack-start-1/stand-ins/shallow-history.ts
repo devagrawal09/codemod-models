@@ -38,6 +38,11 @@ function install(win: BrowserWindow) {
   const readState = previousState?.get ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(browser), "state")?.get;
   if (!readState) throw new Error("Cannot read the browser's native history state");
   const rawState = (): State | null => readState.call(browser);
+  const popStatePrototype = PopStateEvent.prototype;
+  const popStateDescriptor = Object.getOwnPropertyDescriptor(popStatePrototype, "state");
+  const readPopState = popStateDescriptor?.get;
+  if (!readPopState) throw new Error("Cannot read the browser's native popstate state");
+  const appValue = (state: State | null): unknown => state && Object.hasOwn(state, appState) ? state[appState] : state;
   // TanStack reads only the envelope. In particular it must not interpret the app's __tempLocation,
   // keys or index. The real History object still exposes the app's original structured-cloned value.
   const privateHistory = {
@@ -131,11 +136,16 @@ function install(win: BrowserWindow) {
     browser.replaceState = originals.replace;
     if (previousState) Object.defineProperty(browser, "state", previousState);
     else Reflect.deleteProperty(browser, "state");
+    if (popStateDescriptor) Object.defineProperty(popStatePrototype, "state", popStateDescriptor);
   };
   try {
-    Object.defineProperty(browser, "state", { configurable: true, get: () => {
-      const state = rawState();
-      return state && Object.hasOwn(state, appState) ? state[appState] : state;
+    Object.defineProperty(browser, "state", { configurable: true, get: () => appValue(rawState()) });
+    // Change the read, not dispatch: even an earlier capture listener or onpopstate gets the
+    // payload of this entry. TanStack's listener reads privateHistory.state instead of event.state.
+    // Synthetic PopStateEvents and Navigation API entry state are independent of this envelope.
+    Object.defineProperty(popStatePrototype, "state", { ...popStateDescriptor, get(this: PopStateEvent) {
+      const state = readPopState.call(this);
+      return this.isTrusted ? appValue(state) : state;
     } });
     browser.pushState = wrap(true, privateHistory.pushState);
     browser.replaceState = wrap(false, privateHistory.replaceState);

@@ -241,6 +241,17 @@ try {
         await context.routeWebSocket("**/*", socket => new URL(socket.url()).origin === origin.replace("http:", "ws:") ? socket.connectToServer() : socket.close());
         await context.addInitScript(() => {
           window.fixtureNativeHistory = { pushState: history.pushState.bind(history), replaceState: history.replaceState.bind(history) };
+          window.fixtureHistoryEvents = [];
+          window.fixtureHistoryRecord = (listener, event) => window.fixtureHistoryEvents.push({
+            listener, type: event.type, trusted: event.isTrusted,
+            ...(event.type === "popstate" ? { state: event.state } : {}),
+            history: history.state,
+            navigation: window.navigation ? { available: true, state: navigation.currentEntry?.getState() } : { available: false },
+          });
+          window.addEventListener("popstate", event => window.fixtureHistoryRecord("early-capture", event), true);
+          window.addEventListener("popstate", event => window.fixtureHistoryRecord("early-bubble", event));
+          window.onpopstate = event => window.fixtureHistoryRecord("onpopstate", event);
+          window.addEventListener("hashchange", event => window.fixtureHistoryRecord("hashchange", event));
           const seenGuarded = new MutationObserver(records => {
             for (const record of records) {
               for (const node of record.addedNodes) {
@@ -408,6 +419,37 @@ try {
           await probe.context.close();
         }
         return;
+      }
+      if (side !== "next-dev") {
+        for (const kind of ["path", "hash"]) {
+          const probe = await open();
+          const first = kind === "path" ? "/other" : start + "#first";
+          const second = kind === "path" ? "/room/b?q=old" : start + "#second";
+          const beforeTraversal = await probe.page.evaluate(({ first, second }) => {
+            window.addEventListener("popstate", event => window.fixtureHistoryRecord("late-capture", event), true);
+            window.addEventListener("popstate", event => window.fixtureHistoryRecord("late-bubble", event));
+            const initial = [];
+            for (const [url, name] of [[first, "first"], [second, "second"]]) {
+              history.pushState({ fixture: name, key: `app-${name}`, data: [name, 1] }, "", url);
+              // Classic history state and Navigation API state are different stores. Neither
+              // pushState payload nor the router envelope should appear in the latter.
+              initial.push(window.navigation ? { available: true, state: navigation.currentEntry?.getState() } : { available: false });
+              if (window.navigation) navigation.updateCurrentEntry({ state: { navigationOnly: name } });
+            }
+            return initial;
+          }, { first, second });
+          await wait(probe.page);
+          rows[`events/${kind}/newNavigationState`] = beforeTraversal;
+          for (const [method, path] of [["back", first], ["forward", second]]) {
+            await probe.page.evaluate(() => { window.fixtureHistoryEvents.length = 0; });
+            const location = await traverse(probe, method, path);
+            rows[`events/${kind}/${method}`] = {
+              location,
+              events: await probe.page.evaluate(() => window.fixtureHistoryEvents),
+            };
+          }
+          await probe.context.close();
+        }
       }
       if (inDev) {
         const edited = await open();
@@ -656,6 +698,33 @@ try {
       }
       if (side !== "next-dev") {
         expectNextRows(rows);
+        for (const kind of ["path", "hash"]) {
+          const [beforeBack, beforeForward] = rows[`events/${kind}/newNavigationState`];
+          assert.deepEqual(beforeBack, beforeForward, "new classic history entries have no Navigation API state");
+          assert.equal(beforeBack.state, undefined);
+          for (const [method, name] of [["back", "first"], ["forward", "second"]]) {
+            const row = rows[`events/${kind}/${method}`];
+            const expected = { fixture: name, key: `app-${name}`, data: [name, 1] };
+            const seen = row.events.filter(event => event.type === "popstate");
+            assert.deepEqual(seen.map(event => event.listener).sort(),
+              ["early-bubble", "early-capture", "late-bubble", "late-capture", "onpopstate"]);
+            assert.equal(row.location.tree, "room:a:old");
+            assert.equal(row.location.fetched, false);
+            for (const event of row.events) {
+              assert.equal(event.trusted, true);
+              for (const value of event.type === "popstate" ? [event.state, event.history] : [event.history]) {
+                assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key => [key, value[key]])), expected);
+                if (!onNext) assert.deepEqual(value, expected);
+              }
+              assert.equal(event.navigation.available, beforeBack.available);
+              // Next can replace the classic entry as it handles popstate, clearing its separate
+              // Navigation API state. Either way, it never exposes the classic history payload here.
+              if (beforeBack.available && (!onNext || event.navigation.state !== undefined))
+                assert.deepEqual(event.navigation.state, { navigationOnly: name });
+            }
+            assert.equal(row.events.filter(event => event.type === "hashchange").length, kind === "hash" ? 1 : 0);
+          }
+        }
         const hint = (row, destination) => row.rpc.filter(request => request.method === "GET").some(request => request.page === destination);
         for (const name of ["another", "sameRoute"]) {
           const plain = rows[`mounted/${name}/action`];
