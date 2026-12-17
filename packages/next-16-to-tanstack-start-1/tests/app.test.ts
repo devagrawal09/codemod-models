@@ -524,6 +524,15 @@ test("a catch-all's parent URL no page serves goes to the page Next.js matches i
   assert.doesNotMatch(out["src/routes/docs/guide/index.tsx"] ?? "", /\[slug\]/);
 });
 
+// nodejs.org's VersionDropdown: redirect() in a Client Component's effect logged `Response` to the console; Next.js logs nothing.
+test("Start's client entry is Start's default hydrateRoot, without the console error React logs for a caught redirect() or notFound()", async () => {
+  const out = await migrate({});
+  assert.match(out["vite.config.ts"]!, /start: \{ entry: "start\/next-page-request" \}, client: \{ entry: "start\/client" \}/);
+  const client = out["src/start/client.tsx"]!;
+  assert.match(client, /hydrateRoot\(\n {4}document,\n {4}<StrictMode>\n {6}<StartClient \/>\n {4}<\/StrictMode>,\n {4}\{ onCaughtError \},\n {2}\);/);
+  assert.match(client, /if \(isRedirect\(error\) \|\| isNotFound\(error\)\) return;\n {2}console\.error\(error, errorInfo\.componentStack \?\? ""\);/);
+});
+
 test("vite.config loads the .env files before next.config's imports run", async () => {
   const out = await migrate({ "next.config.ts": `import "./env";\nexport default {};\n`, "env.ts": "export {};\n" });
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);

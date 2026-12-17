@@ -9932,7 +9932,7 @@ function viteConfigText({
   const usesBabel = babelPresets.length + babelPlugins.length > 0;
   // Own files keep Next's semantics regardless of suffix; still use exact
   // paths rather than weakening Start's defaults for files added later.
-  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request" });
+  const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request", clientEntry: "start/client" });
   const imports = [
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
     ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
