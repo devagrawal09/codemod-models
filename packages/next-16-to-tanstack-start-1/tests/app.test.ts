@@ -543,6 +543,33 @@ test("Start's client entry is Start's default hydrateRoot, without the console e
   assert.match(client, /if \(isRedirect\(error\) \|\| isNotFound\(error\)\) return;\n {2}console\.error\(error, errorInfo\.componentStack \?\? ""\);/);
 });
 
+// Review of 82f1e836: the index route at a catch-all's parent URL gets the layouts on the way to that URL; when they
+// aren't exactly the page's (a guard in a group around the page, or a layout around the URL only), it isn't written.
+test("a catch-all's parent URL whose page has other layouts than the URL isn't given a route, and is flagged", async () => {
+  const base = {
+    "app/[locale]/blog/[...path]/page.tsx": `export default function Blog() {\n  return <h1>blog</h1>;\n}\n`,
+  };
+  const guarded = {
+    ...base,
+    "app/[locale]/(protected)/layout.tsx": `export default function Protected({ children }: { children: React.ReactNode }) {\n  return <>{children}</>;\n}\n`,
+    "app/[locale]/(protected)/[...path]/page.tsx": `export default function Secret() {\n  return <h1>SECRET</h1>;\n}\n`,
+  };
+  const mirror = {
+    ...base,
+    "app/[locale]/[...path]/page.tsx": `export default function Outer() {\n  return <h1>outer</h1>;\n}\n`,
+    "app/[locale]/blog/layout.tsx": `export default function BlogLayout({ children }: { children: React.ReactNode }) {\n  return <section>{children}</section>;\n}\n`,
+  };
+  for (const [files, why] of [
+    [guarded, /\/\$locale\/blog is app\/\[locale\]\/\(protected\)\/\[\.\.\.path\]\/page\.tsx with path fixed on Next\.js[^]*app\/\[locale\]\/\(protected\)\/layout\.tsx only around the page/],
+    [mirror, /app\/\[locale\]\/blog\/layout\.tsx only around the URL/],
+  ] as const) {
+    const out = await migrate(files);
+    assert.doesNotMatch(out["src/routes/$locale/blog/index.tsx"] ?? "", /SECRET|Outer|\[\.\.\.path\]\/page/);
+    const { flagged } = await outputOf(files);
+    assert.match(flagged.find((f) => f.file === "app/[locale]/blog/[...path]/page.tsx")?.why ?? "", why);
+  }
+});
+
 test("vite.config loads the .env files before next.config's imports run", async () => {
   const out = await migrate({ "next.config.ts": `import "./env";\nexport default {};\n`, "env.ts": "export {};\n" });
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);

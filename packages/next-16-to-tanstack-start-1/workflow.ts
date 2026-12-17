@@ -1420,6 +1420,8 @@ interface Plan {
   /** Files the plan does not place, with why (parallel slots, templates...). */
   skipped: { file: string; why: string }[];
   interceptions: Flag[];
+  /** A catch-all's parent URL Next.js serves with another page, left a 404 here (layouts differ). */
+  fallbackFlags?: Flag[];
 }
 
 interface RootParamsPlan {
@@ -1585,6 +1587,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
   const pageMatches: PageMatch[] = [];
   const skipped: Plan["skipped"] = [];
   const interceptions: Flag[] = [];
+  const fallbackFlags: Flag[] = [];
   const { routeFilePath, routeIdOfFolders } = router();
 
   const decorate = (dir: string, kind: string) =>
@@ -1726,9 +1729,22 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
     const fallback = nextFallback(parent, pageMatches.filter((m) => m !== catchAll));
     const page = fallback && routes[fallback.match.index];
     if (!fallback || !page) continue;
-    // Next.js renders that page in its own layouts: a layout on the way to the catch-all, not to the page, would wrap it here.
+    // Next.js renders that page in its own layouts, and only those: the route at this URL gets the layouts on the
+    // way to it, so they have to be the same set. One that wraps the page and not this URL (a guard in a group) would
+    // be skipped; one that wraps this URL and not the page would run where Next.js doesn't. Then the URL stays the
+    // 404 it was, and is flagged.
     const under = (child: string, layout: string) => child.startsWith(`${layout.replace(/\/$/, "")}/`);
-    if (routes.some((r) => r.kind === "layout" && under(id, r.id) && !under(page.id, r.id))) continue;
+    const layoutsOf = (routeId: string) => routes.filter((r) => r.kind === "layout" && under(routeId, r.id)).map((r) => r.source).sort();
+    const here = layoutsOf(id);
+    const there = layoutsOf(page.id);
+    if (here.join("\0") !== there.join("\0")) {
+      const only = (a: string[], b: string[]) => a.filter((source) => !b.includes(source));
+      fallbackFlags.push({
+        file: route.source,
+        why: `${urlOf(id)} is ${page.source} with ${fallback.params.filter((p) => p.from === "fixed").map((p) => p.name).join(", ")} fixed on Next.js (${route.source} needs a segment), but not migrated: that page's layouts differ from the ones TanStack Router would wrap the URL in (${[...only(there, here).map((s) => `${s} only around the page`), ...only(here, there).map((s) => `${s} only around the URL`)].join("; ")}), so the URL answers 404. Serve it by hand with the page's layouts`,
+      });
+      continue;
+    }
     served.add(urlOf(id));
     routes.push({
       ...page,
@@ -1756,6 +1772,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
     interceptions,
+    fallbackFlags,
   };
 }
 
@@ -2304,7 +2321,7 @@ function fileRoutes(
   const changes: CommitChange[] = [];
   const written: string[] = [];
   const skipped = [...plan.skipped];
-  const flags = [...slotFlags(plan), ...plan.interceptions, ...pagesApiFlags(pagesApi)];
+  const flags = [...slotFlags(plan), ...plan.interceptions, ...(plan.fallbackFlags ?? []), ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
   let documentLayout: string | null = null;
