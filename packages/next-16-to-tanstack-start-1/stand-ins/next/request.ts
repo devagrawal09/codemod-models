@@ -648,7 +648,7 @@ export async function runNextPipeline(
   request: Request,
   pipeline: Pipeline,
   handle: (request: Request) => Promise<Response> | Response,
-  staticRewrites: readonly string[] = [],
+  staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean },
 ): Promise<Response> {
   const { config, proxy } = pipeline;
   const url = new URL(request.url);
@@ -657,11 +657,11 @@ export async function runNextPipeline(
   // (x-middleware-*) from every incoming request; the pipeline's own (internal-headers.ts: the prefix the router
   // matches under, the pages API's original cookies) go the same way, so a client can't set what proxy.ts or the
   // pipeline would. What the app's own proxy.ts sets later still reaches the page. Only where the request enters:
-  // a run for a rewrite's target (staticRewrites) carries the headers this pipeline set, which are its own.
+  // a run for a rewrite's target (staticRewrite) carries the headers this pipeline set, which are its own.
   const functionCall = url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/");
   // The page hint (PAGE_LOCATION_HEADER) belongs to server function calls, where pageChecks reads it as a claim
   // to check; no other request has one.
-  if (staticRewrites.length === 0 && (hasInternalHeader(request.headers) || (!functionCall && request.headers.has(PAGE_LOCATION_HEADER))))
+  if (!staticRewrite && (hasInternalHeader(request.headers) || (!functionCall && request.headers.has(PAGE_LOCATION_HEADER))))
     request = new Request(request.url, {
       method: request.method,
       headers: withoutHint(withoutInternalHeaders(request.headers), !functionCall),
@@ -699,6 +699,16 @@ export async function runNextPipeline(
     reportHeaderRule(error);
     return ruleErrorResponse();
   }
+  let ruleCookies = responseHeaders.getSetCookie().length;
+  const preferProxyCookies = () => {
+    if (staticRewrite) staticRewrite.proxySetCookies = true;
+    if (ruleCookies === 0) return;
+    // Only replace the rule cookies; the router's prefix marker and any proxy cookies already added stay.
+    const retained = responseHeaders.getSetCookie().slice(ruleCookies);
+    responseHeaders.delete("set-cookie");
+    for (const cookie of retained) responseHeaders.append("set-cookie", cookie);
+    ruleCookies = 0;
+  };
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
   if (location !== null) {
@@ -734,11 +744,14 @@ export async function runNextPipeline(
       return withHeaders(new Response(null, location ? { status: 308, headers: { location } } : { status: 404 }), responseHeaders);
     }
     if (target.href !== url.href && proxyCoversPath(pipeline, targetPath, candidate)) {
-      if (staticRewrites.length >= 5 || staticRewrites.includes(target.href))
+      const ancestors = staticRewrite?.ancestors ?? [];
+      if (ancestors.length >= 5 || ancestors.includes(target.href))
         return withHeaders(new Response(null, { status: 508 }), responseHeaders);
       // Next resolves a matched public rewrite destination under its own policy.
       // Preserve the source's headers, but let the destination's headers win.
-      const resolved = await runNextPipeline(candidate, pipeline, handle, [...staticRewrites, url.href]);
+      const destination = { ancestors: [...ancestors, url.href], proxySetCookies: false };
+      const resolved = await runNextPipeline(candidate, pipeline, handle, destination);
+      if (destination.proxySetCookies) preferProxyCookies();
       // Where the rewrite landed: a file the public-file server answered (servedFiles) gets the source's rules under the
       // static policy, the destination's own winning; anything else (proxy.ts's own answer) the generic merge.
       return servedFiles.has(resolved) ? withStaticHeaders(resolved, responseHeaders, true) : withHeaders(resolved, responseHeaders, true);
@@ -755,11 +768,14 @@ export async function runNextPipeline(
   if (proxy && proxyCoversPath(pipeline, path, request)) {
     const result = await proxy(requestForProxy(request, config.basePath), new NextFetchEvent(request));
     if (result) {
+      // Proxy cookies replace rule cookies even on a terminal response or a recursive rewrite to a public file.
+      const proxyCookies = result.headers.getSetCookie();
+      if (proxyCookies.length) preferProxyCookies();
       const rewrite = rewriteOf(result);
       if (isNextResponseNext(result) || rewrite) {
         const passed = new Headers(nextRequestHeaders.get(result) ?? request.headers);
         // Cookies the proxy set are the route's to read in the same request, as under Next.js.
-        const set = result.headers.getSetCookie().map((line) => line.split(";")[0] ?? "").filter((pair) => pair.includes("="));
+        const set = proxyCookies.map((line) => line.split(";")[0] ?? "").filter((pair) => pair.includes("="));
         if (set.length) {
           // Pages API routes don't see the cookies proxy.ts set, only the request's (src/start/pages-api.ts restores them).
           passed.set(ORIGINAL_COOKIE_HEADER, passed.get("cookie") ?? "");
@@ -775,11 +791,6 @@ export async function runNextPipeline(
           passed.set(PATH_PREFIX_HEADER, prefix);
           target = url;
         }
-        // proxy.ts's Set-Cookie replaces every one next.config's headers() gave, whatever its name (Next.js 16.2,
-        // measured: a rule's a=1 and b=2 with proxy.ts's a=proxy send only a=proxy); its other headers win theirs.
-        // Only the rules' cookies: done before the pipeline adds its own (rememberPrefix's router marker, or clearing
-        // a stale one), which always go.
-        if (result.headers.getSetCookie().length) responseHeaders.delete("set-cookie");
         rememberPrefix(request, prefix, responseHeaders);
         current = new Request(target, { method: request.method, headers: passed, body: request.body, duplex: "half" } as RequestInit);
         for (const [key, value] of result.headers) {

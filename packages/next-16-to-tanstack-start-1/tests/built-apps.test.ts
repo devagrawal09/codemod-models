@@ -3087,7 +3087,6 @@ ${extra}`;
     "package.json": manifest("static-headers-proxy"),
     "app/layout.tsx": documentLayout,
     "app/page.tsx": `export default function Page() { return <p>home</p>; }\n`,
-    // /go rewrites to the covered file, which proxy.ts sees again: a recursive rewrite that lands on a file.
     // /go rewrites to the covered file, which proxy.ts sees again: a recursive rewrite that lands on a file. /go-stop
     // rewrites to a covered file whose proxy.ts answers 200 itself (not the file). /cookie.txt: proxy.ts sets a cookie
     // of the same name as a rule's.

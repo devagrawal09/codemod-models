@@ -390,6 +390,11 @@ test("proxy.ts and header rules on one response: a continuation's headers win, a
   assert.deepEqual(withCookie.headers.getSetCookie(), ["a=proxy; Path=/"]);
   const withoutCookie = await runNextPipeline(new Request("https://example.com/a"), { config: cookieRules, proxy: () => NextResponse.next() }, () => new Response("page"));
   assert.deepEqual(withoutCookie.headers.getSetCookie(), ["a=1", "b=2"]);
+  const terminalCookie = await runNextPipeline(new Request("https://example.com/a"), {
+    config: cookieRules,
+    proxy: () => new Response("stop", { headers: { "set-cookie": "a=term; Path=/" } }),
+  }, () => new Response("page"));
+  assert.deepEqual(terminalCookie.headers.getSetCookie(), ["a=term; Path=/"]);
   // Only the rules' cookies go: the pipeline's own router marker (a prefix rewrite) and its clearing of a stale one
   // stay beside proxy.ts's cookie.
   const page = { accept: "text/html" };
