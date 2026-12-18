@@ -97,7 +97,7 @@
     "ViteConfigInput", "viteConfigText", "phaseFromViteCommand", "RUNTIME_FILES_PER_DIRECTORY",
     "RUNTIME_FILES_RAISE_CAP", "runtimeFilesLimit", "runtimeFilesLimitFlags", "runtimeFileReadsText",
     "SYNTAX_MATCHES", "inlineAssetReadsText", "JSX_IN_JS", "WORKFLOW_ONCE", "pathAliases",
-    "staticProxyEntryText", "proxyPipelineText", "serverEntryText", "NEXT_CONFIG_AT_BUILD",
+    "staticProxyEntryText", "staticHeadersEntryText", "proxyPipelineText", "serverEntryText", "NEXT_CONFIG_AT_BUILD",
     "basePathMiddlewareText", "routerText", "RSC_PROXY", "rscRequestsText", "instrumentationEntryText"
   ],
   "build-setup": [

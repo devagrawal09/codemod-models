@@ -18,6 +18,7 @@ import {
   rscRequestsText,
   runtimeFilesLimitFlags,
   serverEntryText,
+  staticHeadersEntryText,
   staticProxyEntryText,
   viteConfigText,
 } from "./build-templates.ts";
@@ -103,7 +104,7 @@ export function checkConventionFilesMoved(
       !importsFrom(server, "./start/proxy-pipeline", "{ pipeline }") && "server entry import",
       !server?.find("return runNextPipeline(request, pipeline, $NEXT);") && "server entry call",
       !importsFrom(staticEntry, "./proxy-pipeline", "{ pipeline }") && "public-file guard import",
-      !staticEntry?.find("export default staticProxy(inventory, pipeline, request);") && "public-file guard call",
+      !staticEntry?.find("export default staticProxy(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere);") && "public-file guard call",
       !hasPlugin(`${STAND_INS_DIR}/static-proxy-entry.ts`) && "Nitro registration",
     ].filter(Boolean);
     if (missing.length)
@@ -418,7 +419,8 @@ export function buildSetup(
         // after the server has taken its fetch handler, so a guard installed later would never see a
         // request (static-proxy.ts refuses to start then).
         nitroPlugins: [
-          ...(proxyFile ? [`${STAND_INS_DIR}/static-proxy-entry.ts`] : []),
+          // The public-file plugin first: static-proxy.ts with proxy.ts, else headers only (static-headers.ts).
+          proxyFile ? `${STAND_INS_DIR}/static-proxy-entry.ts` : `${STAND_INS_DIR}/static-headers-entry.ts`,
           // Wrap the public-file guard as well as the dynamic handler.
           `${STAND_INS_DIR}/forwarded-headers-nitro.ts`,
           `${STAND_INS_DIR}/runtime-env.ts`,
@@ -461,7 +463,7 @@ export function buildSetup(
         proxyPipelineText(NEXT_CONFIG_AT_BUILD, boundary),
       ),
       createFile(at(`${STAND_INS_DIR}/static-proxy-entry.ts`), staticProxyEntryText),
-    ] : []),
+    ] : [createFile(at(`${STAND_INS_DIR}/static-headers-entry.ts`), staticHeadersEntryText(NEXT_CONFIG_AT_BUILD))]),
     ...(instrumentationFile ? [createFile(
       at(INSTRUMENTATION_ENTRY),
       instrumentationEntryText(relativePath(at(INSTRUMENTATION_ENTRY), instrumentationFile)),
@@ -473,7 +475,7 @@ export function buildSetup(
     createFile(at(`${START_SRC}/router.tsx`), routerText),
   );
   written.push(
-    ...(proxyFile ? [at(`${STAND_INS_DIR}/proxy-pipeline.ts`), at(`${STAND_INS_DIR}/static-proxy-entry.ts`)] : []),
+    ...(boundary ? [at(`${STAND_INS_DIR}/proxy-pipeline.ts`), at(`${STAND_INS_DIR}/static-proxy-entry.ts`)] : [at(`${STAND_INS_DIR}/static-headers-entry.ts`)]),
     ...(instrumentationFile ? [at(INSTRUMENTATION_ENTRY)] : []),
     viteConfig,
     at(`${START_SRC}/server.ts`),

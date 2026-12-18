@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { gzipSync } from "node:zlib";
 
 
 // @ts-expect-error: a plain .mjs module without types
@@ -35,7 +36,7 @@ function viteBuild(dir: string, env: NodeJS.ProcessEnv = {}) {
   return { status: result.status, log };
 }
 
-async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void | Promise<void>, subdir?: string) {
+async function builtApp(files: Record<string, string>, check: (dir: string, log: string) => Promise<void>, beforeBuild?: (dir: string) => void | Promise<void>, subdir?: string, beforeMigration?: (dir: string) => void | Promise<void>) {
   const root = mkdtempSync(join(tmpdir(), "next-to-start-built-"));
   const dir = subdir ? join(root, subdir) : root;
   let log = "";
@@ -45,6 +46,8 @@ async function builtApp(files: Record<string, string>, check: (dir: string, log:
       writeFileSync(join(dir, path), text);
     }
     run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+    // The fixture as a Next.js app, before it's migrated (Next beside the migration).
+    if (beforeMigration) await beforeMigration(dir);
     if (beforeBuild) {
       migrateFixture(dir);
       await beforeBuild(dir);
@@ -2788,6 +2791,364 @@ test("a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start agai
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// next.config headers() reach public files as on Next.js 16.2 (measured on macOS; tests/tools/static-headers/): every
+// matching rule on every answer the static server gives for a file (GET, HEAD, a 304 for either validator, a Range
+// answer, a directory's index, an escaped spelling, a precompressed variant, a build asset), a rule's Cache-Control
+// winning and Next.js's public, max-age=0 otherwise, has/missing deciding on the request a page would see (no internal
+// header a client sends), every Set-Cookie, Vary merged. Headers only: what describes the bytes (ETag, Content-Length,
+// -Range, -Encoding) stays the static server's, and an app's own answer is never taken for a file's. An app without
+// proxy.ts on the built server (with and without basePath), an isolated .output and vite dev (with and without
+// basePath); a file proxy.ts covers keeps its own metadata.
+test("next.config headers() reach public files and build assets, as on Next.js: built, an isolated .output and vite dev", options, async () => {
+  const logo = `<svg xmlns="http://www.w3.org/2000/svg"/>\n`;
+  const banner = "PNG-0123456789";
+  const big = "BIG-".repeat(200);
+  const rules = (extra: string) => `  async headers() {
+    return [
+      { source: "/:path*", headers: [{ key: "x-sec", value: "on" }, { key: "X-Frame-Options", value: "DENY" }, { key: "Set-Cookie", value: "a=1" }] },
+      { source: "/:path*", headers: [{ key: "Set-Cookie", value: "b=2" }] },
+      { source: "/logo.svg", headers: [{ key: "Cache-Control", value: "public, max-age=123" }, { key: "ETag", value: '"rule"' }, { key: "Content-Length", value: "1" }, { key: "Content-Encoding", value: "x-rule-encoding" }, { key: "Vary", value: "x-rule" }] },
+      { source: "/secret.txt", headers: [{ key: "ETag", value: '"rule"' }, { key: "Content-Length", value: "1" }] },
+      { source: "/logo.svg", has: [{ type: "cookie", key: "session" }], headers: [{ key: "x-variant", value: "signed-in" }] },
+      { source: "/logo.svg", has: [{ type: "header", key: "x-next-path-prefix" }], headers: [{ key: "x-forged", value: "yes" }] },
+      // A required header a cookie fills: a value no response can carry fails the request, as Next.js does.
+      { source: "/:path*", has: [{ type: "cookie", key: "who" }], headers: [{ key: "x-who", value: ":who" }] },
+      // An exact rule on an escaped name, and a capture.
+      { source: "/%20lead.txt", headers: [{ key: "x-exact", value: "lead" }] },
+      { source: "/:file", headers: [{ key: "x-file", value: ":file" }] },
+      // A source cache rule on a rewrite's source (the proxy app's /go).
+      { source: "/go", headers: [{ key: "Cache-Control", value: "public, max-age=600" }] },
+      // A numeric param in a key: a dynamic name, not sent (a warning), never a build failure.
+      { source: "/n/(.*)", headers: [{ key: "x-:0", value: "1" }, { key: "x-numeric", value: "1" }] },
+    ];
+  },
+${extra}`;
+  const rewrites = `  async rewrites() {\n    return [{ source: "/alias.svg", destination: "/logo.svg" }];\n  },\n`;
+  const app = (basePath: string) => ({
+    "package.json": manifest("static-headers"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": `"use client";\nexport default function Page() { return <p>home</p>; }\n`,
+    // An app answer with a file's look (an ETag, no Cache-Control): never taken for a file's.
+    "app/tagged/route.ts": `export function GET() { return new Response("app", { headers: { etag: '"same"' } }); }\n`,
+    "next.config.mjs": `export default {\n${basePath ? `  basePath: "${basePath}",\n` : ""}${rules(rewrites)}};\n`,
+    "public/logo.svg": logo,
+    "public/banner.png": banner,
+    "public/big.txt": big,
+    "public/docs/index.html": "<!doctype html><p>docs</p>\n",
+    "public/ruled.txt": "RULED\n",
+    "public/early.txt": "THE-FILE\n",
+    // Real files the router has no path for: a name that starts, and one that ends, with a space.
+    "public/ lead.txt": "LEAD\n",
+    "public/trail.txt ": "TRAIL\n",
+  });
+  const spaced = ["/%20lead.txt", "/trail.txt%20"];
+  // What Next.js answers for those, measured on the same fixture before it's migrated.
+  type SpacedSeen = { status: number; body: string; sec: string | null; exact: string | null; file: string | null };
+  const spacedSeen = (response: Response, body: string): SpacedSeen =>
+    ({ status: response.status, body, sec: response.headers.get("x-sec"), exact: response.headers.get("x-exact"), file: response.headers.get("x-file") });
+  const nextSpaced = new Map<string, SpacedSeen>();
+  const nextFailed = new Map<string, string>();
+  // What a client gets for a request whose configured header can't be sent: a status, or a broken connection (Next.js
+  // throws ERR_INVALID_CHAR writing it). Raw, uncompressed, so a cut-off body shows as what it is.
+  const failedAnswer = (origin: string, path: string) =>
+    new Promise<string>((done) => {
+      const req = get(new URL(path, origin), { headers: { cookie: "who=%E6%9D%B1", "accept-encoding": "identity" }, timeout: 15000 }, (response) => {
+        let bytes = 0;
+        response.on("data", (chunk: Buffer) => { bytes += chunk.length; });
+        response.on("end", () => done(`${response.statusCode}${response.headers["x-who"] === undefined ? "" : " with x-who"}`));
+        response.on("error", (error: NodeJS.ErrnoException) => done(`${response.statusCode} then ${error.code ?? error.message} after ${bytes} bytes`));
+        response.on("aborted", () => done(`${response.statusCode} then aborted after ${bytes} bytes`));
+      });
+      req.on("timeout", () => req.destroy(new Error("timeout")));
+      req.on("error", (error: NodeJS.ErrnoException) => done(`no response: ${error.code ?? error.message}`));
+    });
+  const measureNext = async (dir: string) => {
+    run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+    await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, async (origin: string) => {
+      for (const path of spaced) {
+        const { response, body } = await fetchFile(origin, path);
+        nextSpaced.set(path, spacedSeen(response, body));
+      }
+      for (const path of ["/", "/logo.svg"]) nextFailed.set(path, await failedAnswer(origin, path));
+      console.log("Next 16.2: a header a cookie fills with a value no response can carry:", JSON.stringify(Object.fromEntries(nextFailed)));
+    });
+  };
+  // The precompressed variant, real gzip bytes (fixture files are text); and a Nitro route rule that answers before the
+  // static handler at a public file's URL (an earlier responder).
+  const addGzip = (base: string) => (dir: string) => {
+    writeFileSync(join(dir, "public/big.txt.gz"), gzipSync(big));
+    const vite = join(dir, "vite.config.ts");
+    const text = readFileSync(vite, "utf8");
+    // An earlier responder that answers 200 at a public file's URL, with a file's look: a Nitro plugin over the server.
+    writeFileSync(join(dir, "src/start/early.ts"), 'import { definePlugin } from "nitro";\nexport default definePlugin((nitro) => {\n  const fetch = nitro.fetch;\n  nitro.fetch = (request) => (new URL(request.url).pathname.endsWith("/early.txt") ? new Response("EARLY", { headers: { etag: \'"same"\' } }) : fetch(request));\n});\n');
+    // The formatter may have respaced and requoted the call: matched loosely.
+    assert.match(text, /nitro\(\{\s*/);
+    const routed = text.replace(/nitro\(\{\s*/, (start) => `${start}routeRules: { "/ruled.txt": { redirect: "${base}/logo.svg" } }, `);
+    assert.match(routed, /plugins: \[\s*['"]/);
+    writeFileSync(vite, routed.replace(/plugins: \[(\s*)(['"])/, (_all, space: string, quote: string) => `plugins: [${space}${quote}./src/start/early.ts${quote}, ${quote}`));
+  };
+  const fetchFile = async (origin: string, path: string, init: RequestInit = {}) => {
+    const response = await fetch(origin + path, { redirect: "manual", ...init });
+    return { response, body: init.method === "HEAD" ? "" : await response.text() };
+  };
+  const ruledAlways = (where: string, response: Response) => {
+    assert.deepEqual([response.headers.get("x-sec"), response.headers.get("x-frame-options")], ["on", "DENY"], `${where}: the rules`);
+    const cookies = response.headers.getSetCookie().map((line) => line.split(";")[0]);
+    assert.deepEqual(cookies.filter((c) => c === "a=1" || c === "b=2").sort(), ["a=1", "b=2"], `${where}: every Set-Cookie, once`);
+  };
+  // vite dev's known gap (measured): Nitro's dev middleware serves a public file whose extension isn't on its asset
+  // list (nitro's ASSET_EXT_RE: .txt, .html, .json...) itself, before Vite's public-file middleware, so it gets no
+  // rules there. Logged, not asserted, until fixed.
+  const devGaps: string[] = [];
+  const NITRO_DEV_ASSET_EXT = /^(?:[jt]sx?|mjs|cjs|css|s[ac]ss|less|styl|vue|svelte|astro|mdx?|map|wasm|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|wav|ogg|m4a)$/i;
+  const check = async (where: string, origin: string, base: string, mode: "built" | "dev") => {
+    // In vite dev, a file Nitro's dev middleware takes (its extension isn't on Nitro's asset list) is a known gap.
+    const ruled = (label: string, response: Response) => {
+      const ext = new URL(response.url).pathname.replace(/%20$/, "").match(/\.([a-z0-9]+)$/i)?.[1] ?? "";
+      if (mode === "dev" && !NITRO_DEV_ASSET_EXT.test(ext) && response.headers.get("x-sec") === null) devGaps.push(label);
+      else ruledAlways(label, response);
+    };
+    // GET: the rules; the rule's Cache-Control; the file's own ETag, length and encoding; Vary merged.
+    const got = await fetchFile(origin, `${base}/logo.svg`);
+    ruled(`${where} GET`, got.response);
+    assert.deepEqual([got.response.status, got.body], [200, logo], `${where}: the file`);
+    assert.equal(got.response.headers.get("cache-control"), "public, max-age=123", `${where}: a rule's Cache-Control wins`);
+    const etag = got.response.headers.get("etag");
+    const modified = got.response.headers.get("last-modified");
+    assert.ok(etag && etag !== '"rule"', `${where}: the file's ETag (${etag})`);
+    assert.ok(modified, `${where}: Last-Modified`);
+    assert.notEqual(got.response.headers.get("content-encoding"), "x-rule-encoding", `${where}: no rule's Content-Encoding`);
+    const length = got.response.headers.get("content-length");
+    if (length !== null) assert.equal(Number(length), Buffer.byteLength(logo), `${where}: the file's length`);
+    const vary = got.response.headers.get("vary") ?? "";
+    assert.match(vary, /x-rule/i, `${where}: the rule's Vary`);
+    // HEAD: the same headers, no body.
+    const head = await fetchFile(origin, `${base}/logo.svg`, { method: "HEAD" });
+    ruled(`${where} HEAD`, head.response);
+    assert.equal(head.response.headers.get("etag"), etag, `${where} HEAD`);
+    // Real 304s, for either validator: the rules, and the same Vary as the 200 (Nitro and Vite send no ETag on one).
+    // If-Modified-Since a second after Last-Modified: Nitro compares against the file's mtime in milliseconds, so its
+    // own Last-Modified (whole seconds) gets a 200 (logged below; a difference from Next.js, README).
+    if (mode === "built") {
+      const own = await fetchFile(origin, `${base}/logo.svg`, { headers: { "if-modified-since": modified ?? "" } });
+      console.log(`If-Modified-Since = Last-Modified, ${where}:`, own.response.status);
+    }
+    const later = modified ? new Date(Date.parse(modified) + 1000).toUTCString() : "";
+    for (const [name, value] of [["if-none-match", etag], ["if-modified-since", later]] as const) {
+      if (mode === "dev" && name === "if-modified-since") continue; // vite dev's file server answers If-None-Match only
+      const notModified = await fetchFile(origin, `${base}/logo.svg`, { headers: { [name]: value ?? "" } });
+      assert.equal(notModified.response.status, 304, `${where}: ${name}`);
+      ruled(`${where} 304 (${name})`, notModified.response);
+      assert.equal(notModified.response.headers.get("vary") ?? "", vary, `${where}: 304's Vary is the 200's`);
+    }
+    // Ranges: vite dev's file server answers 206 and 416; the built server sends the whole file (a listed difference).
+    const range = await fetchFile(origin, `${base}/banner.png`, { headers: { range: "bytes=0-3" } });
+    const unsatisfiable = await fetchFile(origin, `${base}/banner.png`, { headers: { range: "bytes=100-200" } });
+    if (mode === "dev") {
+      assert.deepEqual([range.response.status, range.response.headers.get("content-range"), range.body], [206, `bytes 0-3/${banner.length}`, banner.slice(0, 4)], `${where}: 206`);
+      assert.deepEqual([unsatisfiable.response.status, unsatisfiable.response.headers.get("content-range")], [416, `bytes */${banner.length}`], `${where}: 416`);
+    } else {
+      assert.deepEqual([range.response.status, range.body, range.response.headers.get("content-range")], [200, banner, null], `${where}: the whole file`);
+      assert.deepEqual([unsatisfiable.response.status, unsatisfiable.body], [200, banner], `${where}: the whole file`);
+    }
+    ruled(`${where} Range`, range.response);
+    ruled(`${where} unsatisfiable Range`, unsatisfiable.response);
+    // Identity and precompressed: the bytes and encoding the server chose, the rules on both.
+    const identity = await fetch(`${origin}${base}/big.txt`, { headers: { "accept-encoding": "identity" } });
+    assert.deepEqual([identity.status, identity.headers.get("content-encoding"), await identity.text()], [200, null, big], `${where}: identity`);
+    ruled(`${where} identity`, identity);
+    const gzipped = await fetchFile(origin, `${base}/big.txt`, { headers: { "accept-encoding": "gzip" } });
+    if (mode === "built") assert.equal(gzipped.response.headers.get("content-encoding"), "gzip", `${where}: Nitro's precompressed variant`);
+    assert.deepEqual([gzipped.response.status, gzipped.body], [200, big], `${where}: the file's bytes, decoded`);
+    ruled(`${where} gzip`, gzipped.response);
+    const direct = await fetch(`${origin}${base}/big.txt.gz`, { headers: { "accept-encoding": "identity" } });
+    assert.equal(direct.status, 200, `${where}: the .gz file itself`);
+    await direct.arrayBuffer();
+    ruled(`${where} .gz`, direct);
+    // has decides on the request a page would see: a cookie counts; a client-sent internal header doesn't.
+    const signedIn = await fetchFile(origin, `${base}/logo.svg`, { headers: { cookie: "session=1" } });
+    assert.equal(signedIn.response.headers.get("x-variant"), "signed-in", where);
+    assert.equal(got.response.headers.get("x-variant"), null, where);
+    assert.doesNotMatch(signedIn.response.headers.get("vary") ?? "", /cookie/i, `${where}: no Vary: Cookie, as on Next.js`);
+    const forged = await fetchFile(origin, `${base}/logo.svg`, { headers: { "x-next-path-prefix": "/admin" } });
+    assert.equal(forged.response.headers.get("x-forged"), null, `${where}: an internal header a client sent decides nothing`);
+    // A directory's index, and a build asset the page loads.
+    const index = await fetchFile(origin, `${base}/docs/index.html`);
+    ruled(`${where} index.html`, index.response);
+    if (mode === "built") {
+      const directory = await fetchFile(origin, `${base}/docs/`);
+      assert.equal(directory.response.status, 200, `${where}: /docs/`);
+      ruled(`${where} /docs/`, directory.response);
+      const html = (await fetchFile(origin, base || "/")).body;
+      const asset = /\/(?:[^"'\s]*\/)?(?:assets|_next\/static)\/[^"'\s]+\.js/.exec(html)?.[0];
+      assert.ok(asset, `${where}: a build asset on the page`);
+      for (const method of ["GET", "HEAD"]) {
+        const built = await fetchFile(origin, asset, { method });
+        assert.equal(built.response.status, 200, `${where} ${method} ${asset}`);
+        ruled(`${where} ${method} ${asset}`, built.response);
+      }
+    }
+    // An escaped spelling: the file (with the rules, matched on its one spelling) or a redirect to its one spelling.
+    const escaped = await fetchFile(origin, `${base}/%6Cogo.svg`);
+    if (escaped.response.status === 200) {
+      assert.equal(escaped.body, logo, `${where} /%6Cogo.svg`);
+      ruled(`${where} /%6Cogo.svg`, escaped.response);
+      assert.equal(escaped.response.headers.get("cache-control"), "public, max-age=123", `${where} /%6Cogo.svg`);
+    } else assert.deepEqual([escaped.response.status, escaped.response.headers.get("location")], [308, `${base}/logo.svg`], `${where}: /%6Cogo.svg`);
+    // A next.config rewrite to a public file, in an app without proxy.ts: the app's 404 (Next.js serves the file; a
+    // listed difference, as before this change: the reachability replay); a missing file is the app's 404; both get the
+    // rules once.
+    const alias = await fetchFile(origin, `${base}/alias.svg`);
+    assert.equal(alias.response.status, 404, `${where}: /alias.svg`);
+    assert.doesNotMatch(alias.body, /<svg xmlns/, `${where}: /alias.svg`);
+    ruled(`${where} /alias.svg`, alias.response);
+    const missing = await fetchFile(origin, `${base}/nope.png`);
+    assert.equal(missing.response.status, 404, `${where}: /nope.png`);
+    assert.doesNotMatch(missing.body, /PNG-|<svg/, `${where}: /nope.png`);
+    ruled(`${where} /nope.png`, missing.response);
+    // An app's own answers: a route that looks like a file (an ETag), and a POST to a file's URL. The page pipeline's
+    // rules, as on Next.js, but nothing of a file's: no public, max-age=0, its own ETag, its own body.
+    const tagged = await fetchFile(origin, `${base}/tagged`);
+    assert.deepEqual([tagged.response.status, tagged.body, tagged.response.headers.get("etag")], [200, "app", '"same"'], `${where}: /tagged`);
+    assert.notEqual(tagged.response.headers.get("cache-control"), "public, max-age=0", `${where}: /tagged isn't a file`);
+    const posted = await fetchFile(origin, `${base}/logo.svg`, { method: "POST" });
+    assert.notEqual(posted.response.status, 200, `${where}: POST /logo.svg`);
+    assert.notEqual(posted.body, logo, `${where}: POST /logo.svg`);
+    if (mode === "built") {
+      // An earlier responder at a public file's URL (a Nitro route rule): its answer, untouched by the static rules.
+      const ruledFile = await fetchFile(origin, `${base}/ruled.txt`);
+      assert.ok([301, 302, 307, 308].includes(ruledFile.response.status), `${where}: the route rule answers (${ruledFile.response.status})`);
+      assert.deepEqual([ruledFile.response.headers.get("x-sec"), ruledFile.response.headers.getSetCookie()], [null, []], `${where}: the route rule's answer isn't the file's`);
+      // One that answers 200 with an ETag at a file's URL: its answer, nothing of the file's rules.
+      const early = await fetchFile(origin, `${base}/early.txt`);
+      assert.deepEqual([early.response.status, early.body, early.response.headers.get("etag")], [200, "EARLY", '"same"'], `${where}: the earlier responder`);
+      assert.deepEqual([early.response.headers.get("x-sec"), early.response.headers.get("cache-control"), early.response.headers.getSetCookie()], [null, null, []], `${where}: /early.txt untouched`);
+    }
+    // A required header a request fills with bytes no response can carry: never answered without it. The page and the
+    // file answer as Next.js does (its status, measured on the same fixture); a Latin-1 value is sent.
+    if (!base)
+      for (const path of ["/", "/logo.svg"]) {
+        const ours = await failedAnswer(origin, path);
+        console.log(`a header that can't be sent, ${where} ${path}:`, JSON.stringify({ next: nextFailed.get(path), ours }));
+        assert.equal(ours, nextFailed.get(path), `${where} ${path}: a header that can't be sent, as Next.js answers`);
+      }
+    // The failed answer is never cached, and the URL answers normally for the next request.
+    for (const path of [base || "/", `${base}/logo.svg`]) {
+      const bad = await fetchFile(origin, path, { headers: { cookie: "who=%E6%9D%B1" } });
+      assert.deepEqual([bad.response.status, bad.response.headers.get("cache-control"), bad.response.headers.get("x-sec")], [500, "no-store", null], `${where} ${path}: the failure isn't cacheable`);
+      const clean = await fetchFile(origin, path);
+      assert.equal(clean.response.status, 200, `${where} ${path}: a clean request after it`);
+      ruled(`${where} ${path} after a failure`, clean.response);
+      assert.notEqual(clean.response.headers.get("cache-control"), "no-store", `${where} ${path}`);
+    }
+    // A numeric-param key isn't sent; the rule's other header is.
+    const numbered = await fetchFile(origin, `${base}/n/abc`);
+    assert.deepEqual([numbered.response.headers.get("x-abc"), numbered.response.headers.get("x-numeric")], [null, "1"], `${where}: x-:0`);
+    const latin = await fetchFile(origin, `${base}/logo.svg`, { headers: { cookie: "who=caf%C3%A9" } });
+    assert.deepEqual([latin.response.status, latin.response.headers.get("x-who")], [200, "café"], `${where}: a Latin-1 value`);
+    // A real file whose name the router has no path for: what Next.js answers (status, bytes, the catch-all rule).
+    if (!base && mode === "built")
+      for (const path of spaced) {
+        const ours = await fetchFile(origin, path);
+        assert.deepEqual(spacedSeen(ours.response, ours.body), nextSpaced.get(path), `${where} ${path}, Next.js beside it`);
+      }
+  };
+  for (const base of ["", "/base"]) {
+    await builtApp(app(base), async (dir) => {
+      await withBuiltServer(dir, { framework: "start" }, (origin: string) => check(`built${base}`, origin, base, "built"));
+      await withBuiltServer(dir, { framework: "dev" }, (origin: string) => check(`vite dev${base}`, origin, base, "dev"));
+      if (base) return;
+      const copy = mkdtempSync(join(tmpdir(), "static-headers-output-"));
+      try {
+        cpSync(join(dir, ".output"), join(copy, ".output"), { recursive: true });
+        await withBuiltServer(copy, { framework: "start" }, (origin: string) => check("isolated .output", origin, base, "built"));
+      } finally {
+        rmSync(copy, { recursive: true, force: true });
+      }
+    }, addGzip(base), undefined, base ? undefined : measureNext);
+  }
+  console.log("vite dev gaps (no rules on these):", JSON.stringify(devGaps));
+  // A file proxy.ts covers: answered by the migration's own file server, with its own ETag and length, never a rule's.
+  let nextCookies: Record<string, string[]> = {};
+  // Continuation (/cookie.txt), terminal (/term-cookie) and recursive (/go-cookie): each measured on Next.js.
+  const cookiesOn = async (origin: string) => {
+    const out: Record<string, string[]> = {};
+    for (const path of ["/cookie.txt", "/term-cookie", "/go-cookie"]) {
+      const response = await fetch(`${origin}${path}`);
+      await response.arrayBuffer();
+      out[path] = response.headers.getSetCookie();
+    }
+    return out;
+  };
+
+  await builtApp({
+    "package.json": manifest("static-headers-proxy"),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": `export default function Page() { return <p>home</p>; }\n`,
+    // /go rewrites to the covered file, which proxy.ts sees again: a recursive rewrite that lands on a file.
+    // /go rewrites to the covered file, which proxy.ts sees again: a recursive rewrite that lands on a file. /go-stop
+    // rewrites to a covered file whose proxy.ts answers 200 itself (not the file). /cookie.txt: proxy.ts sets a cookie
+    // of the same name as a rule's.
+    "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";
+export function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (path === "/go") return NextResponse.rewrite(new URL("/secret.txt", request.url));
+  if (path === "/go-stop") return NextResponse.rewrite(new URL("/stop.txt", request.url));
+  if (path === "/stop.txt") return new Response("PROXY-STOP", { status: 200 });
+  // Terminal: proxy.ts answers itself with a cookie. Recursive: a rewrite onto /cookie.txt, whose run sets a=proxy.
+  if (path === "/term-cookie") return new Response("TERM", { headers: { "set-cookie": "a=term; Path=/" } });
+  if (path === "/go-cookie") return NextResponse.rewrite(new URL("/cookie.txt", request.url));
+  const response = NextResponse.next();
+  if (path === "/cookie.txt") response.cookies.set("a", "proxy");
+  return response;
+}
+export const config = { matcher: ["/secret.txt", "/go", "/go-stop", "/stop.txt", "/cookie.txt", "/term-cookie", "/go-cookie"] };
+`,
+    "public/stop.txt": "STOP-FILE\n",
+    "public/cookie.txt": "COOKIE-FILE\n",
+    "next.config.mjs": `export default {\n${rules("")}};\n`,
+    "public/secret.txt": "SECRET-FILE\n",
+  }, async (dir) => {
+    for (const [mode, framework] of [["built", "start"], ["vite dev", "dev"]] as const)
+      await withBuiltServer(dir, { framework }, async (origin: string) => {
+        const file = await fetchFile(origin, "/secret.txt");
+        assert.deepEqual([file.response.status, file.body], [200, "SECRET-FILE\n"], `${mode}: the covered file`);
+        ruledAlways(`${mode} covered`, file.response);
+        const etag = file.response.headers.get("etag");
+        assert.ok(etag && etag !== '"rule"', `${mode}: its own ETag (${etag})`);
+        const length = file.response.headers.get("content-length");
+        if (length !== null) assert.equal(length, String(Buffer.byteLength("SECRET-FILE\n")), `${mode}: its own length`);
+        const notModified = await fetchFile(origin, "/secret.txt", { headers: { "if-none-match": etag ?? "" } });
+        assert.equal(notModified.response.status, 304, `${mode}: covered 304`);
+        ruledAlways(`${mode} covered 304`, notModified.response);
+        // A bad value on the rewrite: a no-store 500, never the source's public Cache-Control; then a clean request.
+        const badGo = await fetchFile(origin, "/go", { headers: { cookie: "who=%E6%9D%B1" } });
+        assert.deepEqual([badGo.response.status, badGo.response.headers.get("cache-control"), badGo.body], [500, "no-store", ""], `${mode}: /go with a bad value`);
+        const rewritten = await fetchFile(origin, "/go");
+        assert.deepEqual([rewritten.response.status, rewritten.body], [200, "SECRET-FILE\n"], `${mode}: /go lands on the file`);
+        ruledAlways(`${mode} /go`, rewritten.response);
+        assert.equal(rewritten.response.headers.get("etag"), etag, `${mode}: /go keeps the file's ETag`);
+        const rewrittenLength = rewritten.response.headers.get("content-length");
+        if (rewrittenLength !== null) assert.equal(rewrittenLength, String(Buffer.byteLength("SECRET-FILE\n")), `${mode}: /go keeps its length`);
+        // A covered destination whose proxy.ts answers 200 itself: that answer, with the rules as an app response gets
+        // them, never a file's (no public, max-age=0).
+        const stopped = await fetchFile(origin, "/go-stop");
+        assert.deepEqual([stopped.response.status, stopped.body], [200, "PROXY-STOP"], `${mode}: /go-stop`);
+        assert.equal(stopped.response.headers.get("x-sec"), "on", `${mode}: /go-stop's rules`);
+        assert.notEqual(stopped.response.headers.get("cache-control"), "public, max-age=0", `${mode}: /go-stop isn't a file`);
+        // A rule's cookie and proxy.ts's of the same name: as Next.js sends them.
+        const cookies = await cookiesOn(origin);
+        console.log(`same-name cookies, ${mode}:`, JSON.stringify({ next: nextCookies, ours: cookies }));
+        assert.deepEqual(cookies, nextCookies, `${mode}: rule cookies with proxy.ts's (continuation, terminal, recursive), as on Next.js`);
+      });
+  }, undefined, undefined, async (dir) => {
+    run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+    await withBuiltServer(dir, { framework: "next", exactNextNetwork: true }, async (origin: string) => {
+      nextCookies = await cookiesOn(origin);
+    });
+  });
 });
 
 /** Every file under `dir`. */

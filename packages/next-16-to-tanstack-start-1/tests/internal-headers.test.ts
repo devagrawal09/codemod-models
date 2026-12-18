@@ -29,6 +29,7 @@ const CLIENT_OR_RESPONSE: Record<string, string> = {
   "if-none-match": "pages API conditional responses",
   "cache-control": "pages API conditional requests (no-cache), or read from a server function response",
   location: "read from a response (a redirect), not a request",
+  vary: "read from a response (the static server's, merged with a rule's), not a request",
 };
 
 /** The header names a stand-in reads: x.headers.get/has(NAME), getRequestHeader(NAME), x.headers[NAME]. */
@@ -162,4 +163,21 @@ test("internal header names match whatever case or spelling the client sends", (
   for (const name of ["x-next-path-prefix", "X-Next-Path-Prefix", "X-NEXT-ORIGINAL-COOKIE", "x-middleware-rewrite", "X-Middleware-Request-X-User"])
     assert.ok(isInternalRequestHeader(name), name);
   for (const name of ["x-next-to-start-page", "x-nextjs-data", "cookie", "x-pathname", "x-next-path-prefix-x"]) assert.ok(!isInternalRequestHeader(name), name);
+});
+
+// next.config's header rules can match a request header (has/missing): the one function that matches them strips
+// the pipeline's internal headers itself, so a page, a static file or any future caller matches rules on the request
+// a client could actually send, never on a forged internal header.
+test("the header-rule matcher strips internal headers itself, whoever calls it", () => {
+  const source = readFileSync(new URL("../stand-ins/next/request.ts", import.meta.url), "utf8");
+  const start = source.indexOf("function ruleHeadersFrom(");
+  assert.ok(start >= 0, "ruleHeadersFrom is in request.ts");
+  // The async one only hands its rules to it.
+  const outer = source.slice(source.indexOf("async function ruleHeaders("), start);
+  assert.match(outer, /return ruleHeadersFrom\(/);
+  assert.doesNotMatch(outer, /matchRuleParts/);
+  const body = source.slice(start, source.indexOf("\n}\n", start));
+  assert.match(body, /const seen = new Request\(url, \{ method: request\.method, headers: withoutHint\(withoutInternalHeaders\(request\.headers\), true\) \}\);/, "it builds the stripped request first");
+  assert.doesNotMatch(body, /matchRuleParts\(rule, request,/, "and matches only on that one");
+  assert.match(body, /matchRuleParts\(rule, seen,/);
 });

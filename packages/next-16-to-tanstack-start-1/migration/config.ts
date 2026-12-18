@@ -1129,7 +1129,7 @@ export function paramHeaderKeyFlags(root: SgNode, file: string): { file: string;
     .findAll({ rule: { kind: "pair" } })
     .filter((pair) => {
       const value = pair.field("value");
-      return pair.field("key")?.text().replace(/^["']|["']$/g, "") === "key" && (value?.kind() === "string" || value?.kind() === "template_string") && /:[A-Za-z_]/.test(value.text()) && inHeaders(pair);
+      return pair.field("key")?.text().replace(/^["']|["']$/g, "") === "key" && (value?.kind() === "string" || value?.kind() === "template_string") && /:\w/.test(value.text()) && inHeaders(pair);
     })
     .map((pair) => ({ file, line: pair.range().start.line + 1, why: PARAM_HEADER_KEY_GAP }));
 }

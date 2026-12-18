@@ -227,8 +227,9 @@ function sourceAsRouterReads(source: string): string {
 }
 
 /** A rule's params, by where they come from: its source (the path) and its has items. Null when it doesn't match. */
-function matchRuleParts(rule: Matchable, request: Request, url: URL, pathname: string): { path: Record<string, string>; has: Record<string, string> } | null {
-  const { regex } = compileSource(sourceAsRouterReads(rule.source));
+function matchRuleParts(rule: Matchable, request: Request, url: URL, pathname: string, raw = false): { path: Record<string, string>; has: Record<string, string> } | null {
+  // `raw`: a path as it was sent (a file name the router has no path for), matched against the source as written.
+  const { regex } = compileSource(raw ? rule.source : sourceAsRouterReads(rule.source));
   const match = regex.exec(pathname);
   if (!match) return null;
   const has = hasParams(request, url, rule.has, rule.missing);
@@ -255,8 +256,9 @@ function headerParams({ path, has }: { path: Record<string, string>; has: Record
 }
 
 /** Whether a header rule's key has a param in it (`:name`), which Next.js fills from the request. */
+/** A header key with a param in it (`x-:name`, or a numeric one, `x-:0`): a name a request would choose. */
 function keyHasParam(key: string): boolean {
-  return /:[A-Za-z_]/.test(key);
+  return /:\w/.test(key);
 }
 
 const warnedParamKeys = new Set<string>();
@@ -319,14 +321,25 @@ function rewriteList(rewrites: Rewrites | undefined, phase: "beforeFiles" | "aft
   return rewrites[phase] ?? [];
 }
 
+/**
+ * The responses the public-file server (the bound assets.serve) gave: a file's answer, known by who made it, never by
+ * its status (a proxy.ts can answer 200 itself). Server-side only; every re-wrap of one (withHeaders,
+ * withStaticHeaders) carries the mark, so a rewrite's run can tell what its destination was.
+ */
+const servedFiles = new WeakSet<Response>();
+const carryMark = (from: Response, to: Response): Response => {
+  if (servedFiles.has(from)) servedFiles.add(to);
+  return to;
+};
+
 function withHeaders(response: Response, headers: Headers, preferResponse = false): Response {
-  if (![...headers.keys()].length) return response;
+  if (![...headers.keys()].length || ruleErrors.has(response)) return response;
   const merged = new Headers(response.headers);
   for (const [key, value] of headers) {
     if (key === "set-cookie") merged.append(key, value);
     else if (!preferResponse || !merged.has(key)) merged.set(key, value);
   }
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
+  return carryMark(response, new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged }));
 }
 
 /** Next's request router, not NextResponse.redirect itself, rewrites proxy redirects at the wire. */
@@ -455,6 +468,174 @@ export function basePathSlashLocation(
   return target.replace(/^\/+/, "/") + url.search;
 }
 
+/**
+ * next.config's headers() rules for a request: the headers every matching rule sets, matched against `path`
+ * (requestPath's form of the request's path) without the basePath (a rule with `basePath: false` aside). One
+ * function for pages and static files, so the two can't drift.
+ */
+async function ruleHeaders(request: Request, url: URL, path: string, config: NextConfig): Promise<Headers> {
+  return ruleHeadersFrom((await config.headers?.()) ?? [], request, url, path, config);
+}
+
+/** A rule's header that couldn't be set: logged by the rule's source and the key (a value may hold a secret). */
+/** A header name a response can carry (RFC 9110's token). */
+export function validHeaderName(name: string): boolean {
+  return /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name);
+}
+
+/** A header value Node.js will send (its checkInvalidHeaderChar: tab, visible ASCII, Latin-1). */
+export function validHeaderValue(value: string): boolean {
+  return !/[^\t\x20-\x7e\x80-\xff]/.test(value);
+}
+
+/**
+ * A matched rule's header that can't be sent (a value a param filled with bytes no response can carry): the
+ * request fails, as on Next.js, rather than answer without a header the app configured. Names the rule and the key,
+ * never the value.
+ */
+export class HeaderRuleError extends Error {
+  readonly source: string;
+  readonly key: string;
+  constructor(source: string, key: string) {
+    super(`next.config headers(): the rule for ${JSON.stringify(source)} matched, but its "${key}" header can't be sent with this request's values`);
+    this.name = "HeaderRuleError";
+    this.source = source;
+    this.key = key;
+  }
+}
+
+/**
+ * The answer when a configured header can't be sent: a 500, as on Next.js, that no cache may keep (one request's bad
+ * value must not leave a cached error at the URL for everyone). It never takes headers from a rule, a rewrite's
+ * source or a merge (withHeaders and withStaticHeaders give it back as it is).
+ */
+const ruleErrors = new WeakSet<Response>();
+export function ruleErrorResponse(): Response {
+  const response = new Response(null, { status: 500, headers: { "cache-control": "no-store" } });
+  ruleErrors.add(response);
+  return response;
+}
+
+const reportedRules = new Set<string>();
+/** Logs a HeaderRuleError once per rule and key, however many requests hit it. */
+export function reportHeaderRule(error: HeaderRuleError): void {
+  const id = `${error.source}\0${error.key}`;
+  if (reportedRules.has(id) || reportedRules.size > 100) return;
+  reportedRules.add(id);
+  console.error(`[next-to-start] ${error.message} (answered 500; logged once)`);
+}
+
+/** The rules next.config's headers() gives (baked at build). */
+export type HeaderRules = Awaited<ReturnType<NonNullable<NextConfig["headers"]>>>;
+
+/** ruleHeaders on rules already in hand: synchronous, for a static server's head (static-headers*.ts). */
+function ruleHeadersFrom(rules: HeaderRules, request: Request, url: URL, path: string, config: NextConfig, raw = false): Headers {
+  // The rules read the request as a page's do: without the pipeline's internal headers or the page hint, which a
+  // client can't send (internal-headers.ts). Done here, so no caller can match rules on a forged one.
+  const seen = new Request(url, { method: request.method, headers: withoutHint(withoutInternalHeaders(request.headers), true) });
+  const headers = new Headers();
+  for (const rule of rules) {
+    const source = rule.basePath === false ? path : insideBase(path, config.basePath);
+    const parts = source === null ? null : matchRuleParts(rule, seen, url, source, raw);
+    const params = parts && headerParams(parts);
+    if (params)
+      for (const { key, value } of rule.headers) {
+        // A key with a param in it (`x-:name`) would let a request choose the header's name (Next.js fills it):
+        // that header isn't sent, the rule's others are.
+        if (keyHasParam(key)) warnParamKey(rule.source, key);
+        else {
+          // Every name and written value was checked when the app was built (next-config-at-build.ts); a value a param
+          // filled with bytes no response can carry fails the request (HeaderRuleError), never drops the header.
+          const filled = fill(value, params);
+          if (!validHeaderName(key) || !validHeaderValue(filled)) throw new HeaderRuleError(rule.source, key);
+          // Every Set-Cookie a rule gives is sent, as on Next.js; another header's last value wins.
+          if (key.toLowerCase() === "set-cookie") headers.append(key, filled);
+          else headers.set(key, filled);
+        }
+      }
+  }
+  return headers;
+}
+
+/**
+ * next.config's headers() for a public file or build asset the static server answered, as Next.js applies them to
+ * every response: the same rules, on the same request a page's are matched on (ruleHeadersFrom strips it) and the
+ * page's path (requestPath). A spelling the static server reads as the file but a page would be redirected from
+ * (`/%6Cogo.svg`) is matched on the spelling it would be redirected to. A real file's name the router has no path
+ * for (an escaped space leading or ending a segment, `/%20a.txt`) is matched on the path as it was sent, as Next.js
+ * matches its rules there (on the raw `%20`): the file was served, so its rules apply.
+ */
+export function staticFileHeadersFrom(rules: HeaderRules, request: Request, config: NextConfig): Headers {
+  if (rules.length === 0) return new Headers();
+  const url = new URL(request.url);
+  let form = requestPath(url.pathname);
+  if (form && "redirect" in form) form = requestPath(form.redirect);
+  return form && "path" in form ? ruleHeadersFrom(rules, request, url, form.path, config) : ruleHeadersFrom(rules, request, url, url.pathname, config, true);
+}
+
+/** staticFileHeadersFrom with the config's own rules. */
+export async function staticFileHeaders(request: Request, config: NextConfig): Promise<Headers> {
+  return staticFileHeadersFrom((await config.headers?.()) ?? [], request, config);
+}
+
+/**
+ * What describes the bytes the static server sent (its validator, the range, the length, the encoding): never a
+ * rule's, whether or not the static server set one, since a rule can't know which representation went out.
+ */
+export const STATIC_FILE_ONLY_HEADERS = ["etag", "content-range", "content-length", "content-encoding"];
+/** What the static server decided when it set one (its date, range support). */
+export const STATIC_FILE_HEADERS = ["last-modified", "accept-ranges"];
+
+/**
+ * Vary for a static response: every dimension the static server's answer varies on and every one a rule names, once
+ * each (case-insensitively, in that order); `*` from either is `*`. The same on a 200, a 304 and an encoded variant,
+ * since both inputs are.
+ */
+export function mergeVary(server: string | null, rule: string | null): string | null {
+  const tokens = [server, rule].flatMap((value) => (value ?? "").split(",").map((token) => token.trim()).filter(Boolean));
+  if (tokens.length === 0) return null;
+  if (tokens.includes("*")) return "*";
+  const seen = new Map<string, string>();
+  for (const token of tokens) if (!seen.has(token.toLowerCase())) seen.set(token.toLowerCase(), token);
+  return [...seen.values()].join(", ");
+}
+
+/**
+ * next.config's headers onto a static server's headers for a file, the one policy on every static path (Nitro's
+ * handler, static-headers.ts; serve(); vite dev's, static-headers-dev.ts): a rule's value wins (Cache-Control
+ * included), as on Next.js, except for the file's own metadata (STATIC_FILE_ONLY_HEADERS; STATIC_FILE_HEADERS when the
+ * server set one); Vary is merged (mergeVary); every Set-Cookie is kept. With a rule, a file with no Cache-Control from
+ * either gets Next.js's `public, max-age=0`; with none, nothing changes. `preferTarget`: what `target` already has
+ * wins (a rewrite's destination over its source's rules), the same protections either way.
+ */
+export function applyStaticHeaders(target: Headers, headers: Headers, preferTarget = false): boolean {
+  const add = new Headers(headers);
+  for (const key of STATIC_FILE_ONLY_HEADERS) add.delete(key);
+  for (const key of STATIC_FILE_HEADERS) if (target.has(key)) add.delete(key);
+  if (![...add.keys()].length) return false;
+  const vary = mergeVary(target.get("vary"), add.get("vary"));
+  add.delete("vary");
+  if (!add.has("cache-control") && !target.has("cache-control")) add.set("cache-control", "public, max-age=0");
+  const cookies = target.getSetCookie();
+  for (const [key, value] of add) {
+    // A rewrite's destination already sending the same cookie, the same in full (its own run of the same rule), isn't
+    // sent it twice; one of the same name with other attributes is (Next.js measured: README).
+    if (key === "set-cookie") {
+      if (!preferTarget || !cookies.includes(value)) target.append(key, value);
+    } else if (!preferTarget || !target.has(key)) target.set(key, value);
+  }
+  if (vary !== null) target.set("vary", vary);
+  return true;
+}
+
+/** A static server's Response for a file with next.config's headers on it (applyStaticHeaders). */
+export function withStaticHeaders(response: Response, headers: Headers, preferResponse = false): Response {
+  if (ruleErrors.has(response)) return response;
+  const merged = new Headers(response.headers);
+  if (!applyStaticHeaders(merged, headers, preferResponse)) return response;
+  return carryMark(response, new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged }));
+}
+
 export async function runNextPipeline(
   request: Request,
   pipeline: Pipeline,
@@ -501,18 +682,14 @@ export async function runNextPipeline(
     return new Response(new TextEncoder().encode(location), { status: 308, headers: { location, refresh: `0;url=${location}` } });
   }
   const { path } = form;
-  const responseHeaders = new Headers();
-  for (const rule of (await config.headers?.()) ?? []) {
-    const source = rule.basePath === false ? path : insideBase(path, config.basePath);
-    const parts = source === null ? null : matchRuleParts(rule, request, url, source);
-    const params = parts && headerParams(parts);
-    if (params)
-      for (const { key, value } of rule.headers) {
-        // A key with a param in it (`x-:name`) would let a request choose the header's name (Next.js fills it):
-        // that header isn't sent, the rule's others are.
-        if (keyHasParam(key)) warnParamKey(rule.source, key);
-        else responseHeaders.set(key, fill(value, params));
-      }
+  let responseHeaders: Headers;
+  try {
+    responseHeaders = await ruleHeaders(request, url, path, config);
+  } catch (error) {
+    if (!(error instanceof HeaderRuleError)) throw error;
+    // A configured header this request can't carry: fail it, as Next.js does (its status, measured: README).
+    reportHeaderRule(error);
+    return ruleErrorResponse();
   }
 
   const location = basePathSlashLocation(url, config, request.headers.has("x-nextjs-data"));
@@ -554,10 +731,15 @@ export async function runNextPipeline(
       // Next resolves a matched public rewrite destination under its own policy.
       // Preserve the source's headers, but let the destination's headers win.
       const resolved = await runNextPipeline(candidate, pipeline, handle, [...staticRewrites, url.href]);
-      return withHeaders(resolved, responseHeaders, true);
+      // Where the rewrite landed: a file the public-file server answered (servedFiles) gets the source's rules under the
+      // static policy, the destination's own winning; anything else (proxy.ts's own answer) the generic merge.
+      return servedFiles.has(resolved) ? withStaticHeaders(resolved, responseHeaders, true) : withHeaders(resolved, responseHeaders, true);
     }
+    // serve() answers only with the file (static-proxy.ts): the file's metadata stays its own, as on every static path.
     const response = await assets.serve(candidate);
-    return response ? withHeaders(response, responseHeaders) : undefined;
+    if (!response) return undefined;
+    servedFiles.add(response);
+    return withStaticHeaders(response, responseHeaders);
   };
   // request's path is in its one spelling here (requestPath sent any other there first), so proxy.ts reads the
   // string the router matches; its matcher tests the decoded path without the basePath, and nextUrl.pathname leaves
@@ -585,6 +767,11 @@ export async function runNextPipeline(
           passed.set(PATH_PREFIX_HEADER, prefix);
           target = url;
         }
+        // proxy.ts's Set-Cookie replaces every one next.config's headers() gave, whatever its name (Next.js 16.2,
+        // measured: a rule's a=1 and b=2 with proxy.ts's a=proxy send only a=proxy); its other headers win theirs.
+        // Only the rules' cookies: done before the pipeline adds its own (rememberPrefix's router marker, or clearing
+        // a stale one), which always go.
+        if (result.headers.getSetCookie().length) responseHeaders.delete("set-cookie");
         rememberPrefix(request, prefix, responseHeaders);
         current = new Request(target, { method: request.method, headers: passed, body: request.body, duplex: "half" } as RequestInit);
         for (const [key, value] of result.headers) {

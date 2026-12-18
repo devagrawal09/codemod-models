@@ -172,7 +172,7 @@ test("the server entry and public asset handler share proxy.ts's named export", 
   assert.match(out["src/server.ts"]!, /import \{ pipeline \} from "\.\/start\/proxy-pipeline";/);
   assert.match(out["vite.config.ts"]!, /src\/start\/static-proxy-entry\.ts/);
   assert.match(out["src/start/static-proxy-entry.ts"]!, /import \{ pipeline \} from "\.\/proxy-pipeline";/);
-  assert.match(out["src/start/static-proxy-entry.ts"]!, /export default staticProxy\(inventory, pipeline, request\);/);
+  assert.match(out["src/start/static-proxy-entry.ts"]!, /export default staticProxy\(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere\);/);
 });
 
 test("a proxy re-export wins over the default; matcher comes from a static direct const, never a runtime export", async () => {

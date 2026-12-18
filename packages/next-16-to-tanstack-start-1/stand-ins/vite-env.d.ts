@@ -2,9 +2,17 @@
 /// <reference types="vite/client" />
 
 // next.config's runtime options, evaluated when the app builds (src/start/next-config-at-build.ts).
+declare module "virtual:next-to-start/nitro-static" {
+  /** Nitro's static handler (next-config-at-build.ts's NITRO_STATIC_ID). */
+  const handler: unknown;
+  export default handler;
+}
+
 declare module "virtual:next-to-start/config" {
   const config: import("./next/request").NextConfig;
   export default config;
+  /** next.config's headers() rules, as the app was built with them. */
+  export const headerRules: import("./next/request").HeaderRules;
 }
 
 // The environment variables the migration's own files read, declared so `process.env.X` typechecks under

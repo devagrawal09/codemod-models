@@ -107,7 +107,7 @@ test("every writer reports its files, which is what the format step is given", a
   assert.equal(r.status, "succeeded", r.error ?? "");
   const written = (label: string) => (r.step(label).result as { written: string[] }).written;
   assert.deepEqual(written("Write vite.config, app.config, server.ts and router.tsx from next.config"), [
-    "apps/web/app.config.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts",
+    "apps/web/app.config.ts", "apps/web/src/start/static-headers-entry.ts", "apps/web/vite.config.ts", "apps/web/src/server.ts",
     "apps/web/src/start/base-path-middleware.ts", "apps/web/src/router.tsx",
   ]);
   const writeStep = r.step("Write every planned change and update package.json's dependencies and scripts").result as { manifestsEdited: string[]; created: string[] };

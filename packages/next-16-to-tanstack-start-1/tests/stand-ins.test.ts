@@ -141,6 +141,280 @@ test("a public request continuation marks only the original Request object", asy
     return new Response();
   });
 });
+// next.config's headers() on a static file are matched as a page's: on the request without the pipeline's internal
+// headers (a client can't send one), on the path a page is matched on; the static server's file metadata stays its
+// own; every Set-Cookie goes. And only a response that is the file's gets them.
+test("static files get next.config headers() as pages do: a stripped request, the page's path, the file's metadata kept, every cookie", async () => {
+  const { staticFileHeaders, withStaticHeaders } = await import("../stand-ins/next/request.ts");
+  const { applyStaticHeaders, staticFileHeadersFrom } = await import("../stand-ins/next/request.ts");
+  const { installStaticHeaders, wrapStaticHandler } = await import("../stand-ins/static-handler.ts");
+  const config = {
+    headers: async () => [
+      { source: "/logo.svg", headers: [{ key: "x-sec", value: "on" }, { key: "ETag", value: '"rule"' }, { key: "Last-Modified", value: "Thu, 01 Jan 1970 00:00:00 GMT" }, { key: "Content-Length", value: "1" }, { key: "Vary", value: "x-rule" }, { key: "Content-Encoding", value: "br" }, { key: "Content-Range", value: "bytes 0-0/1" }, { key: "Cache-Control", value: "public, max-age=9" }, { key: "Set-Cookie", value: "a=1" }] },
+      { source: "/:path*", headers: [{ key: "Set-Cookie", value: "b=2" }] },
+      { source: "/logo.svg", has: [{ type: "header" as const, key: "x-next-path-prefix" }], headers: [{ key: "x-forged", value: "prefix" }] },
+      { source: "/logo.svg", has: [{ type: "header" as const, key: "x-middleware-rewrite" }], headers: [{ key: "x-forged-middleware", value: "yes" }] },
+    ],
+  };
+  // A client-sent internal header doesn't decide a rule.
+  const forged = await staticFileHeaders(new Request("https://example.com/logo.svg", { headers: { "x-next-path-prefix": "/admin", "x-middleware-rewrite": "/admin" } }), config);
+  assert.deepEqual([forged.get("x-forged"), forged.get("x-forged-middleware"), forged.get("x-sec")], [null, null, "on"]);
+  // The path a page is matched on: a spelling the static server reads as the file is matched on its one spelling.
+  assert.equal((await staticFileHeaders(new Request("https://example.com/%6Cogo.svg"), config)).get("x-sec"), "on");
+  // Every Set-Cookie a rule gives, as on Next.js.
+  assert.deepEqual(forged.getSetCookie(), ["a=1", "b=2"]);
+  // The static server's validators, range, length and encoding stay, Vary is merged; a rule's Cache-Control wins.
+  const file = new Response("abc", { status: 206, headers: { etag: '"f"', "last-modified": "Wed, 16 Dec 2026 00:00:00 GMT", "content-length": "3", vary: "accept-encoding", "content-encoding": "gzip", "content-range": "bytes 0-2/9", "cache-control": "public, max-age=0" } });
+  const out = withStaticHeaders(file, forged);
+  assert.deepEqual(
+    ["etag", "last-modified", "content-length", "vary", "content-encoding", "content-range", "cache-control", "x-sec"].map((key) => out.headers.get(key)),
+    ['"f"', "Wed, 16 Dec 2026 00:00:00 GMT", "3", "accept-encoding, x-rule", "gzip", "bytes 0-2/9", "public, max-age=9", "on"],
+  );
+  assert.deepEqual(out.headers.getSetCookie(), ["a=1", "b=2"]);
+  assert.equal(out.status, 206);
+  // What describes the bytes is never a rule's, even where the static server set none (identity, a whole file).
+  const plain = withStaticHeaders(new Response("abc", { headers: { etag: '"f"' } }), forged);
+  assert.deepEqual(["content-encoding", "content-range", "etag", "vary"].map((key) => plain.headers.get(key)), [null, null, '"f"', "x-rule"]);
+  // A file a rule matched, with no Cache-Control from either, gets Next.js's public, max-age=0.
+  assert.equal(withStaticHeaders(new Response("x", { headers: { etag: '"f"' } }), new Headers({ "x-sec": "on" })).headers.get("cache-control"), "public, max-age=0");
+  // Vary is merged, not replaced: the server's dimensions and the rule's, once each; * wins.
+  const varied = withStaticHeaders(new Response("x", { headers: { vary: "Accept-Encoding" } }), new Headers({ vary: "x-rule, accept-encoding" }));
+  assert.equal(varied.headers.get("vary"), "Accept-Encoding, x-rule");
+  assert.equal(withStaticHeaders(new Response("x", { headers: { vary: "*" } }), new Headers({ vary: "x-rule" })).headers.get("vary"), "*");
+  // No rule matched: the response is the one given, untouched (no public, max-age=0 either).
+  const untouched = new Response(null, { status: 304 });
+  assert.equal(withStaticHeaders(untouched, new Headers()), untouched);
+  // A real file the router has no path for (an escaped space leading or ending its name) still gets its rules, matched
+  // on the path as the router decodes it (Next.js matches it so); a has rule on it too.
+  const rules = await config.headers();
+  for (const path of ["/%20lead.txt", "/trail.txt%20", "/dir%20/x.txt"])
+    assert.equal(staticFileHeadersFrom(rules, new Request(`https://example.com${path}`), config).get("set-cookie"), "b=2", path);
+  // Matched on the path as sent (the raw %20), as Next.js does: an exact rule and a capture too.
+  const spacedRules = [
+    { source: "/%20lead.txt", headers: [{ key: "x-exact", value: "lead" }] },
+    { source: "/:file", headers: [{ key: "x-file", value: ":file" }] },
+  ];
+  const lead = staticFileHeadersFrom(spacedRules, new Request("https://example.com/%20lead.txt"), {});
+  assert.equal(lead.get("x-exact"), "lead");
+  assert.ok(lead.get("x-file"), "the capture matched");
+  // A matched rule's header that can't be sent is never dropped: producing the headers fails (HeaderRuleError, naming
+  // the rule and key), and the request with it. A written value like this one fails the build first (headerRuleProblems).
+  const { HeaderRuleError, reportHeaderRule } = await import("../stand-ins/next/request.ts");
+  const badRules = [{ source: "/logo.svg", headers: [{ key: "x-bad", value: "a\nb" }, { key: "x-good", value: "kept" }] }];
+  assert.throws(() => staticFileHeadersFrom(badRules, new Request("https://example.com/logo.svg"), {}), (error: Error) => error instanceof HeaderRuleError && /"x-bad"/.test(error.message) && !/a\nb/.test(error.message));
+  const { headerRuleProblems } = await import("../stand-ins/next-config-at-build.ts");
+  assert.deepEqual(headerRuleProblems([...badRules, { source: "/x", headers: [{ key: "bad name", value: "1" }, { key: "x-:p", value: "1" }, { key: "x-:0", value: "1" }, { key: "x-ok", value: "café" }] }]), [
+    'next.config\'s headers(): the rule for "/logo.svg" has a header "x-bad" whose value no response can carry',
+    'next.config\'s headers(): the rule for "/x" has a header whose name no response can carry',
+  ]);
+  // A value a has param fills: Latin-1 is sent; beyond it, the request fails.
+  const whoRules = [{ source: "/:path*", has: [{ type: "cookie" as const, key: "who" }], headers: [{ key: "x-who", value: ":who" }] }];
+  assert.equal(staticFileHeadersFrom(whoRules, new Request("https://example.com/logo.svg", { headers: { cookie: "who=caf%C3%A9" } }), {}).get("x-who"), "café");
+  assert.throws(() => staticFileHeadersFrom(whoRules, new Request("https://example.com/logo.svg", { headers: { cookie: "who=%E6%9D%B1" } }), {}), HeaderRuleError);
+  // A page's run: a 500, as on Next.js.
+  const failedPage = await runNextPipeline(new Request("https://example.com/a", { headers: { cookie: "who=%E6%9D%B1" } }), { config: { headers: async () => whoRules } }, () => new Response("page"));
+  assert.deepEqual([failedPage.status, failedPage.headers.get("cache-control"), await failedPage.text()], [500, "no-store", ""]);
+  // A numeric param in a key (x-:0, filled from an unnamed group) is a dynamic key: not sent, never a build failure.
+  const numeric = staticFileHeadersFrom([{ source: "/n/(.*)", headers: [{ key: "x-:0", value: "1" }, { key: "x-n", value: "1" }] }], new Request("https://example.com/n/abc"), {});
+  assert.deepEqual([...numeric.keys()], ["x-n"]);
+  // The rule-error 500 takes nothing from a merge: not a rule's or a rewrite source's Cache-Control.
+  const { ruleErrorResponse, withStaticHeaders: withStatic } = await import("../stand-ins/next/request.ts");
+  const kept = ruleErrorResponse();
+  assert.equal(withStatic(kept, new Headers({ "cache-control": "public, max-age=600", "x-sec": "on" }), true), kept);
+  const cachedSource = await runNextPipeline(new Request("https://example.com/a", { headers: { cookie: "who=%E6%9D%B1" } }), { config: { headers: async () => [{ source: "/a", headers: [{ key: "Cache-Control", value: "public, max-age=600" }] }, ...whoRules] } }, () => new Response("page"));
+  assert.deepEqual([cachedSource.status, cachedSource.headers.get("cache-control")], [500, "no-store"]);
+  // A rewrite's destination keeps its own headers over the source's rules, and its file metadata either way.
+  const target = new Headers({ "x-sec": "destination", etag: '"f"' });
+  applyStaticHeaders(target, new Headers({ "x-sec": "source", etag: '"rule"', "content-length": "1", "x-new": "1" }), true);
+  assert.deepEqual([target.get("x-sec"), target.get("etag"), target.get("content-length"), target.get("x-new")], ["destination", '"f"', null, "1"]);
+  const landed = new Headers([["set-cookie", "a=1"]]);
+  applyStaticHeaders(landed, new Headers([["set-cookie", "a=1"], ["set-cookie", "c=3"]]), true);
+  assert.deepEqual(landed.getSetCookie(), ["a=1", "c=3"], "the same cookie once");
+  // Nitro's static handler, wrapped in place: called unchanged (this, arguments), and only its successful,
+  // non-fallthrough result gets the rules; a fallthrough, a throw and a rejection get nothing.
+  const event = (path: string) => ({ req: new Request(`https://example.com${path}`), res: { headers: new Headers() } });
+  const seen: unknown[] = [];
+  const handler = function (this: unknown, e: { req: Request }, ...rest: unknown[]) {
+    seen.push(this, rest.length);
+    const path = new URL(e.req.url).pathname;
+    if (path === "/logo.svg") return "svg";
+    if (path === "/old.svg") return "";
+    if (path === "/later.svg") return Promise.resolve("svg");
+    if (path === "/broken.svg") throw new Error("read failed");
+    if (path === "/rejected.svg") return Promise.reject(new Error("read failed"));
+    return undefined;
+  };
+  const wrapped = wrapStaticHandler(handler, (request) => staticFileHeadersFrom(rules, request, config), applyStaticHeaders);
+  const self = { app: 1 };
+  for (const path of ["/logo.svg", "/old.svg"]) {
+    const e = event(path);
+    assert.equal(wrapped.call(self, e, "next"), path === "/old.svg" ? "" : "svg");
+    assert.ok(e.res.headers.getSetCookie().includes("b=2"), path);
+  }
+  assert.deepEqual(seen.slice(0, 2), [self, 1], "the same this and arguments");
+  const later = event("/later.svg");
+  assert.equal(await wrapped.call(self, later), "svg");
+  assert.equal(later.res.headers.getSetCookie().length, 1);
+  const passed = event("/page");
+  assert.equal(wrapped.call(self, passed), undefined);
+  assert.equal([...passed.res.headers.keys()].length, 0, "a fallthrough: nothing");
+  const broken = event("/broken.svg");
+  assert.throws(() => wrapped.call(self, broken), /read failed/);
+  const rejected = event("/rejected.svg");
+  await assert.rejects(Promise.resolve(wrapped.call(self, rejected)), /read failed/);
+  assert.deepEqual([[...broken.res.headers.keys()].length, [...rejected.res.headers.keys()].length], [0, 0], "a failure: nothing");
+  // Installed only on the handler Nitro registered, found by identity; none with no rules; serveStatic off: none, said.
+  const { ruleErrorResponse: ruleError } = await import("../stand-ins/next/request.ts");
+  const request = { applyStaticHeaders, staticFileHeadersFrom, HeaderRuleError, reportHeaderRule, ruleErrorResponse: ruleError };
+  const other = () => undefined;
+  const app = (list: unknown[]) => ({ h3: { "~middleware": list } });
+  const empty = app([other, handler]);
+  assert.equal(installStaticHeaders(empty, handler, [handler], [], config, request), "no rules");
+  assert.equal(empty.h3["~middleware"][1], handler);
+  const off = app([other]);
+  // serveStatic off: the server doesn't start with rules, unless the app says its files are served elsewhere.
+  assert.throws(() => installStaticHeaders(off, handler, [], rules, config, request), /would be sent without them/);
+  assert.equal(installStaticHeaders(off, handler, [], rules, config, request, true), "served elsewhere");
+  const on = app([other, handler]);
+  assert.equal(installStaticHeaders(on, handler, [handler], rules, config, request), "wrapped");
+  assert.deepEqual([on.h3["~middleware"][0], typeof on.h3["~middleware"][1], on.h3["~middleware"][1] === handler], [other, "function", false]);
+  // Registered but replaced in the live middleware (an earlier plugin): the same.
+  const replaced = app([other]);
+  assert.throws(() => installStaticHeaders(replaced, handler, [handler], rules, config, request), /a plugin replaced it/);
+  assert.equal(installStaticHeaders(replaced, handler, [handler], rules, config, request, true), "served elsewhere");
+  assert.deepEqual(replaced.h3["~middleware"], [other]);
+  // The headers can't be produced after the file was read: the request fails (the file isn't sent without them).
+  const failures: unknown[] = [];
+  const failing = wrapStaticHandler(handler, () => { throw new HeaderRuleError("/logo.svg", "x-who"); }, applyStaticHeaders, (error) => failures.push(error));
+  const failed = event("/logo.svg");
+  assert.throws(() => failing.call(self, failed), HeaderRuleError);
+  await assert.rejects(Promise.resolve(failing.call(self, event("/later.svg"))), HeaderRuleError);
+  assert.deepEqual([failures.length, [...failed.res.headers.keys()].length], [2, 0]);
+  // As installed: the answer is the no-store 500, with nothing the handler set (its type, validators) left on it.
+  const answering = wrapStaticHandler(handler, () => { throw new HeaderRuleError("/logo.svg", "x-who"); }, applyStaticHeaders, () => {}, ruleError);
+  const prepared = event("/logo.svg");
+  prepared.res.headers.set("etag", '"f"');
+  prepared.res.headers.set("content-type", "image/svg+xml");
+  const answer = answering.call(self, prepared) as Response;
+  assert.deepEqual([answer.status, answer.headers.get("cache-control"), [...prepared.res.headers.keys()]], [500, "no-store", []]);
+});
+
+// proxy.ts and next.config headers() on one response, pinned: the headers a continuation (NextResponse.next())
+// sets win a collision with a rule's; a response proxy.ts answers itself gets the rule's on top.
+// vite dev: the head Vite's public-file middleware writes itself gets the rules; a request it passes on (a module,
+// an import or ?url request, anything not a public file) doesn't, even if it carries a file's status or ETag. With
+// no rule matched nothing is wrapped. Cookies the responder set stay, the rules' are added; Vary is merged.
+test("vite dev's public files get the rules on the head the public middleware writes, and only that", async () => {
+  const { withPublicHeaders } = await import("../stand-ins/static-headers-dev.ts");
+  const { createServer } = await import("node:http");
+  const rules = new Headers([["x-sec", "on"], ["etag", '"rule"'], ["vary", "x-rule"], ["set-cookie", "a=1"], ["set-cookie", "b=2"]]);
+  type Next = (error?: unknown) => void;
+  const publicFiles = (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, next: Next) => {
+    if (req.url === "/logo.svg") {
+      res.setHeader("set-cookie", "own=1");
+      res.writeHead(200, { ETag: '"f"', Vary: "Accept-Encoding", "Content-Length": "3" });
+      return res.end("svg");
+    }
+    if (req.url === "/old.svg") {
+      res.writeHead(304);
+      return res.end();
+    }
+    if (req.url === "/range.png") {
+      res.setHeader("Content-Range", "bytes */9");
+      res.statusCode = 416;
+      return res.end();
+    }
+    next();
+  };
+  const errors: unknown[] = [];
+  const wrapped = withPublicHeaders(publicFiles, (req) => {
+    if (req.headers["x-throw"]) throw new Error("rules failed");
+    return req.headers["x-no-rules"] ? new Headers() : rules;
+  }, (error) => errors.push(error));
+  const server = createServer((req, res) => wrapped(req, res, () => {
+    // What answers after the public middleware (a module, the app): looks like a file, isn't one.
+    res.writeHead(200, { etag: '"f"' });
+    res.end("module");
+  }));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as import("node:net").AddressInfo;
+  try {
+    const get = (path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+    const file = await get("/logo.svg");
+    assert.deepEqual([file.headers.get("x-sec"), file.headers.get("etag"), file.headers.get("vary"), file.headers.get("cache-control"), await file.text()], ["on", '"f"', "Accept-Encoding, x-rule", "public, max-age=0", "svg"]);
+    assert.deepEqual(file.headers.getSetCookie(), ["own=1", "a=1", "b=2"]);
+    const notModified = await get("/old.svg");
+    assert.deepEqual([notModified.status, notModified.headers.get("x-sec")], [304, "on"]);
+    const unsatisfiable = await get("/range.png");
+    assert.deepEqual([unsatisfiable.status, unsatisfiable.headers.get("x-sec"), unsatisfiable.headers.get("content-range")], [416, "on", "bytes */9"]);
+    for (const path of ["/src/main.tsx", "/logo.svg?import", "/logo.svg?url"]) {
+      const other = await get(path);
+      assert.deepEqual([other.headers.get("x-sec"), other.headers.getSetCookie(), await other.text()], [null, [], "module"], path);
+    }
+    const none = await fetch(`http://127.0.0.1:${port}/logo.svg`, { headers: { "x-no-rules": "1" } });
+    assert.deepEqual([none.headers.get("cache-control"), none.headers.get("vary"), none.headers.getSetCookie()], [null, "Accept-Encoding", ["own=1"]], "no rule matched: as Vite sent it");
+    // Producing the rules fails: a module request still passes through (they aren't even worked out for it), and a
+    // file isn't sent without them (a 500 with no body).
+    const module = await fetch(`http://127.0.0.1:${port}/src/main.tsx`, { headers: { "x-throw": "1" } });
+    assert.deepEqual([module.status, await module.text()], [200, "module"]);
+    assert.equal(errors.length, 0, "never worked out for a pass-through");
+    const thrown = await fetch(`http://127.0.0.1:${port}/logo.svg`, { headers: { "x-throw": "1" } });
+    assert.deepEqual([thrown.status, await thrown.text(), thrown.headers.get("x-sec"), thrown.headers.get("cache-control")], [500, "", null, "no-store"], "the file isn't sent without its headers, and no cache keeps that");
+    assert.equal(errors.length, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test("proxy.ts and header rules on one response: a continuation's headers win, a terminal response gets the rules", async () => {
+  const config = { headers: async () => [{ source: "/:path*", headers: [{ key: "x-col", value: "rule" }, { key: "x-rule-only", value: "rule" }] }] };
+  const continued = await runNextPipeline(new Request("https://example.com/a"), {
+    config,
+    proxy: () => {
+      const response = NextResponse.next();
+      response.headers.set("x-col", "proxy");
+      return response;
+    },
+  }, () => new Response("page"));
+  assert.deepEqual([continued.headers.get("x-col"), continued.headers.get("x-rule-only")], ["proxy", "rule"]);
+  // proxy.ts's Set-Cookie replaces every rule cookie, whatever its name (Next.js 16.2, measured); without one, they stay.
+  const cookieRules = { headers: async () => [{ source: "/:path*", headers: [{ key: "Set-Cookie", value: "a=1" }, { key: "Set-Cookie", value: "b=2" }] }] };
+  const withCookie = await runNextPipeline(new Request("https://example.com/a"), {
+    config: cookieRules,
+    proxy: () => {
+      const response = NextResponse.next();
+      response.cookies.set("a", "proxy");
+      return response;
+    },
+  }, () => new Response("page"));
+  assert.deepEqual(withCookie.headers.getSetCookie(), ["a=proxy; Path=/"]);
+  const withoutCookie = await runNextPipeline(new Request("https://example.com/a"), { config: cookieRules, proxy: () => NextResponse.next() }, () => new Response("page"));
+  assert.deepEqual(withoutCookie.headers.getSetCookie(), ["a=1", "b=2"]);
+  // Only the rules' cookies go: the pipeline's own router marker (a prefix rewrite) and its clearing of a stale one
+  // stay beside proxy.ts's cookie.
+  const page = { accept: "text/html" };
+  const prefixed = await runNextPipeline(new Request("https://example.com/a", { headers: page }), {
+    config: cookieRules,
+    proxy: () => {
+      const response = NextResponse.rewrite(new URL("https://example.com/en/a"));
+      response.cookies.set("a", "proxy");
+      return response;
+    },
+  }, () => new Response("page"));
+  assert.deepEqual(prefixed.headers.getSetCookie(), ["__next_path_prefix=%2Fen; Path=/; SameSite=Lax", "a=proxy; Path=/"]);
+  const cleared = await runNextPipeline(new Request("https://example.com/a", { headers: { ...page, cookie: "__next_path_prefix=%2Fen" } }), {
+    config: cookieRules,
+    proxy: () => {
+      const response = NextResponse.next();
+      response.cookies.set("a", "proxy");
+      return response;
+    },
+  }, () => new Response("page"));
+  assert.deepEqual(cleared.headers.getSetCookie(), ["__next_path_prefix=; Path=/; Max-Age=0; SameSite=Lax", "a=proxy; Path=/"]);
+  const terminal = await runNextPipeline(new Request("https://example.com/a"), { config, proxy: () => new Response("stop", { headers: { "x-col": "proxy" } }) }, () => new Response("page"));
+  assert.deepEqual([terminal.headers.get("x-col"), terminal.headers.get("x-rule-only")], ["rule", "rule"]);
+});
+
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 const { devServer } = await import("../stand-ins/dev-server.ts");
 
@@ -2031,6 +2305,8 @@ test("next.config's headers(), redirects() and rewrites() are baked as plain dat
   assert.equal(module.default.basePath, "/docs");
   assert.deepEqual(await module.default.headers(), data["headers"]);
   assert.deepEqual(await module.default.rewrites(), data["rewrites"]);
+  assert.deepEqual(module.headerRules, data["headers"]);
+  assert.deepEqual((await import(`data:text/javascript,${encodeURIComponent(bakedModule({}))}`)).headerRules, []);
   assert.doesNotMatch(source, /calls \+= 1/, "no config code");
   // A function that throws fails the build, named, with Node's error kept as the cause.
   const failure = new Error("require() cannot be used on an ESM graph with top-level await");

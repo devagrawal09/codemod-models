@@ -1,5 +1,8 @@
 // Nitro's public files are normally served before Start's server entry. Put
-// assets that may need proxy.ts through the same policy as the server entry.
+// assets that may need proxy.ts through the same policy as the server entry,
+// and give every public file and build asset next.config's headers(), as
+// Next.js does: on Nitro's static handler's own answers (static-headers.ts
+// wraps it) and on serve()'s below, never decided by a response.
 import { fileURLToPath } from "node:url";
 import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
@@ -8,8 +11,11 @@ import type * as RequestPipeline from "./next/request.ts";
 import * as registration from "./instrumentation-startup.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as publicPaths from "./static-proxy-path.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import * as staticHandlers from "./static-handler.ts";
 
 const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = publicPaths;
+const { installStaticHeaders } = staticHandlers;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 
@@ -22,10 +28,15 @@ const pathForAsset = assetIdentity;
 // pipeline. This module can also be loaded by Node without the bundler.
 export default (
   assetFiles: Record<string, { path: string; encoding?: string }>,
+  staticHandler: unknown,
+  globalMiddleware: readonly unknown[],
+  rules: RequestPipeline.HeaderRules,
   policy: RequestPipeline.Pipeline,
-  { bindPublicAssets, continuePublicRequest, proxyCoversPath, runNextPipeline }: Pick<
-    typeof RequestPipeline, "bindPublicAssets" | "continuePublicRequest" | "proxyCoversPath" | "runNextPipeline"
+  request: Pick<
+    typeof RequestPipeline, "applyStaticHeaders" | "bindPublicAssets" | "continuePublicRequest" | "HeaderRuleError" | "proxyCoversPath" | "reportHeaderRule" | "ruleErrorResponse" | "runNextPipeline" | "staticFileHeadersFrom" | "withStaticHeaders"
   >,
+  // Another layer serves the public files proxy.ts doesn't cover (static-proxy-entry.ts says how to opt in).
+  filesServedElsewhere = false,
 ) => definePlugin((nitro) => {
   const startup = nitro as { ready?: Promise<unknown> };
   // The server takes nitro.fetch once the plugins that run synchronously are done. If an earlier plugin
@@ -40,6 +51,9 @@ export default (
     if ((import.meta as { env?: { PROD?: boolean } }).env?.PROD === true) process.exit(1);
     throw new Error(message);
   }
+  const { bindPublicAssets, continuePublicRequest, HeaderRuleError, proxyCoversPath, reportHeaderRule, ruleErrorResponse, runNextPipeline, staticFileHeadersFrom, withStaticHeaders } = request;
+  // Nitro's own answers for files that don't need the proxy: its static handler, wrapped in place.
+  installStaticHeaders(nitro, staticHandler, globalMiddleware, rules, policy.config, request, filesServedElsewhere, "src/start/static-proxy-entry.ts");
   const base = policy.config.basePath ?? "";
   const exact = new Set<string>();
   const guarded = new Set<string>();
@@ -133,6 +147,19 @@ export default (
     serve,
   });
 
+  /** serve()'s own answer for a public file (it answers only for one, or 404 for a spelling it refuses). */
+  const withFileHeaders = (request: Request, response: Response): Response => {
+    if (![200, 206, 304, 416].includes(response.status)) return response;
+    try {
+      return withStaticHeaders(response, staticFileHeadersFrom(rules, request, policy.config));
+    } catch (error) {
+      // A configured header this request can't carry: the request fails, as on Next.js; the file isn't sent without it.
+      if (!(error instanceof HeaderRuleError)) throw error;
+      reportHeaderRule(error);
+      void response.body?.cancel();
+      return ruleErrorResponse();
+    }
+  };
   const fetch = nitro.fetch;
   const outcome = registration.instrumentationStartup(nitro);
   nitro.fetch = async (request) => {
@@ -149,7 +176,9 @@ export default (
       return location ? new Response(null, { status: 308, headers: { location } }) : new Response(null, { status: 404 });
     }
     if (!(isDev ? devNeedsProxy(asset) : needsProxy(pathname))) {
-      if (asset) return serve(request).then(response => response ?? fetch(request));
+      // In vite dev, serve() is the file server for a public file (it answers only for one).
+      if (asset) return serve(request).then(response => (response ? withFileHeaders(request, response) : fetch(request)));
+      // Built: Nitro's static handler, wrapped above, adds them to its own answers.
       return fetch(request);
     }
     // A covered file by another spelling than its own: the proxy would see a path its code may not

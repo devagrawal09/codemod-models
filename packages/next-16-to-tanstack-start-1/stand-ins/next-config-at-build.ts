@@ -10,6 +10,10 @@
 // destination, a header's value). The browser's bundle never gets it; a client module that imports it fails the
 // build, naming the importer. The client gets what it needs of the config (whether there's a basePath) from
 // Vite's define, not from here.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 
 import type { NextConfig } from "./next/request";
@@ -367,6 +371,28 @@ function checkedResult(name: (typeof FUNCTIONS)[number], result: unknown, basePa
  * as its Promise.all does. A property that isn't a function is no such function (`typeof config.headers !==
  * "function"` there). Then each result is checked as Next.js checks it; every rule that fails is named.
  */
+/**
+ * Every header name and written value the headers() rules give, as a response can carry them (a name is RFC 9110's
+ * token; a value is what Node.js sends: tab, visible ASCII, Latin-1); one that can't fails the build, naming the rule
+ * and the key, never the value. A key with a param in it isn't sent at all (request.ts), so isn't checked; a value's
+ * params are checked when they're filled (request.ts's HeaderRuleError fails that request).
+ */
+export function headerRuleProblems(rules: unknown): string[] {
+  if (!Array.isArray(rules)) return [];
+  const problems: string[] = [];
+  for (const rule of rules as { source?: unknown; headers?: { key?: unknown; value?: unknown }[] }[])
+    for (const { key, value } of Array.isArray(rule.headers) ? rule.headers : []) {
+      if (typeof key !== "string" || typeof value !== "string") continue;
+      // A key with a param in it, named or numeric (`x-:name`, `x-:0`): never sent (request.ts warns), so not checked.
+      if (/:\w/.test(key)) continue;
+      const name = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(key);
+      const written = !/[^\t\x20-\x7e\x80-\xff]/.test(value);
+      if (!name || !written)
+        problems.push(`next.config's headers(): the rule for ${JSON.stringify(rule.source)} has a header ${name ? `"${key}" whose value` : "whose name"} no response can carry`);
+    }
+  return problems;
+}
+
 export async function bakeNextConfig(config: NextConfig): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   for (const key of OPTIONS) if (config[key] !== undefined) out[key] = config[key];
@@ -386,6 +412,7 @@ export async function bakeNextConfig(config: NextConfig): Promise<Record<string,
     const result = results[index];
     try {
       out[name] = checkedResult(name, result, basePath);
+      if (name === "headers") for (const problem of headerRuleProblems(out[name])) failures.push({ message: problem, cause: undefined });
     } catch (error) {
       failures.push({ message: (error as Error).message, cause: error });
     }
@@ -407,7 +434,9 @@ export function bakeWarnings(data: Record<string, unknown>): string[] {
 /** The module the server imports: the baked data, with the three functions returning it as Next.js's would. */
 export function bakedModule(data: Record<string, unknown>): string {
   const functions = FUNCTIONS.filter((name) => name in data).map((name) => `${name}: async () => data[${JSON.stringify(name)}]`);
-  return `const data = ${JSON.stringify(data)};\nexport default { ...data${functions.map((fn) => `, ${fn}`).join("")} };\n`;
+  // headerRules: the rules themselves, in hand when the server's plugins are set up and synchronously when a static
+  // server writes a file's head (static-headers.ts); none means those plugins do nothing.
+  return `const data = ${JSON.stringify(data)};\nexport const headerRules = data.headers ?? [];\nexport default { ...data${functions.map((fn) => `, ${fn}`).join("")} };\n`;
 }
 
 /** Whether a plugin hook runs for the browser's bundle: Vite's environment (Vite 6+), else the ssr flag. */
@@ -422,19 +451,71 @@ export function clientImportError(importer: string | undefined, environment: str
   return `${ID} holds next.config's evaluated headers(), redirects() and rewrites(), which are server-only, but ${importer ?? "a module"} imports it in the browser's bundle (Vite's ${JSON.stringify(environment)} environment). Import it from server code only.`;
 }
 
+/**
+ * Nitro's static handler, the module itself (its runtime/internal/static, which Nitro registers by identity as a
+ * global middleware when serveStatic is on): static-headers.ts finds that function in the server's middleware and
+ * wraps it in place. Not one of nitro's package exports, so resolved here from the app's nitro install; a build without
+ * the file fails, naming it.
+ */
+export const NITRO_STATIC_ID = "virtual:next-to-start/nitro-static";
+/** What NITRO_STATIC_ID is when there are no header rules: no handler. */
+const NO_NITRO_STATIC = "\0virtual:next-to-start/nitro-static-none";
+/** The Nitro the migration pins, and its static handler's source: a tripwire, not the check (that's identity). */
+export const NITRO_STATIC_PIN = { version: "3.0.261103-rc", sha256: "6c128a45209b01a6a8d86b3b48d493b363ed950626312694dc26aa2e3f053a1a" };
+
+/** Where the app's nitro keeps its static handler, and whether it's the pinned one (a warning when it isn't). */
+export function nitroStaticHandler(root: string): { file: string; warning?: string } {
+  const pkg = createRequire(join(root, "package.json")).resolve("nitro/package.json");
+  const file = join(dirname(pkg), "dist/runtime/internal/static.mjs");
+  const version = (JSON.parse(readFileSync(pkg, "utf8")) as { version?: string }).version;
+  const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
+  if (version === NITRO_STATIC_PIN.version && sha256 === NITRO_STATIC_PIN.sha256) return { file };
+  return { file, warning: `nitro ${version ?? "?"} isn't the ${NITRO_STATIC_PIN.version} the migration was checked against (its static handler, ${file}, has changed): next.config headers() on public files still apply only to that handler's own answers, but check its fallthrough and success results are as before` };
+}
+
 /** The Vite plugin: `load` is app.config's runtime module (`() => import("./app.config")`), evaluated once. */
 export function nextConfigAtBuild(load: () => Promise<{ default: NextConfig }>): Plugin {
   let baked: Promise<Record<string, unknown>> | undefined;
   const data = () => (baked ??= load().then(({ default: config }) => bakeNextConfig(config)));
   let warned = false;
+  let root = process.cwd();
+  let staticWarned = false;
   return {
     name: "next-to-start:next-config-at-build",
+    configResolved(config) {
+      root = config.root;
+    },
+    // The baked config as the server's module gives it, for the dev server's own plugins (static-headers-dev.ts):
+    // the same evaluation, not a second one.
+    api: {
+      config: async (): Promise<NextConfig> => {
+        const baked = await data();
+        return { ...baked, headers: async () => (baked["headers"] as NonNullable<Awaited<ReturnType<NonNullable<NextConfig["headers"]>>>> | undefined) ?? [] };
+      },
+    },
     async buildStart() {
       const result = await data();
       if (!warned) for (const warning of bakeWarnings(result)) this.warn(warning);
       warned = true;
     },
     resolveId(id, importer, options) {
+      if (id === NITRO_STATIC_ID) {
+        const context = this;
+        return data().then((baked) => {
+          // No headers() rules: nothing of Nitro's is looked for (static-headers.ts does nothing), nothing can fail.
+          const rules = baked["headers"];
+          if (!Array.isArray(rules) || rules.length === 0) return NO_NITRO_STATIC;
+          let found: ReturnType<typeof nitroStaticHandler>;
+          try {
+            found = nitroStaticHandler(root);
+          } catch (error) {
+            return context.error(`next.config headers() on public files need Nitro's static handler (nitro/dist/runtime/internal/static.mjs), which wasn't found: ${String(error)}`);
+          }
+          if (found.warning && !staticWarned) context.warn(found.warning);
+          staticWarned = true;
+          return found.file;
+        });
+      }
       if (id !== ID) return undefined;
       // The dependency optimizer's scan reads imports without building anything: nothing to bundle there.
       if ((options as { scan?: boolean } | undefined)?.scan) return { id: ID, external: true };
@@ -443,6 +524,7 @@ export function nextConfigAtBuild(load: () => Promise<{ default: NextConfig }>):
       return RESOLVED;
     },
     async load(id, options) {
+      if (id === NO_NITRO_STATIC) return "export default undefined;\n";
       if (id !== RESOLVED) return undefined;
       const { client, name } = forClient(this, options);
       if (client) this.error(clientImportError(undefined, name));

@@ -275,7 +275,8 @@ export default async function nextToTanStackStart({
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
     () => standInModules(app, inventory.fonts, {
-        without: inventory.proxyFile ? unusedStandIns : [...unusedStandIns, "static-proxy", "static-proxy-dev", "static-proxy-path"],
+        // Without proxy.ts: static-headers.ts and static-headers-dev.ts give public files next.config's headers().
+        without: inventory.proxyFile ? [...unusedStandIns, "static-headers-dev"] : [...unusedStandIns, "static-proxy", "static-proxy-dev"],
         pagesApi: pagesApi.routes.length > 0,
         rootParams,
       }),
