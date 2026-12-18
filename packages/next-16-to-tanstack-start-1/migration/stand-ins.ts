@@ -85,6 +85,7 @@ interface StandInOptions {
    */
   pagesApi?: boolean;
   rootParams?: FromStep<RootParamsPlan> | null;
+  multipleDocuments?: boolean;
 }
 
 /**
@@ -102,6 +103,20 @@ export function standInModules(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (options.multipleDocuments) {
+    const link = all["next/link.tsx"]!;
+    const lookup = 'import { parseSearch } from "../search";';
+    const anchor = "  return (\n    <RouterLink";
+    if (!link.includes(anchor) || !link.includes(lookup))
+      throw new Error("Multiple-document Link emission does not match its stand-in template. Nothing was written.");
+    all["next/link.tsx"] = link.replace(
+      lookup,
+      `${lookup}\nimport { documentForPath } from "../document-ownership";`,
+    ).replace(anchor, `  const destinationDocument = pathname ? documentForPath(pathname) : undefined;
+  if (pathname && (destinationDocument === undefined || destinationDocument !== documentForPath(router.state.location.pathname)))
+    return <a ref={ref} href={target} onClick={handleClick} {...rest} />;
+${anchor}`);
+  }
   if (options.rootParams) {
     all[`${ROOT_PARAMS_MODULE}.ts`] += options.rootParams.names.map(name =>
       `\nexport function ${name}(): Promise<string> { return readRootParam(${JSON.stringify(name)}); }\n`,

@@ -2,6 +2,7 @@
 // Generate the route files and track which source layouts the route writer owns.
 
 import { hasOutletSuspense, spelled } from "./route-plan.ts";
+import { documentOwnershipSource } from "./multiple-documents.ts";
 import type {
   PagesApiClassification,
   PagesApiPlan,
@@ -35,7 +36,7 @@ import {
   relativePath,
 } from "./shared.ts";
 import type { FromStep, Written } from "./shared.ts";
-import { ROUTES_DIR } from "@codemod-models/tanstack-router-1";
+import { ROOT_ROUTE_FILE, ROUTES_DIR } from "@codemod-models/tanstack-router-1";
 import type { RouteOption } from "@codemod-models/tanstack-router-1";
 import { createFile, files } from "codemod/files";
 import { parse } from "codemod/ast-grep";
@@ -472,6 +473,48 @@ export function fileRoutes(
   const guardBoundaries = new Set(plan.routes.flatMap((route) =>
     route.kind === "layout" && route.notFoundTarget && !facts(route.source).client && facts(route.source).guards
       ? [route.notFoundTarget] : []));
+  if (plan.multipleDocuments) {
+    const documents = plan.multipleDocuments;
+    const rootFile = inApp(app, `${ROUTES_DIR}/${ROOT_ROUTE_FILE}`);
+    const ownershipFile = inApp(app, `${STAND_INS_DIR}/document-ownership.ts`);
+    const cases = documents.documents.map(({ html, body }, index) =>
+      `    case ${index}: return <html${html}><head><HeadContent /></head><body${body}>{children}<Scripts /></body></html>;`).join("\n");
+    const root = `import type { ReactNode } from "react";
+import type { QueryClient } from "@tanstack/react-query";
+import { createRootRouteWithContext, HeadContent, Outlet, Scripts, useMatches } from "${ROUTER_PACKAGE}";
+import { documentForMatch } from ${JSON.stringify(relativeImport(rootFile, ownershipFile))};
+import { DEFAULT_VIEWPORT } from ${JSON.stringify(standIn(rootFile, "metadata"))};
+import NextError from ${JSON.stringify(standIn(rootFile, "next/error"))};
+
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: ({ matches }) => ({ meta: [{ charSet: "utf-8" }, DEFAULT_VIEWPORT, ...(matches.some(match => match.status === "notFound" || match._notFound) ? [{ name: "robots", content: "noindex" }] : [])] }),
+  component: Outlet,
+  shellComponent: DocumentShell,
+  notFoundComponent: () => <><title>404: This page could not be found.</title><NextError statusCode={404} /></>,
+});
+function DocumentShell({ children }: { children: ReactNode }) {
+  const documentId = useMatches({ select: matches => matches.map(match => documentForMatch(match.routeId)).find(id => id !== undefined) });
+  switch (documentId) {
+${cases}
+    default: return <html><head><HeadContent /></head><body>{children}<Scripts /></body></html>;
+  }
+}
+`;
+    changes.push(createFile(rootFile, root), createFile(ownershipFile, documentOwnershipSource(documents, plan.routes)));
+    written.push(rootFile, ownershipFile);
+    appRouteFiles++;
+    for (const document of documents.documents) {
+      const layout = parse({ text: files.read(document.source), path: document.source }).root();
+      const outer = layout.find({ rule: { kind: "jsx_element", has: { kind: "jsx_opening_element", has: { field: "name", regex: "^html$" } } } });
+      const body = outer?.find({ rule: { kind: "jsx_element", has: { kind: "jsx_opening_element", has: { field: "name", regex: "^body$" } } } });
+      if (!outer || !body) throw new Error(`Cannot migrate multiple root layouts: ${document.source} changed after discovery. Nothing was written.`);
+      const content = body.children().filter(child => child.kind() !== "jsx_opening_element" && child.kind() !== "jsx_closing_element").map(child => child.text()).join("");
+      const edit = replace(outer, `<>${content}</>`);
+      const code = moduleEdits(layout, document.source, inApp(app, STAND_INS_DIR), { isRouteModule: true, isInstrumentation: false }).edits;
+      changes.push(edit, ...outside(code, [edit]));
+      written.push(document.source);
+    }
+  }
   for (const plannedRoute of plan.routes) {
     const boundary = plannedRoute.notFound;
     const page = plannedRoute.kind === "page" ? facts(plannedRoute.source) : null;

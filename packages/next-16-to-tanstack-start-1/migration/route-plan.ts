@@ -15,6 +15,7 @@ import { parse } from "codemod/ast-grep";
 import type { SgNode } from "codemod/ast-grep";
 import { ROOT_ROUTE_FILE, ROOT_ROUTE_ID, ROUTES_DIR } from "@codemod-models/tanstack-router-1";
 import { router } from "./model-helpers.ts";
+import type { MultipleDocuments } from "./multiple-documents.ts";
 
 /** How a Next param is rebuilt from TanStack's params: `id`, or `slug` from `_splat`. */
 export interface ParamSource {
@@ -58,6 +59,7 @@ export interface PlannedRoute {
 
 export interface Plan {
   routes: PlannedRoute[];
+  multipleDocuments?: MultipleDocuments;
   /** Files the plan does not place, with why (parallel slots, templates...). */
   skipped: { file: string; why: string }[];
   interceptions: Flag[];
@@ -129,6 +131,7 @@ interface PlanOptions {
   routesDir?: string;
   /** Layouts that render `<html>`. When no layout sits at the app directory's root, the shallowest of these gives the document. */
   documentLayouts?: readonly string[];
+  multipleDocuments?: MultipleDocuments;
 }
 
 /**
@@ -178,7 +181,12 @@ export function planFileRoutes(
       ),
     };
   }
-  if (documents.length > 1) throw multipleRoots(documents, "There is no root layout, and");
+  if (documents.length > 1) {
+    if (options.multipleDocuments && !plan.skipped.length && !plan.fallbackFlags?.length) {
+      return { ...plan, multipleDocuments: options.multipleDocuments };
+    }
+    throw multipleRoots(documents, "There is no root layout, and");
+  }
   const nested = plan.routes
     .filter(
       (route) => route.kind === "layout" && documents.includes(route.source),

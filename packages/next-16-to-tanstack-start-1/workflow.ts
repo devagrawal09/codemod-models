@@ -4,6 +4,7 @@
 //   migration/shared.ts — Workflow params, serialized-step contracts, shared paths and syntax helpers.
 //   migration/model-helpers.ts — Step-only model access and file helpers shared by the writers.
 //   migration/inspect.ts — Discover apps and markers, check installs, and snapshot the selected Next app.
+//   migration/multiple-documents.ts — Prove independent document ownership and navigable URL shapes.
 //   migration/route-plan.ts — Decide route paths, compatibility and root params without generating files.
 //   migration/fonts.ts — Translate Next font calls into stand-in definitions and CSS.
 //   migration/stand-ins.ts — Map retained Next imports and emit only the support modules they need.
@@ -46,6 +47,7 @@ import {
   workspaceChildWhy,
 } from "./migration/inspect.ts";
 import type { Marker, NextInventory } from "./migration/inspect.ts";
+import { multipleDocuments } from "./migration/multiple-documents.ts";
 import { next } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
 // Read installed peer relationships without touching the app.
@@ -217,6 +219,7 @@ export default async function nextToTanStackStart({
   const plan: FromStep<Plan> = await step("Map each app router file to a TanStack Router route file", () => planFileRoutes(inventory.routeFiles, {
       app: app.dir,
       documentLayouts: inventory.documentLayouts,
+      multipleDocuments: multipleDocuments(inventory, app.configFile ?? app.inheritedConfigFile ?? null),
     }));
 
   // RootParamsPlan records which root params can keep working through a stand-in.
@@ -256,7 +259,8 @@ export default async function nextToTanStackStart({
   const code: FromStep<Written & AppCode> = await step(
     "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
     () => appCode(app, plan, inventory, {
-        except: [routes.rootLayout, routes.documentLayout, ...tests.routerTests],
+        except: [routes.rootLayout, routes.documentLayout, ...(plan.multipleDocuments?.documents.map(({ source }) => source) ?? []), ...tests.routerTests],
+        preserveDocumentLinks: Boolean(plan.multipleDocuments),
         routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,
       }),
@@ -282,6 +286,7 @@ export default async function nextToTanStackStart({
         // Without proxy.ts: static-headers.ts and static-headers-dev.ts give public files next.config's headers().
         without: inventory.proxyFile ? [...unusedStandIns, "static-headers-dev"] : [...unusedStandIns, "static-proxy", "static-proxy-dev"],
         pagesApi: pagesApi.routes.length > 0,
+        multipleDocuments: Boolean(plan.multipleDocuments),
         rootParams,
       }),
   );

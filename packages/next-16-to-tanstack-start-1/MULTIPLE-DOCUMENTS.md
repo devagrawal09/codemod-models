@@ -1,6 +1,8 @@
 # Multiple Next.js root documents: migration design
 
-This is a design, not a supported migration. Keep the existing pre-write rejection until the routing, document and navigation gates below pass. Combining visual wrappers is not equivalent: [Next.js reloads the document when navigation crosses root layouts](https://nextjs.org/docs/app/api-reference/file-conventions/route-groups). A single unchanging Start shell would preserve client state where Next resets it, and risks rendering the wrong document attributes or skipping a protection boundary.
+The first supported slice uses explicit independent, literal document shells and simple disjoint page paths. Each proven default layout must return one intrinsic `<html>` with one `<body>` and literal attributes, with no enclosing app layout. The original body contents, including local client state and providers, remain in their own layout route. Start selects the shell using the same matched page ID on render/hydration; unowned URLs never borrow the first app document. Proven literal Next Links use client routing within a document and normal browser links between documents. This does not implement dynamic/imperative navigation or preserve document-scoped request or asset policy: unsupported shapes still stop before any migration write.
+
+The broader design below remains the acceptance plan for cases outside that slice. Combining visual wrappers is not equivalent: [Next.js reloads the document when navigation crosses root layouts](https://nextjs.org/docs/app/api-reference/file-conventions/route-groups). A single unchanging Start shell would preserve client state where Next resets it, and risks rendering the wrong document attributes or skipping a protection boundary.
 
 ## Scope and implementation
 

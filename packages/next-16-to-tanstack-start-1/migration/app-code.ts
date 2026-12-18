@@ -221,10 +221,11 @@ export function appCode(
     except?: readonly (string | null)[];
     routerDiagnosticFiles?: readonly string[];
     testLoads?: FromStep<TestLoads>;
+    preserveDocumentLinks?: boolean;
   } = {},
 ): Written & AppCode {
   const jsxFallback = options.testLoads ? navigationJsxFallback(inventory.jsWithJsx) : [];
-  const navigationFacts: NavigationFacts | undefined = !jsxFallback.length && options.testLoads ? {
+  const navigationFacts: NavigationFacts | undefined = !options.preserveDocumentLinks && !jsxFallback.length && options.testLoads ? {
     pages: pagePaths(plan),
     mockedNavigation: new Set(options.testLoads.mockedNavigation),
     mockedLink: new Set(options.testLoads.mockedLink),
