@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
-import { parseSync, type Plugin } from "vite";
+import { parseSync, type DevEnvironment, type Plugin } from "vite";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import { fillForwardedHeaders } from "./forwarded-headers.ts";
 
@@ -20,6 +20,27 @@ export function forwardedHeadersDev(): Plugin {
       server.middlewares.use((req, _res, next) => {
         fillForwardedHeaders(req);
         next();
+      });
+    },
+  };
+}
+
+/** Nitro's Vite middleware prepends its base URL to requests before dispatching. Give the
+ * existing mount guard the original request instead, as in the production server. */
+export function basePathDev(basePath: string): Plugin {
+  return {
+    name: "next-to-start:dev-base-path",
+    apply: "serve",
+    enforce: "pre",
+    async configureServer(server) {
+      if (!basePath) return;
+      const { H3, toNodeHandler } = await import("nitro/h3");
+      const nitro = server.environments["nitro"] as DevEnvironment & { dispatchFetch(request: Request): Promise<Response> };
+      const handle = toNodeHandler(new H3().all("/**", event => nitro.dispatchFetch(event.req)));
+      server.middlewares.use((req, res, next) => {
+        const path = req.url?.split(/[?#]/, 1)[0];
+        if (!path || path === basePath || path.startsWith(`${basePath}/`) || /^\/@(?:vite|fs|id)\//.test(path)) return next();
+        void Promise.resolve(handle(req, res)).catch(next);
       });
     },
   };
