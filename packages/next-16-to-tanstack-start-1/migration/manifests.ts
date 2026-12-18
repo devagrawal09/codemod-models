@@ -100,10 +100,9 @@ interface CatalogRaise {
 }
 
 /**
- * What packages in the app's local dependency closure declare for the dependencies Start needs, so the app shares
- * their copy: a second copy of Vite breaks the plugins' types. A range new enough is reused as
- * written ("catalog:test", "^5.90.0"); a catalog entry on the same major but too old is raised,
- * and the app takes the catalog ref.
+ * What local dependencies declare for the packages Start needs, so the app shares their copy:
+ * a second copy of Vite breaks the plugins' types. A range new enough is reused as written.
+ * Same-major catalog entries can be raised, including entries the app already consumes.
  */
 function workspaceVersions(app: NextApp): {
   versions: Record<string, string>;
@@ -117,12 +116,14 @@ function workspaceVersions(app: NextApp): {
   const raise: CatalogRaise[] = [];
   const deps = dependencies();
   for (const dir of workspaceDependencyDirs(app.dir)) {
-    if (dir === app.dir) continue;
     const pkg = deps.package(dir);
     if (!pkg || pkg.dir !== dir) continue;
     for (const [name, version] of Object.entries(wanted)) {
       if (versions[name]) continue;
       const declaration = pkg.declaration(name);
+      // The app's literal ranges are handled by startDependencies. Its catalog
+      // references, however, should keep sharing the catalog when it can be raised.
+      if (dir === app.dir && !declaration?.catalog) continue;
       const min = declaration?.minVersion();
       if (!declaration || !min) continue;
       const sameMajor = versionParts(min)[0] === versionParts(version)[0];
