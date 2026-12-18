@@ -6,7 +6,8 @@
 // and the app's own answers are never touched. With no headers() rules nothing is wrapped and nothing is checked.
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
-import { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS, type NextConfig } from "./next/request";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS, type NextConfig } from "./next/request.ts";
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
 

@@ -3,9 +3,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, statSync } from "node:fs";
 
-import { hasInternalHeader, ORIGINAL_COOKIE_HEADER, PATH_PREFIX_HEADER, withoutInternalHeaders } from "./internal-headers";
-import { PAGE_LOCATION_HEADER } from "./page-headers";
-import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { hasInternalHeader, ORIGINAL_COOKIE_HEADER, PATH_PREFIX_HEADER, withoutInternalHeaders } from "./internal-headers.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { PAGE_LOCATION_HEADER } from "./page-headers.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest, type NextRequest } from "./server.ts";
 
 export interface Header {
   key: string;
