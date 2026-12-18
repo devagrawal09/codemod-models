@@ -205,7 +205,7 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 
 ### Not converted: do it by hand
 
-- Root `robots`, `sitemap` and `manifest` metadata, nested static `sitemap.xml`, root `favicon.ico`, and static `opengraph-image`, `twitter-image`, `icon` and `apple-icon` in static segments become server routes. Static images and social alt text are named in route heads without Next's generated query hash or image dimensions.
+- Root `robots`, `sitemap` and `manifest` metadata, nested static `sitemap.xml`, root `favicon.ico`, and static `opengraph-image`, `twitter-image`, `icon` and `apple-icon` in static segments become server routes. Static images and social alt text are named in route heads without Next's generated query hash or image dimensions. The generated favicon response uses `Content-Type: image/vnd.microsoft.icon` (Next.js uses `image/x-icon`), and generated metadata routes do not set Next.js's public revalidation `Cache-Control` by default.
 - Positional server-action props can use the existing Start POST transport after hydration. A native form submission before hydration (`<form action={serverRef}>` and React's `$ACTION_ID` POST to the page URL) is not translated; use a hydrated interaction or implement a form endpoint for no-JavaScript clients.
 - Pages router pages (`pages/**` other than `pages/api`), `_app` and `_document` aren't migrated.
 - Parallel route slots and intercepting routes are skipped and flagged separately, including intercepts inside slots. The flag names the intercepted URL: keep or add a normal page at that URL and implement modal navigation in a page or layout.
