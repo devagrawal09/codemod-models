@@ -6,15 +6,17 @@
 // only when that middleware writes its head itself, before passing the request on; they're worked out then, never
 // before Vite's middleware runs. It passes on everything that isn't a public file, import and ?url requests included,
 // so modules, /@fs/ and the app's own answers are never touched. Hidden public files are refused with or without
-// headers() rules.
-import { realpathSync } from "node:fs";
+// headers() rules. Vite-served public files also use Next.js range handling.
+import { realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
-import { normalize, resolve } from "node:path";
+import { normalize, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as request from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as publicPaths from "./static-proxy-path.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import * as staticRange from "./static-handler.ts";
 
 const { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS } = request;
 const { hiddenPublicFile, hiddenPublicFileStatus, hiddenPublicPath } = publicPaths;
@@ -97,6 +99,8 @@ export function withPublicHeaders(original: Middleware, headersFor: (req: Incomi
       restore();
       try {
         const given = rest.find((item): item is OutgoingHttpHeaders => typeof item === "object" && item !== null && !Array.isArray(item));
+        if (!res.hasHeader("accept-ranges") && !(given && Object.keys(given).some((name) => name.toLowerCase() === "accept-ranges")))
+          res.setHeader("accept-ranges", "bytes");
         applyToHead(res, given, headersFor(req));
       } catch (error) {
         onError(error);
@@ -121,6 +125,72 @@ export function withPublicHeaders(original: Middleware, headersFor: (req: Incomi
       throw error;
     }
   };
+}
+
+type SavedRange = {
+  range: string;
+  ifRange: string | undefined;
+  hasIfRange: boolean;
+  acceptEncoding: string | undefined;
+  hasAcceptEncoding: boolean;
+};
+
+/**
+ * Next.js's Range answer on a Vite dev public file: rewrite a bytes Range the way sirv serves it faithfully
+ * (one range, open-ended, suffix, combined overlap), drop it for a whole-file answer (disjoint multiple, stale
+ * If-Range), or return the observed Next.js error response. Returns false to let Vite's public middleware answer as before.
+ */
+function preparePublicRange(publicDir: string, req: IncomingMessage, res: ServerResponse, saved: WeakMap<IncomingMessage, SavedRange>): boolean {
+  if (!publicDir || (req.method !== "GET" && req.method !== "HEAD")) return false;
+  const raw = req.headers.range;
+  const range = typeof raw === "string" ? raw : undefined;
+  if (range === undefined || !/^ *bytes=/.test(range)) return false;
+  const rawUrl = req.url ?? "/";
+  if (rawUrl.startsWith("/@") || rawUrl.startsWith("/__") || /(\?|&)(?:import|url|raw|inline|worker)(?:&|=|$)/.test(rawUrl)) return false;
+  const url = new URL(rawUrl, "http://localhost");
+  let pathname: string;
+  try {
+    pathname = decodeURI(url.pathname);
+  } catch {
+    pathname = url.pathname;
+  }
+  if (!pathname.startsWith("/") || pathname.endsWith("/")) return false;
+  const segments = pathname.slice(1).split("/");
+  if (segments.some((segment) => segment === "" || segment.startsWith("."))) return false;
+  const dir = resolve(publicDir);
+  const file = resolve(dir, `.${pathname}`);
+  if (!file.startsWith(dir.endsWith(sep) ? dir : dir + sep)) return false;
+  let stats;
+  try {
+    stats = statSync(file);
+  } catch {
+    return false;
+  }
+  if (!stats.isFile()) return false;
+  const ifRangeRaw = req.headers["if-range"];
+  const ifRange = typeof ifRangeRaw === "string" ? ifRangeRaw : undefined;
+  const responseHeaders = new Headers({ etag: `W/"${stats.size}-${stats.mtime.getTime()}"`, "last-modified": stats.mtime.toUTCString() });
+  const headers = new Headers({ range });
+  if (ifRange !== undefined) headers.set("if-range", ifRange);
+  const plan = staticRange.nextRangePlan(new Request(`http://localhost${rawUrl}`, { method: req.method, headers }), stats.size, responseHeaders);
+  if (plan.kind === "none") return false;
+  const acceptRaw = req.headers["accept-encoding"];
+  const acceptEncoding = typeof acceptRaw === "string" ? acceptRaw : undefined;
+  saved.set(req, { range, ifRange, hasIfRange: req.headers["if-range"] !== undefined, acceptEncoding, hasAcceptEncoding: acceptRaw !== undefined });
+  if (plan.kind === "unsatisfiable") {
+    // send answers a matching If-None-Match with 304 before it checks the Range.
+    if (req.headers["if-none-match"] === responseHeaders.get("etag")) return false;
+    const answer = staticRange.rangeNotSatisfiableAnswer(stats.size, responseHeaders, "dev");
+    for (const [key, value] of answer.headers) res.setHeader(key, value);
+    res.writeHead(answer.status, answer.statusText);
+    res.end(answer.body);
+    return true;
+  }
+  // Next.js's static files are never compressed: sirv must serve the identity file the Range applies to.
+  req.headers["accept-encoding"] = "identity";
+  if (plan.kind === "partial") req.headers.range = `bytes=${plan.start}-${plan.end}`;
+  else delete req.headers.range;
+  return false;
 }
 
 export function staticHeadersDev(base: string): Plugin {
@@ -167,13 +237,36 @@ export function staticHeadersDev(base: string): Plugin {
           return;
         }
         const original = layer.handle;
-        const handle = rules.length === 0 ? original : withPublicHeaders(original, (req) => {
+        const saved = new WeakMap<IncomingMessage, SavedRange>();
+        const handle = withPublicHeaders((req, res, next) => {
+          if (preparePublicRange(dir, req, res, saved)) return;
+          original(req, res, (error) => {
+            // An unanswered request keeps its original headers for the next handler.
+            const previous = saved.get(req);
+            if (previous) {
+              req.headers.range = previous.range;
+              if (previous.hasIfRange) req.headers["if-range"] = previous.ifRange ?? "";
+              else delete req.headers["if-range"];
+              if (previous.hasAcceptEncoding) req.headers["accept-encoding"] = previous.acceptEncoding ?? "";
+              else delete req.headers["accept-encoding"];
+            }
+            next(error);
+          });
+        }, (req) => {
           // The URL as the browser sent it: Vite's base middleware has taken the base off req.url by now.
           const url = new URL((req as { originalUrl?: string }).originalUrl ?? req.url ?? "/", "http://localhost");
           const headers = new Headers();
           for (const [key, value] of Object.entries(req.headers)) {
             if (typeof value === "string") headers.set(key, value);
             else if (Array.isArray(value)) for (const item of value) headers.append(key, item);
+          }
+          // Range matching sees the request's own Range/If-Range/Accept-Encoding, not the ones rewritten for sirv.
+          const originalRange = saved.get(req);
+          if (originalRange) {
+            if (originalRange.range !== undefined) headers.set("range", originalRange.range);
+            if (originalRange.hasIfRange) headers.set("if-range", originalRange.ifRange ?? "");
+            if (originalRange.hasAcceptEncoding) headers.set("accept-encoding", originalRange.acceptEncoding ?? "");
+            else headers.delete("accept-encoding");
           }
           return staticFileHeadersFrom(rules, new Request(url, { method: req.method ?? "GET", headers }), config);
         }, (error) => {

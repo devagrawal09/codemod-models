@@ -1,8 +1,9 @@
 // Nitro's public files are normally served before Start's server entry. Put
 // assets that may need proxy.ts through the same policy as the server entry,
-// and give every public file and build asset next.config's headers(), as
-// Next.js does: on Nitro's static handler's own answers (static-headers.ts
-// wraps it) and on serve()'s below, never decided by a response.
+// and give every public file and build asset next.config's headers() and
+// Next.js's Range answers, as Next.js does: on Nitro's static handler's own
+// answers (static-headers.ts wraps it) and on serve()'s below (withNextRange),
+// never decided by a response.
 import { fileURLToPath } from "node:url";
 import { definePlugin } from "nitro";
 import { staticMiddleware } from "srvx/static";
@@ -18,7 +19,7 @@ const {
   assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath,
   hiddenPublicFile, hiddenPublicFileResponse,
 } = publicPaths;
-const { installStaticHeaders } = staticHandlers;
+const { installStaticHeaders, isByteRangeRequest, withNextRange } = staticHandlers;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 
@@ -77,8 +78,8 @@ export default (
   const devPublicDir = process.env.NEXT_TO_START_DEV_PUBLIC_DIR;
   const dir = isDev ? devPublicDir : main && fileURLToPath(new URL("../public/", main));
   if (!dir) throw new Error("Could not locate proxy-aware public assets");
-  const serveFile = staticMiddleware({ dir, maxAge: 0, compress: false, encodings: true });
-  const serveBuildAsset = staticMiddleware({ dir, maxAge: 31536000, immutable: true, compress: false, encodings: true });
+  const serveFile = staticMiddleware({ dir, maxAge: 0, compress: false, encodings: true, ranges: false });
+  const serveBuildAsset = staticMiddleware({ dir, maxAge: 31536000, immutable: true, compress: false, encodings: true, ranges: false });
   const devAsset = (pathname: string) => devPublicPath(dir, base, pathname);
   const indexed = (pathname: string) => {
     if (!isDev) return exact.has(pathForAsset(pathname));
@@ -133,6 +134,14 @@ export default (
       url.pathname = url.pathname.slice(base.length);
       request = new Request(url, request);
     }
+    // Next.js's static files are never compressed, and a Range request needs the identity bytes to slice; srvx's
+    // own range reader is off (ranges: false) so withNextRange answers every Range as Next.js's send does.
+    const rangeRequest = request;
+    if (isByteRangeRequest(request)) {
+      const headers = new Headers(request.headers);
+      headers.delete("accept-encoding");
+      request = new Request(request.url, { method: request.method, headers, signal: request.signal });
+    }
     // srvx calls next() when it has no such file: a sentinel response, read back as "not a static file".
     const missing = new Response(null, { status: 404 });
     const served = await (buildAsset ? serveBuildAsset : serveFile)(request, () => missing);
@@ -141,7 +150,7 @@ export default (
     const cacheControl = served.headers.get("Cache-Control");
     if (cacheControl === "max-age=0" || cacheControl === "max-age=31536000, immutable")
       served.headers.set("Cache-Control", `public, ${cacheControl}`);
-    return served;
+    return withNextRange(rangeRequest, served, isDev ? "dev" : "built");
   };
   bindPublicAssets({
     has: indexed,

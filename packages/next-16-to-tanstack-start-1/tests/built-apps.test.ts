@@ -3054,15 +3054,15 @@ ${extra}`;
       ruled(`${where} 304 (${name})`, notModified.response);
       assert.equal(notModified.response.headers.get("vary") ?? "", vary, `${where}: 304's Vary is the 200's`);
     }
-    // Ranges: vite dev's file server answers 206 and 416; the built server sends the whole file (a listed difference).
+    // Ranges answer as Next.js does: 206 with Content-Range; in dev Next renders 416 for an unsatisfiable range, while
+    // a production build of an App Router-only app falls back to Next's 500 "Internal Server Error" with Content-Range.
     const range = await fetchFile(origin, `${base}/banner.png`, { headers: { range: "bytes=0-3" } });
     const unsatisfiable = await fetchFile(origin, `${base}/banner.png`, { headers: { range: "bytes=100-200" } });
+    assert.deepEqual([range.response.status, range.response.headers.get("content-range"), range.body], [206, `bytes 0-3/${banner.length}`, banner.slice(0, 4)], `${where}: 206`);
     if (mode === "dev") {
-      assert.deepEqual([range.response.status, range.response.headers.get("content-range"), range.body], [206, `bytes 0-3/${banner.length}`, banner.slice(0, 4)], `${where}: 206`);
       assert.deepEqual([unsatisfiable.response.status, unsatisfiable.response.headers.get("content-range")], [416, `bytes */${banner.length}`], `${where}: 416`);
     } else {
-      assert.deepEqual([range.response.status, range.body, range.response.headers.get("content-range")], [200, banner, null], `${where}: the whole file`);
-      assert.deepEqual([unsatisfiable.response.status, unsatisfiable.body], [200, banner], `${where}: the whole file`);
+      assert.deepEqual([unsatisfiable.response.status, unsatisfiable.response.headers.get("content-range"), unsatisfiable.body], [500, `bytes */${banner.length}`, "Internal Server Error"], `${where}: Next's 500 error fallback`);
     }
     ruled(`${where} Range`, range.response);
     ruled(`${where} unsatisfiable Range`, unsatisfiable.response);

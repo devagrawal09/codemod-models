@@ -270,14 +270,16 @@ test("static files get next.config headers() as pages do: a stripped request, th
   const rejected = event("/rejected.svg");
   await assert.rejects(Promise.resolve(wrapped.call(self, rejected)), /read failed/);
   assert.deepEqual([[...broken.res.headers.keys()].length, [...rejected.res.headers.keys()].length], [0, 0], "a failure: nothing");
-  // Installed only on the handler Nitro registered, found by identity; none with no rules; serveStatic off: none, said.
+  // Installed only on the handler Nitro registered, found by identity; with no rules still wrapped for Range
+  // answers; serveStatic off: none to wrap, said when rules need headers.
   const { ruleErrorResponse: ruleError } = await import("../stand-ins/next/request.ts");
   const request = { applyStaticHeaders, staticFileHeadersFrom, HeaderRuleError, reportHeaderRule, ruleErrorResponse: ruleError };
   const other = () => undefined;
   const app = (list: unknown[]) => ({ h3: { "~middleware": list } });
   const empty = app([other, handler]);
-  assert.equal(installStaticHeaders(empty, handler, [handler], [], config, request), "no rules");
-  assert.equal(empty.h3["~middleware"][1], handler);
+  assert.equal(installStaticHeaders(empty, handler, [handler], [], config, request), "wrapped");
+  assert.notEqual(empty.h3["~middleware"][1], handler);
+  assert.deepEqual([empty.h3["~middleware"][0], typeof empty.h3["~middleware"][1]], [other, "function"]);
   const off = app([other]);
   // serveStatic off: the server doesn't start with rules, unless the app says its files are served elsewhere.
   assert.throws(() => installStaticHeaders(off, handler, [], rules, config, request), /would be sent without them/);
@@ -304,6 +306,113 @@ test("static files get next.config headers() as pages do: a stripped request, th
   prepared.res.headers.set("content-type", "image/svg+xml");
   const answer = answering.call(self, prepared) as Response;
   assert.deepEqual([answer.status, answer.headers.get("cache-control"), [...prepared.res.headers.keys()]], [500, "no-store", []]);
+});
+
+// Next.js 16.2's static file Range handling (send/range-parser): one range, open-ended, suffix, unsatisfiable
+// (416, Content-Range bytes */size), several ranges (combined when they touch, else the whole file), HEAD, If-Range
+// (ETag with quotes, or Last-Modified date). Applied to Nitro's static handler answers and srvx's serve() answers.
+test("static files answer Range and If-Range as Next.js does, on Nitro's handler and on a Response", async () => {
+  const { applyStaticHeaders } = await import("../stand-ins/next/request.ts");
+  const { isByteRangeRequest, nextRangePlan, withNextRange, wrapStaticHandler } = await import("../stand-ins/static-handler.ts");
+  const text = "0123456789";
+  const modified = "Wed, 16 Dec 2026 00:00:00 GMT";
+  const file = (status = 200, extra: Record<string, string> = {}) =>
+    new Response(status === 304 ? null : text, { status, headers: { "content-length": String(text.length), etag: '"f"', "last-modified": modified, ...extra } });
+  const ask = async (headers: Record<string, string>, method = "GET", response = file()) => {
+    const out = withNextRange(new Request("https://example.com/f.txt", { method, headers }), response);
+    return { status: out.status, headers: out.headers, body: await out.text(), bodyNull: out.body === null };
+  };
+  // No Range: the file, with Accept-Ranges (as Next.js sends on every static answer); a non-bytes Range is ignored too.
+  for (const headers of [{}, { range: "items=0-3" }]) {
+    const whole = await ask(headers);
+    assert.deepEqual([whole.status, whole.headers.get("accept-ranges"), whole.headers.get("content-range"), whole.body], [200, "bytes", null, text], JSON.stringify(headers));
+  }
+  assert.equal(isByteRangeRequest(new Request("https://example.com/f", { headers: { range: "bytes=0-1" } })), true);
+  assert.equal(isByteRangeRequest(new Request("https://example.com/f", { headers: { range: "items=0-1" } })), false);
+  // One valid range, leading spaces allowed; open-ended; suffix; a suffix longer than the file is unsatisfiable.
+  const single = await ask({ range: " bytes=0-3" });
+  assert.deepEqual([single.status, single.headers.get("content-range"), single.headers.get("content-length"), single.body],
+    [206, `bytes 0-3/${text.length}`, "4", "0123"]);
+  const open = await ask({ range: "bytes=6-" });
+  assert.deepEqual([open.status, open.headers.get("content-range"), open.body], [206, `bytes 6-9/${text.length}`, "6789"]);
+  const suffix = await ask({ range: "bytes=-3" });
+  assert.deepEqual([suffix.status, suffix.headers.get("content-range"), suffix.body], [206, `bytes 7-9/${text.length}`, "789"]);
+  assert.equal((await ask({ range: "bytes=-10" })).status, 206);
+  const longSuffix = await ask({ range: "bytes=-11" });
+  assert.deepEqual([longSuffix.status, longSuffix.headers.get("content-range")], [500, `bytes */${text.length}`]);
+  // Unsatisfiable in a production build: Next's App Router-only error fallback answers 500 "Internal Server Error"
+  // (the status and headers Next 16.2 sends; Content-Range stays bytes */size, the body's ETag/length/type replace the
+  // file's, Last-Modified stays the file's); dev Next renders its error page at 416.
+  for (const range of ["bytes=10-", "bytes=10-20", "bytes=5-2", "bytes=abc"]) {
+    const bad = await ask({ range });
+    assert.deepEqual([bad.status, bad.headers.get("content-range"), bad.headers.get("accept-ranges")], [500, `bytes */${text.length}`, "bytes"], range);
+  }
+  const builtError = await ask({ range: "bytes=10-" });
+  assert.deepEqual(
+    ["content-type", "content-length", "etag", "cache-control", "last-modified", "vary", "content-range", "accept-ranges"].map((key) => builtError.headers.get(key)),
+    ["text/plain; charset=UTF-8", "21", '"66fci67lppl"', "private, no-cache, no-store, max-age=0, must-revalidate", modified, "Accept-Encoding", `bytes */${text.length}`, "bytes"],
+  );
+  assert.equal(builtError.body, "Internal Server Error");
+  assert.equal(withNextRange(new Request("https://example.com/f.txt", { headers: { range: "bytes=10-" } }), file(), "dev").status, 416);
+  // Several ranges: disjoint stay separate, so send streams the whole file (200); overlapping/adjacent combine to one 206.
+  const several = await ask({ range: "bytes=0-1,4-5" });
+  assert.deepEqual([several.status, several.headers.get("content-range"), several.body], [200, null, text]);
+  const combined = await ask({ range: "bytes=4-5,2-4" });
+  assert.deepEqual([combined.status, combined.headers.get("content-range"), combined.body], [206, `bytes 2-5/${text.length}`, "2345"]);
+  const adjacent = await ask({ range: "bytes=0-1,2-3" });
+  assert.deepEqual([adjacent.status, adjacent.headers.get("content-range"), adjacent.body], [206, `bytes 0-3/${text.length}`, "0123"]);
+  // HEAD with a Range: the status and headers, no body.
+  const head = await ask({ range: "bytes=0-3" }, "HEAD");
+  assert.deepEqual([head.status, head.headers.get("content-range"), head.headers.get("content-length"), head.body, head.bodyNull],
+    [206, `bytes 0-3/${text.length}`, "4", "", true]);
+  // If-Range: an ETag (any value containing the response's ETag) or Last-Modified not before the response's matches;
+  // a stale or unparseable validator streams the whole file with 200, not 206 or 416.
+  for (const [ifRange, status] of [[`"f"`, 206], [`W/"f"`, 206], [`"x"`, 200]] as const) {
+    const out = await ask({ range: "bytes=0-3", "if-range": ifRange });
+    assert.deepEqual([out.status, out.headers.get("content-range"), out.body], [status, status === 206 ? `bytes 0-3/${text.length}` : null, status === 206 ? "0123" : text], ifRange);
+  }
+  for (const [ifRange, status] of [[modified, 206], ["Thu, 17 Dec 2026 00:00:00 GMT", 206], ["Tue, 15 Dec 2026 00:00:00 GMT", 200], ["not a date", 200]] as const) {
+    const out = await ask({ range: "bytes=0-3", "if-range": ifRange });
+    assert.equal(out.status, status, ifRange);
+  }
+  // A stale If-Range wins over an unsatisfiable Range: send sets the parsed range to -2 before checking -1.
+  assert.equal((await ask({ range: "bytes=100-200", "if-range": '"x"' })).status, 200);
+  // 304 keeps Accept-Ranges (send has set it before notModified removes content headers).
+  const notModified = await ask({}, "GET", file(304));
+  assert.deepEqual([notModified.status, notModified.headers.get("accept-ranges"), notModified.body], [304, "bytes", ""]);
+  assert.equal(nextRangePlan(new Request("https://example.com/f", { headers: { range: "bytes=0-3" } }), 10, new Headers({ etag: '"f"' })).kind, "partial");
+
+  // The same answers through wrapStaticHandler: Nitro's own headers/status are updated for 206, the body sliced; a
+  // bytes Range asks Nitro's handler for the identity variant; no Range leaves the request untouched.
+  const seen: string[] = [];
+  const original = async (event: { req: Request; res: { headers: Headers } }) => {
+    seen.push(event.req.headers.get("accept-encoding") ?? "-");
+    event.res.headers.set("etag", '"f"');
+    event.res.headers.set("last-modified", modified);
+    event.res.headers.set("content-type", "text/plain; charset=utf-8");
+    event.res.headers.set("content-length", String(text.length));
+    return Buffer.from(text);
+  };
+  const wrapped = wrapStaticHandler(original, () => new Headers({ "x-sec": "on" }), applyStaticHeaders);
+  for (const [range, method] of [["bytes=0-3", "GET"], ["bytes=-3", "HEAD"], ["bytes=100-200", "GET"], ["bytes=0-1,4-5", "GET"]] as const) {
+    const event = {
+      req: new Request("https://example.com/f.txt", { method, headers: { range, "accept-encoding": "gzip" } }),
+      res: { headers: new Headers() },
+    };
+    const result = await wrapped.call({}, event);
+    if (result instanceof Response) {
+      assert.deepEqual([result.status, result.headers.get("content-range"), result.headers.get("x-sec"), result.headers.get("accept-ranges")], [500, `bytes */${text.length}`, "on", "bytes"], `${method} ${range}`);
+      assert.equal(await result.text(), method === "HEAD" ? "" : "Internal Server Error");
+    } else {
+      const body = Buffer.from(result as Uint8Array).toString();
+      const expected = range === "bytes=0-3" ? [206, "0123"] : range === "bytes=-3" ? [206, "789"] : [200, text];
+      assert.deepEqual([event.res.status ?? 200, body, event.res.headers.get("x-sec"), event.res.headers.get("accept-ranges")], [...expected, "on", "bytes"], `${method} ${range}`);
+    }
+  }
+  assert.deepEqual(seen, ["-", "-", "-", "-"], "a Range request reads the identity asset");
+  const plain = await wrapped.call({}, { req: new Request("https://example.com/f.txt", { headers: { "accept-encoding": "gzip" } }), res: { headers: new Headers() } });
+  assert.equal(Buffer.from(plain as Uint8Array).toString(), text);
+  assert.deepEqual(seen.at(-1), "gzip");
 });
 
 // proxy.ts and next.config headers() on one response, pinned: the headers a continuation (NextResponse.next())

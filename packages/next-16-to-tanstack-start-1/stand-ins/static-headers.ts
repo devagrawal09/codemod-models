@@ -1,9 +1,9 @@
 // next.config's headers() on the public files and build assets Nitro's static handler answers, as Next.js applies
-// them to every response. Written by the Next.js to TanStack Start codemod; installed for every app (static-proxy.ts
+// them to every response, together with Next.js's static Range handling. Written by the Next.js to TanStack Start codemod; installed for every app (static-proxy.ts
 // calls installStaticHeaders too). Headers only, decided by who answered: the static handler Nitro registered (the
 // function itself, found by identity in the server's middleware) is wrapped in place, and its own successful answer
 // for a file gets the rules. Whatever answers before it (a route rule, a request hook), after it, or instead of it
-// when it fails (an error handler) is untouched. With no headers() rules nothing of the static handler is wrapped.
+// when it fails (an error handler) is untouched. With no headers() rules nothing of next.config's is added.
 // Independently, nitro.fetch is wrapped in the built/dev server to refuse hidden files from public/, as Next.js does:
 // Nitro serves public files before the page handler and doesn't ignore dotfiles.
 import { definePlugin } from "nitro";

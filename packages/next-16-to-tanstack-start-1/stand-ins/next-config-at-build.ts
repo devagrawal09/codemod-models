@@ -453,13 +453,11 @@ export function clientImportError(importer: string | undefined, environment: str
 
 /**
  * Nitro's static handler, the module itself (its runtime/internal/static, which Nitro registers by identity as a
- * global middleware when serveStatic is on): static-headers.ts finds that function in the server's middleware and
- * wraps it in place. Not one of nitro's package exports, so resolved here from the app's nitro install; a build without
- * the file fails, naming it.
+ * global middleware when serveStatic is on): static-handler.ts finds that function in the server's middleware and
+ * wraps it in place, for Range parity and for next.config headers(). Not one of nitro's package exports, so resolved
+ * here from the app's nitro install; a build without the file fails, naming it.
  */
 export const NITRO_STATIC_ID = "virtual:next-to-start/nitro-static";
-/** What NITRO_STATIC_ID is when there are no header rules: no handler. */
-const NO_NITRO_STATIC = "\0virtual:next-to-start/nitro-static-none";
 /** The Nitro the migration pins, and its static handler's source: a tripwire, not the check (that's identity). */
 export const NITRO_STATIC_PIN = { version: "3.0.261103-rc", sha256: "6c128a45209b01a6a8d86b3b48d493b363ed950626312694dc26aa2e3f053a1a" };
 
@@ -470,7 +468,7 @@ export function nitroStaticHandler(root: string): { file: string; warning?: stri
   const version = (JSON.parse(readFileSync(pkg, "utf8")) as { version?: string }).version;
   const sha256 = createHash("sha256").update(readFileSync(file)).digest("hex");
   if (version === NITRO_STATIC_PIN.version && sha256 === NITRO_STATIC_PIN.sha256) return { file };
-  return { file, warning: `nitro ${version ?? "?"} isn't the ${NITRO_STATIC_PIN.version} the migration was checked against (its static handler, ${file}, has changed): next.config headers() on public files still apply only to that handler's own answers, but check its fallthrough and success results are as before` };
+  return { file, warning: `nitro ${version ?? "?"} isn't the ${NITRO_STATIC_PIN.version} the migration was checked against (its static handler, ${file}, has changed): public-file Range answers and next.config headers() on public files still rely on that handler's success and fallthrough results being as before` };
 }
 
 /** The Vite plugin: `load` is app.config's runtime module (`() => import("./app.config")`), evaluated once. */
@@ -501,20 +499,16 @@ export function nextConfigAtBuild(load: () => Promise<{ default: NextConfig }>):
     resolveId(id, importer, options) {
       if (id === NITRO_STATIC_ID) {
         const context = this;
-        return data().then((baked) => {
-          // No headers() rules: nothing of Nitro's is looked for (static-headers.ts does nothing), nothing can fail.
-          const rules = baked["headers"];
-          if (!Array.isArray(rules) || rules.length === 0) return NO_NITRO_STATIC;
-          let found: ReturnType<typeof nitroStaticHandler>;
-          try {
-            found = nitroStaticHandler(root);
-          } catch (error) {
-            return context.error(`next.config headers() on public files need Nitro's static handler (nitro/dist/runtime/internal/static.mjs), which wasn't found: ${String(error)}`);
-          }
-          if (found.warning && !staticWarned) context.warn(found.warning);
-          staticWarned = true;
-          return found.file;
-        });
+        // Always looked up: public-file Range answers and next.config headers() both wrap Nitro's own handler.
+        let found: ReturnType<typeof nitroStaticHandler>;
+        try {
+          found = nitroStaticHandler(root);
+        } catch (error) {
+          return context.error(`public-file Range answers and next.config headers() need Nitro's static handler (nitro/dist/runtime/internal/static.mjs), which wasn't found: ${String(error)}`);
+        }
+        if (found.warning && !staticWarned) context.warn(found.warning);
+        staticWarned = true;
+        return found.file;
       }
       if (id !== ID) return undefined;
       // The dependency optimizer's scan reads imports without building anything: nothing to bundle there.
@@ -524,7 +518,6 @@ export function nextConfigAtBuild(load: () => Promise<{ default: NextConfig }>):
       return RESOLVED;
     },
     async load(id, options) {
-      if (id === NO_NITRO_STATIC) return "export default undefined;\n";
       if (id !== RESOLVED) return undefined;
       const { client, name } = forClient(this, options);
       if (client) this.error(clientImportError(undefined, name));
