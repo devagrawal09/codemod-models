@@ -4,7 +4,8 @@
     "relativeImport", "START_SRC", "STAND_INS_DIR",
     "STAND_IN_TEMPLATES", "TEST_ROUTER_FILE", "inApp", "fromApp", "Written", "relativePath",
     "parseJsonc", "AppCodeFacts", "isAppJestConfig", "localNames", "specifierStrings",
-    "directiveOf", "NAVIGATION_MODULE", "LINK_MODULE", "fileOf", "FUNCTION_KINDS", "kindIn"
+    "directiveOf", "NAVIGATION_MODULE", "LINK_MODULE", "fileOf", "FUNCTION_KINDS", "kindIn",
+    "RSC_REQUEST_ENTRY", "normalizePath"
   ],
   "model-helpers": [
     "pathExists", "START_VERSION", "models", "start", "router", "serverFn"
@@ -16,7 +17,10 @@
     "orphanedMigrations", "configChanges", "inventoryAppManifests", "migrationMarkers",
     "alreadyMigratedMessage", "startOwned", "startFilesTaken", "readProxyFile",
     "readInstrumentationFile", "readTailwind", "ReadConfig", "readNextConfig", "jsFilesWithJsx",
-    "writtenDirs"
+    "writtenDirs", "DEFAULT_CONVENTION_EXTENSIONS", "REQUEST_BOUNDARIES", "INSTRUMENTATION",
+    "conventionCandidates", "conventionPrefix", "matchesConvention",
+    "conventionFileToMove", "otherEndingStop", "ConventionApp", "expectedConventions",
+    "checkConventionSources"
   ],
   "route-plan": [
     "ParamSource", "PlannedRoute", "Plan", "RootParamsPlan", "planRootParams",
@@ -49,7 +53,7 @@
   ],
   "module-rewrites": [
     "rewriteModules", "compatibleTypeImport", "actionFacade", "migrateReactCache",
-    "migrateInstrumentation", "migrateWorkerUrls", "ServerActionExport", "parameterCount",
+    "instrumentationConditionFlags", "migrateWorkerUrls", "ServerActionExport", "parameterCount",
     "serverActionExports", "moduleEdits"
   ],
   "config": [
@@ -62,7 +66,7 @@
     "PARAM_HEADER_KEY_GAP", "paramHeaderKeyFlags", "SERVER_PHASE_GAP", "serverPhaseFlags",
     "commonJsOnlyUses", "boundNames", "CONFIG_FUNCTION_KINDS", "requiresAsImports", "topLevelValue",
     "importsUsedBy", "KEPT_CONFIG_NAMES", "PURE_PATH_FUNCTIONS", "pureCallees", "sideEffectFree",
-    "dropUnused", "nextAliasLines"
+    "dropUnused", "nextAliasLines", "isModuleExports"
   ],
   "route-output": [
     "emitMissingPage", "paramsExpression", "paramSpec", "readsSegments", "nextParamsExpression",
@@ -75,7 +79,7 @@
     "RootParts", "Shell", "RootFonts", "migrateRoot", "nestedRootText", "fontLinks", "Declaration",
     "topLevelDeclarations", "shellElement", "documentShell", "DOCUMENT_ATTRIBUTES", "DocumentSlice",
     "documentSlice", "localDeclarationNames", "DOCUMENT_ATTRIBUTES_READER", "droppedNote",
-    "identifiersIn", "rebase", "namedOrDefault"
+    "identifiersIn", "rebase", "namedOrDefault", "rscHandlerLoader"
   ],
   "tests": [
     "routerTests", "SCRIPT_FILE", "NOT_A_MODULE", "MODULE_ENDINGS", "NODE_BUILTINS", "TEST_FILE",
@@ -94,14 +98,16 @@
     "RUNTIME_FILES_RAISE_CAP", "runtimeFilesLimit", "runtimeFilesLimitFlags", "runtimeFileReadsText",
     "SYNTAX_MATCHES", "inlineAssetReadsText", "JSX_IN_JS", "WORKFLOW_ONCE", "pathAliases",
     "staticProxyEntryText", "proxyPipelineText", "serverEntryText", "NEXT_CONFIG_AT_BUILD",
-    "basePathMiddlewareText", "routerText"
+    "basePathMiddlewareText", "routerText", "RSC_PROXY", "rscRequestsText", "instrumentationEntryText"
   ],
   "build-setup": [
-    "BuildSetup", "BuildFacts", "RouteFileFacts", "IMPORT_SPECIFIERS", "normalizePath",
-    "serverFunctionPages", "sharedActionFlags", "buildSetup", "turboOutputs"
+    "BuildSetup", "BuildFacts", "RouteFileFacts", "IMPORT_SPECIFIERS",
+    "serverFunctionPages", "sharedActionFlags", "buildSetup", "turboOutputs",
+    "checkConventionFilesMoved", "INSTRUMENTATION_ENTRY"
   ],
   "test-config": [
-    "typeAndTestSetup", "nextJestOptions", "matchingBrace", "migrateVitestConfig", "migrateTsconfig"
+    "typeAndTestSetup", "nextJestOptions", "matchingBrace", "migrateVitestConfig", "migrateTsconfig",
+    "readAppTsconfig"
   ],
   "manifests": [
     "RUNS_FROM_APP_DIR", "dockerLeftovers", "SAME_MAJOR", "versionParts", "atLeast", "CatalogRaise",
@@ -122,6 +128,6 @@
     "FORMATS_CSS"
   ],
   "workflow": [
-    "nextToTanStackStart", "preflight", "finalizeMigration"
+    "nextToTanStackStart", "preflight", "finalizeMigration", "LIST_PHYSICAL_CONVENTIONS"
   ]
 }

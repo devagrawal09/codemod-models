@@ -2,6 +2,7 @@
 // overridden to replay against the exact published binary used in the battle.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildNext, buildMigrated, request, run, withBuiltServer } from "./built-fixture.mjs";
@@ -10,7 +11,7 @@ const inputs = process.argv.slice(2).filter((arg) => arg !== "--browser");
 const useBrowser = process.argv.includes("--browser");
 const stage = inputs[0] ?? "both";
 assert.ok(["next", "start", "both"].includes(stage), "choose next, start, or both");
-const dir = inputs[1] ? resolve(inputs[1]) : mkdtempSync(resolve(".model-test-streaming-"));
+const dir = inputs[1] ? resolve(inputs[1]) : mkdtempSync(resolve(tmpdir(), "model-test-streaming-"));
 assert.ok(!existsSync(resolve(dir, "src/start/migration.json")), "use a fresh fixture directory");
 const measured = { next: new Map(), start: new Map() };
 const wait = 'await new Promise((resolve) => setTimeout(resolve, 450));';

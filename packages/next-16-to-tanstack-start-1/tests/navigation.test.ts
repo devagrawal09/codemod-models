@@ -487,8 +487,8 @@ test("the prop's callers come from symbols' references, not a call graph of the 
   // On codemod-app the first callGraph() query built a graph of every package in the monorepo: ~180 s
   // and 11.5 GB of the run's 306 s and peak memory, for one prop. References give the same call sites.
   const { readFileSync } = await import("node:fs");
-  const workflow = readFileSync(new URL("../workflow.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(workflow, /\bcallGraph\(/);
+  const navigation = readFileSync(new URL("../migration/navigation.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(navigation, /\bcallGraph\(/);
 });
 
 test("the run reports how many call sites went native and why the others stayed", async () => {

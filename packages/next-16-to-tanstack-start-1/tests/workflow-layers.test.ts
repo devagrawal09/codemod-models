@@ -8,7 +8,30 @@ import ts from "typescript";
 const pkg = fileURLToPath(new URL("../", import.meta.url));
 const packageName = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).name + "/";
 const entry = "workflow.ts";
-const leaves = ["stand-ins.generated.ts", "jest-setup.ts", "sort-imports.ts"];
+const leaves = ["stand-ins.generated.ts", "jest-setup.ts", "jest-plain-plan.ts", "sort-imports.ts", "tsconfig-paths.ts"];
+const configPath = join(pkg, "tsconfig.json");
+const diagnostic = (d: ts.Diagnostic) => ts.flattenDiagnosticMessageText(d.messageText, "\n");
+const config = ts.readConfigFile(configPath, ts.sys.readFile);
+assert.ok(!config.error, config.error && diagnostic(config.error));
+const { options, errors } = ts.parseJsonConfigFileContent(config.config, ts.sys, pkg, undefined, configPath);
+assert.deepEqual(errors.map(diagnostic), []);
+const resolutionCache = ts.createModuleResolutionCache(pkg, file => file, options);
+
+function localImport(file: string, name: string): string | null {
+  // Honor tsconfig paths/baseUrl (including extends) before trying a literal path.
+  const resolved = ts.resolveModuleName(name, join(pkg, file), options, ts.sys, resolutionCache).resolvedModule;
+  if (resolved) {
+    const path = relative(pkg, resolved.resolvedFileName);
+    if (!path.startsWith("../") && !isAbsolute(path) && !path.startsWith("node_modules/")) return path;
+  }
+  const local = name.startsWith(".") ? join(dirname(file), name)
+    : name.startsWith(packageName) ? name.slice(packageName.length)
+    : isAbsolute(name) ? relative(pkg, name)
+    : null;
+  if (local === null) return null;
+  const base = normalize(local);
+  return [base, `${base}.ts`, join(base, "index.ts")].find(path => existsSync(join(pkg, path)) && path.endsWith(".ts")) ?? base;
+}
 
 function localImports(file: string): string[] {
   const source = ts.createSourceFile(file, readFileSync(join(pkg, file), "utf8"), ts.ScriptTarget.Latest, true);
@@ -24,15 +47,8 @@ function localImports(file: string): string[] {
       assert.ok(specifier && ts.isStringLiteralLike(specifier), `${file} has a non-literal dynamic import`);
     }
     if (specifier && ts.isStringLiteralLike(specifier)) {
-      const name = specifier.text;
-      const local = name.startsWith(".") ? join(dirname(file), name)
-        : name.startsWith(packageName) ? name.slice(packageName.length)
-        : isAbsolute(name) ? relative(pkg, name)
-        : null;
-      if (local !== null) {
-        const base = normalize(local);
-        imports.push([base, `${base}.ts`, join(base, "index.ts")].find(path => existsSync(join(pkg, path)) && path.endsWith(".ts")) ?? base);
-      }
+      const local = localImport(file, specifier.text);
+      if (local !== null) imports.push(local);
     }
     ts.forEachChild(node, visit);
   };

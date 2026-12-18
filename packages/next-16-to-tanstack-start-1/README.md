@@ -43,7 +43,7 @@ npx vite dev                   # or the dev server
 - `skipped`: routes it left out, with the reason. `unknown`: next.config options it doesn't know, left out. `dropped`: options that have no Vite equivalent, with what replaces them.
 - `summary`: the headline, then how many links and navigation calls became TanStack Router's own and why the others kept the `next/*` stand-ins.
 
-**If a run stops partway** (Ctrl-C, a failed install): before anything is written, nothing has changed; run it again. After the write, `codemod workflow resume --id <run id>` (the CLI prints it) finishes the same run. A new `codemod workflow run` on that tree needs `--allow-dirty`, since the tree now holds the migration's changes; it sees the marker and only finalizes (see [The migration marker](#before-and-after-the-migration)).
+**If a run stops partway** (Ctrl-C, a failed install): finish or restart it on the same package revision. After the write, `codemod workflow resume --id <run id>` (the CLI prints it) reloads the saved workflow path. Don't resume after switching package revisions: changed step callbacks, including the move to modules, can make the CLI repeat completed steps even when their names are unchanged. Before the migration write you can start a new run; after it, a new `codemod workflow run` on that tree needs `--allow-dirty` and uses the marker to finalize only (see [The migration marker](#before-and-after-the-migration)).
 
 On codemod-app (82 routes, a pnpm monorepo with two Next.js apps, so pass `--param app=apps/nextjs` or the unattended run takes the first, sorted) on an Apple silicon Mac, December 16: the codemod takes 97–127 seconds at the monorepo root with CLI 2.2.1 (40 of them in its three installs; peak memory 2.1 GB), and 35–38 seconds with the unreleased CLI 2.3.0, with byte-identical output; `tsc` under 10 seconds (TypeScript 7), `vite build` about 50 seconds, and the server boots in about a second.
 
@@ -72,7 +72,7 @@ A marker that is missing (with the stand-ins still there), corrupt, of another v
 
 **When finalizing fails** the run says what is written already (and where it's listed), where it stopped, and:
 
-- **To finish:** fix it, then run again on the tree with `--allow-dirty` (the tree now holds the migration's changes, and the CLI refuses a dirty tree without it), or `codemod workflow resume --id <run id>`, which the CLI prints. Add `--param acceptConfigChanges=true` when the config change it reports is wanted.
+- **To finish:** fix it, then on the original package revision run again on the tree with `--allow-dirty`, or use `codemod workflow resume --id <run id>` as printed. Don't resume against a different revision. Add `--param acceptConfigChanges=true` when the config change it reports is wanted.
 - **To undo only the migration:** `git checkout --` the files it changed and the lockfile, and delete the files it created; the message names them (the first few, and the marker has the full lists), and nothing else in the tree is touched.
 
 A formatter that stopped partway leaves its edits; running again formats again.
@@ -269,6 +269,47 @@ Grouped by what you do about it. Most of these are also in the run's output, und
 [GAPS.md](GAPS.md) lists the jssg gaps it works around.
 
 ## Developing
+
+`workflow.ts` is the entry point and lists the named steps in order. The engine
+requires the step callbacks to stay in that file, including preflight and
+finalization. Their implementations live in `migration/`: inspection and route
+planning, source and test rewrites, route and build output, manifest changes,
+writing and finalization. `migration/run-data.ts` combines the results between
+steps and must be safe to replay without filesystem or semantic APIs.
+
+Before changing package revisions, finish or restart pending CLI runs on the
+revision that started them. Codemod 2.2.1 reloads the saved workflow path and
+matches completed function steps by callback hash, not just by name. Fixture
+parity and fresh runs from unfinished markers do not test saved-run replay.
+
+To split a newer monolithic workflow at cutover, run this from the package:
+
+```sh
+node tests/tools/split-workflow.mjs /path/to/monolithic/workflow.ts
+```
+
+The script binds declarations using TypeScript and assigns them with
+`tests/tools/workflow-modules.json`. It stops and names every unassigned
+declaration: add those names to the appropriate layer before rerunning it.
+`tests/tools/workflow-pipeline.mjs` describes the bodies extracted from the entry
+point; update its landmarks if a branch changes their surrounding code. With no
+argument the script uses the local `workflow.ts`; an already split workflow is
+a no-op. After cutover, normal changes can be made directly in their modules.
+To verify a split, run `node tests/tools/compare-workflow-output.mjs <base-revision>`.
+It byte-compares the file trees, changes and outputs (including flags) on the
+same fixtures using the current CLI and model versions for both workflows.
+It also compares step results after normalizing AST edit locations.
+
+Modules import only earlier layers (listed in `workflow.ts`), never the entry.
+Put a new helper in its layer; if it comes from a monolith, also list it in
+`tests/tools/workflow-modules.json`. The layering test checks import direction.
+To port a monolithic branch B, start a new local branch at the split cutover S:
+`git switch -c my-port S` (leave your original branch intact).
+From the package, run `node tests/tools/port-branch-to-split.mjs B P S` (P is the last shared monolith; use Git 2.38+).
+If the monolith merge conflicts, merge P into B and resolve it there; rerun with the resulting B.
+If the splitter names missing declarations or landmarks, edit the manifest or extraction recipe on the port branch and rerun.
+The helper commits on top of S only after a splitter no-op, layer check, typecheck, and fixture parity.
+Review `git diff S HEAD` per module; merge the port commit, not the original monolith branch.
 
 | command | what it runs | when |
 |---|---|---|
