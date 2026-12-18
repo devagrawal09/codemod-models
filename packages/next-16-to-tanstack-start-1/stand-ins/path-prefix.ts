@@ -23,6 +23,32 @@ const pathPrefix = createIsomorphicFn()
 
 const hasPrefix = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
 
+/** What this needs of the app's router (src/router.tsx hands it over once it exists): which routes a path is. */
+interface PageMatcher {
+  getMatchedRoutes(pathname: string): readonly [unknown, Record<string, string>, { id: string } | undefined];
+  routesById: Record<string, { children?: unknown; options?: { staticData?: { nextToStartPage?: unknown } } }>;
+}
+let matcher: PageMatcher | null = null;
+
+/** Called by src/router.tsx with the router it made, so the prefix is added only where it names a page. */
+export function setPathPrefixRouter(router: unknown): void {
+  matcher = router as PageMatcher;
+}
+
+/** Whether the router matches `pathname` exactly to a page (not a layout, not the fallback); null before it exists. */
+function isPage(pathname: string): boolean | null {
+  if (!matcher) return null;
+  try {
+    const [, params, found] = matcher.getMatchedRoutes(pathname);
+    const route = found ? matcher.routesById[found.id] : undefined;
+    const mark = route?.options?.staticData?.nextToStartPage;
+    const splat = params["_splat"] ?? params["*"];
+    return Boolean(found && !("**" in params) && (mark === true || (mark === "splat" && typeof splat === "string" && splat !== "")));
+  } catch {
+    return null;
+  }
+}
+
 /** The router's rewrite for the proxy's prefix, or undefined when the proxy rewrote under none. */
 export function pathPrefixRewrite(): LocationRewrite | undefined {
   const prefix = pathPrefix();
@@ -31,7 +57,12 @@ export function pathPrefixRewrite(): LocationRewrite | undefined {
     input: ({ url }) => {
       if (hasPrefix(url.pathname, prefix)) return undefined;
       // "/" becomes "/en/": "/en" would also match a catch-all route under the prefix.
-      url.pathname = `${prefix}${url.pathname}`;
+      const prefixed = `${prefix}${url.pathname}`;
+      // A URL that is a page as it's written and none under the prefix (another locale's, /fr/about under /en) is
+      // left as written: its loader's call reaches the server, where proxy.ts routes it (Next.js's redirects it to
+      // /about with the fr cookie), and the server answers with that redirect or a fresh document load.
+      if (isPage(prefixed) === false && isPage(url.pathname) === true) return undefined;
+      url.pathname = prefixed;
       return url;
     },
     output: ({ url }) => {

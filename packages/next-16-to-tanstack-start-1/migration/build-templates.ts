@@ -1266,7 +1266,7 @@ import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query
 import { routeTree } from "./routeTree.gen";
 import { setActionRouter } from "./start/actions";
 import { setPageRouter } from "./start/next-page-request";
-import { pathPrefixRewrite } from "./start/path-prefix";
+import { pathPrefixRewrite, setPathPrefixRouter } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
 import { shallowBrowserHistory } from "./start/shallow-history";
 
@@ -1294,6 +1294,8 @@ export function getRouter() {
   });
   browser?.connect(router);
   setupRouterSsrQueryIntegration({ router, queryClient });
+  // The prefix is added only where it names a page (src/start/path-prefix.ts).
+  setPathPrefixRouter(router);
   setActionRouter(router);
   // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).
   setPageRouter(router);

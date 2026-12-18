@@ -988,7 +988,8 @@ test("a client's internal request headers never reach proxy.ts, the router or a 
 });
 
 test("a proxy rewrite under a prefix still gives the router its prefix, whatever prefix the client sent", async () => {
-  const proxy = (request: { nextUrl: URL; url: string }) => NextResponse.rewrite(new URL(`/en${request.nextUrl.pathname}`, request.url));
+  const proxy = (request: { nextUrl: URL; url: string }) =>
+    request.nextUrl.pathname.startsWith("/en/") ? NextResponse.next() : NextResponse.rewrite(new URL(`/en${request.nextUrl.pathname}`, request.url));
   let prefix: string | null = null;
   await runNextPipeline(new Request("https://example.com/users", { headers: { accept: "text/html", "x-next-path-prefix": "/admin" } }), { config: {}, proxy }, (request) => {
     prefix = request.headers.get("x-next-path-prefix");
@@ -1175,18 +1176,112 @@ test("proxy redirects use Next's status, relative same-origin Location and URL b
 
 test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
   let routed: Request | undefined;
+  const seen: string[] = [];
+  // An unprefixed path gets the locale; proxy.ts runs again on the target, and sees the prefixed path there.
   const proxy = (request: InstanceType<typeof NextRequest>) => {
+    seen.push(request.nextUrl.pathname);
+    if (request.nextUrl.pathname.startsWith("/en/")) {
+      const next = NextResponse.next();
+      next.headers.set("content-language", request.nextUrl.pathname.slice(1, 3));
+      return next;
+    }
     const url = request.nextUrl.clone();
     url.pathname = `/en${url.pathname}`;
-    return NextResponse.rewrite(url);
+    const rewrite = NextResponse.rewrite(url);
+    rewrite.headers.set("content-language", request.nextUrl.pathname.slice(1, 3));
+    return rewrite;
   };
-  const response = await runNextPipeline(new Request("https://example.com/", { headers: { accept: "text/html" } }), { config: {}, proxy }, (request) => {
+  const response = await runNextPipeline(new Request("https://example.com/about", { headers: { accept: "text/html" } }), { config: {}, proxy }, (request) => {
+    routed = request;
+    return new Response("ok");
+  });
+  assert.deepEqual(seen, ["/about", "/en/about"]);
+  assert.equal(new URL(routed!.url).pathname, "/about");
+  assert.equal(routed!.headers.get("x-next-path-prefix"), "/en");
+  // The second run's header wins.
+  assert.equal(response.headers.get("content-language"), "en");
+  assert.deepEqual(response.headers.getSetCookie(), ["__next_path_prefix=%2Fen; Path=/; SameSite=Lax"]);
+});
+
+// Next.js 16.2.1 (next start) measured on one fixture: proxy.ts runs again on its rewrite's target, which is
+// routed from the top (next.config's headers and redirects first). Each row below is what Next answered.
+test("proxy.ts runs again on its rewrite's target, which is routed from the top, as Next.js 16.2.1 does", async () => {
+  const calls: { path: string; search: string; fromFirst: string | null }[] = [];
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    const seen = request.nextUrl.pathname;
+    calls.push({ path: seen, search: request.nextUrl.search, fromFirst: request.headers.get("x-from-first") });
+    const to = (path: string, init?: Parameters<typeof NextResponse.rewrite>[1]) => NextResponse.rewrite(new URL(path, request.url), init);
+    const res = seen === "/about" ? to("/en/about")
+      : seen === "/about-headers" ? to("/en/about", { request: { headers: new Headers({ "x-from-first": "yes" }) } })
+      : seen === "/chain/a" ? to("/chain/b") : seen === "/chain/b" ? to("/chain/c")
+      : seen === "/self" ? to("/self") : seen === "/grow" || seen.startsWith("/grow/") ? to(`${seen}/x`)
+      : seen === "/to-hidden" ? to("/hidden/target")
+      : seen === "/to-redirected" ? to("/redirected")
+      : seen === "/query" ? to("/en/about?added=1")
+      : seen === "/redir" ? NextResponse.redirect(new URL("/en/about", request.url))
+      : NextResponse.next();
+    const tag = seen.replaceAll("/", "_");
+    res.headers.set("x-seen-path", seen);
+    res.headers.set(`x-only${tag}`, "1");
+    res.cookies.set(`c${tag}`, "1");
+    return res;
+  };
+  const config = {
+    headers: async () => [
+      { source: "/en/about", headers: [{ key: "x-cfg", value: "target" }] },
+      { source: "/about", headers: [{ key: "x-cfg", value: "source" }, { key: "x-cfg-source-only", value: "1" }] },
+    ],
+    redirects: async () => [{ source: "/redirected", destination: "/plain", permanent: false }],
+  };
+  const pipeline = { config, proxy, matcher: "/((?!_next|hidden).*)" };
+  const route = async (path: string) => {
+    calls.length = 0;
+    let routed = "";
+    const response = await runNextPipeline(new Request(`https://example.com${path}`), pipeline, (request) => {
+      routed = new URL(request.url).pathname + new URL(request.url).search;
+      return new Response("ok");
+    });
+    const headers = Object.fromEntries([...response.headers].filter(([key]) => key.startsWith("x-") || key === "location"));
+    return { status: response.status, routed, headers, cookies: response.headers.getSetCookie().map((c) => c.split(";")[0]), calls: calls.map((c) => c.path) };
+  };
+
+  // The target's run: its headers win, both runs' cookies are sent (the target's last), and next.config's headers
+  // for both paths apply (the target's win). (/en/about only prefixes /about, so the route gets the browser's path
+  // and the prefix: see the test above.)
+  assert.deepEqual(await route("/about"), {
+    status: 200, routed: "/about", calls: ["/about", "/en/about"],
+    headers: { "x-cfg": "target", "x-cfg-source-only": "1", "x-only_about": "1", "x-only_en_about": "1", "x-seen-path": "/en/about" },
+    cookies: ["c_about=1", "c_en_about=1"],
+  });
+  await route("/about-headers");
+  assert.deepEqual(calls.map((c) => c.fromFirst), [null, "yes"], "the second run sees the request headers the first passed");
+  assert.deepEqual((await route("/chain/a")).calls, ["/chain/a", "/chain/b", "/chain/c"]);
+  assert.equal((await route("/chain/a")).headers["x-seen-path"], "/chain/c");
+  const query = await route("/query?q=1");
+  assert.deepEqual([query.routed, calls.map((c) => c.search)], ["/en/about?added=1", ["?q=1", "?added=1"]]);
+  // Not again: a target the matcher leaves out, a redirect next.config makes on the target, a proxy redirect.
+  assert.deepEqual((await route("/to-hidden")).calls, ["/to-hidden"]);
+  const redirected = await route("/to-redirected");
+  assert.deepEqual([redirected.status, redirected.headers.location, redirected.calls], [307, "/plain", ["/to-redirected"]]);
+  const redirect = await route("/redir");
+  assert.deepEqual([redirect.status, redirect.calls], [307, ["/redir"]]);
+  // Next.js loops on a rewrite that keeps going (a rewrite to itself ran proxy.ts 1,384 times, then 500); this stops.
+  const grow = await route("/grow");
+  assert.deepEqual([grow.status, grow.calls.length], [508, 6]);
+  assert.equal((await route("/self")).status, 200, "a rewrite to the same URL is that URL's route");
+});
+
+test("a proxy rewrite to the site's root keeps the URL too", async () => {
+  let routed: Request | undefined;
+  const proxy = (request: InstanceType<typeof NextRequest>) => request.nextUrl.pathname.startsWith("/en")
+    ? NextResponse.next()
+    : NextResponse.rewrite(new URL(`/en${request.nextUrl.pathname}`, request.url));
+  await runNextPipeline(new Request("https://example.com/", { headers: { accept: "text/html" } }), { config: {}, proxy }, (request) => {
     routed = request;
     return new Response("ok");
   });
   assert.equal(new URL(routed!.url).pathname, "/");
   assert.equal(routed!.headers.get("x-next-path-prefix"), "/en");
-  assert.deepEqual(response.headers.getSetCookie(), ["__next_path_prefix=%2Fen; Path=/; SameSite=Lax"]);
 });
 
 test("server function calls skip the proxy", async () => {
@@ -1521,7 +1616,11 @@ function testRouter(routes: Record<string, string>) {
   const parents = (id: string) => Object.keys(routes).filter((other) => other !== id && (other === "__root__" || id.startsWith(other.replace(/\/$/, "") + "/") || (other.endsWith("/route") && id.startsWith(other.slice(0, -6)))));
   const score = (parts: string[]) => parts.map((p) => (p === "$" ? 0 : p.startsWith("$") ? 1 : 2));
   return {
-    routesById: Object.fromEntries(Object.entries(routes).map(([id, fullPath]) => [id, { fullPath }])),
+    // Marked as the migration marks page routes (staticData.nextToStartPage: "splat" for a required catch-all).
+    routesById: Object.fromEntries(Object.entries(routes).map(([id, fullPath]) => [id, {
+      fullPath,
+      ...(id.endsWith("/$") ? { options: { staticData: { nextToStartPage: "splat" } } } : id.endsWith("/") ? { options: { staticData: { nextToStartPage: true } } } : {}),
+    }])),
     getMatchedRoutes(pathname: string) {
       const path = pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p));
       let best: { id: string; params: Record<string, string>; score: number[] } | null = null;
@@ -2779,4 +2878,153 @@ test("a route function runs for a page under it whatever params the page adds, a
   await refused("/docs/a", groupLayout, { groupId: "g1" });
   await refused("/groups/g1", "src/routes/docs/route.tsx", {});
   (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
+});
+
+// A server action or loader called from an unprefixed URL is routed as Next.js routes an action posted to the page:
+// the proxy's rewrite and prefix, then next.config's rewrites. The proxy runs once for the call, seeing its method
+// and headers. A page whose proxy now routes under another prefix reloads the document, where the router gets it.
+test("a call's page is routed through the proxy rewrite and prefix, and a changed prefix reloads the document", async () => {
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks, refusalDetail } = await import("../stand-ins/next/request.ts");
+  const runs: { method: string; path: string; accept: string | null }[] = [];
+  const locales = ["en", "fr"];
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    const { pathname } = request.nextUrl;
+    runs.push({ method: request.method, path: pathname, accept: request.headers.get("accept") });
+    if (pathname === "/forbidden") return new Response("no", { status: 403 });
+    if (pathname === "/away") return NextResponse.rewrite("https://elsewhere.example/page");
+    const first = pathname.split("/")[1] ?? "";
+    const locale = request.cookies.get("locale")?.value ?? "en";
+    if (locales.includes(first)) {
+      if (first === locale) return NextResponse.next();
+      const response = NextResponse.redirect(new URL(pathname.slice(first.length + 1) || "/", request.url));
+      response.cookies.set("locale", first);
+      return response;
+    }
+    const response = NextResponse.rewrite(new URL(`/${locale}${pathname === "/" ? "" : pathname}`, request.url));
+    response.cookies.set("seen", "1");
+    return response;
+  };
+  const router = testRouter({
+    __root__: "/",
+    "/$locale": "/$locale",
+    "/$locale/": "/$locale/",
+    "/$locale/about/": "/$locale/about/",
+    "/$locale/other/": "/$locale/other/",
+  });
+  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = {
+    routes: {
+      "src/routes/__root.tsx": "__root__",
+      "src/routes/$locale/route.tsx": "/$locale",
+      "src/routes/$locale/index.tsx": "/$locale/",
+      "src/routes/$locale/about/index.tsx": "/$locale/about/",
+      "src/routes/$locale/other/index.tsx": "/$locale/other/",
+    },
+    actions: {
+      "app/[locale]/actions.ts#ping$fn": ["src/routes/$locale/route.tsx"],
+      "app/[locale]/about/actions.ts#about$fn": ["src/routes/$locale/about/index.tsx"],
+    },
+  };
+  const marked = ((globalThis as { __nextToStartActionIds?: Set<string> }).__nextToStartActionIds ??= new Set<string>());
+  for (const id of ["ping", "about"]) marked.add(`id-${id}`);
+  const rpc = "http://app.test/_serverFn/abc";
+  await runNextPipeline(
+    new Request(rpc),
+    { config: { rewrites: async () => [{ source: "/cfg", destination: "/en/about" }] }, proxy: proxy as never },
+    () => new Response("fn"),
+  );
+  const call = (hint: string, filename: string, more: { name?: string; id?: string; params?: Record<string, string>; cookie?: string } = {}) =>
+    pageChecks(new Request(rpc, { method: "POST", headers: { [PAGE_LOCATION_HEADER]: hint, accept: "text/x-component", ...(more.cookie ? { cookie: more.cookie } : {}) } }), {
+      id: more.id,
+      filename,
+      name: more.name,
+      params: more.params ?? {},
+      router: router as never,
+    });
+  const ping = { name: "ping$fn", id: "id-ping" };
+  const about = { name: "about$fn", id: "id-about" };
+  const refusedBy = (why: RegExp) => (error: unknown) => (assert.match(refusalDetail(error) ?? "", why), true);
+  // The locale layout's action from unprefixed and prefixed URLs, and with another locale's cookie.
+  for (const [hint, cookie] of [["/", ""], ["/about", ""], ["/en/about", ""], ["/about", "locale=fr"], ["/fr/about", "locale=fr"]] as const) {
+    runs.length = 0;
+    const checked = await call(hint, "app/[locale]/actions.ts", { ...ping, cookie });
+    assert.equal(checked.redirect, null, hint);
+    assert.equal(runs.length, 1, `${hint}: proxy.ts runs once per call`);
+    assert.deepEqual([runs[0]?.method, runs[0]?.path, runs[0]?.accept], ["POST", hint, "text/x-component"], `${hint}: the proxy sees the action as Next.js posts it`);
+  }
+  // Its Set-Cookie reaches the call's answer.
+  assert.match((await call("/about", "app/[locale]/actions.ts", ping)).responseHeaders.get("set-cookie") ?? "", /seen=1/);
+  // A page's action only from that page, rewritten or not; next.config's rewrite counts as the proxy's does.
+  assert.equal((await call("/about", "app/[locale]/about/actions.ts", about)).redirect, null);
+  assert.equal((await call("/cfg", "app/[locale]/about/actions.ts", { ...about, cookie: "locale=en" })).redirect, null);
+  for (const hint of ["/", "/other"]) await assert.rejects(call(hint, "app/[locale]/about/actions.ts", about), refusedBy(/isn't part of the page/), hint);
+  // The locale layout's loader, called for the page "/" with the route's params, by a router that adds /en.
+  const en = "__next_path_prefix=%2Fen";
+  runs.length = 0;
+  assert.equal((await call("/", "src/routes/$locale/route.tsx", { params: { locale: "en" }, cookie: en })).redirect, null);
+  assert.equal(runs.length, 1);
+  // Switching to French navigates to /fr/about: the proxy redirects it to /about and stores the fr cookie.
+  const french = await call("/fr/about", "src/routes/$locale/about/index.tsx", { params: { locale: "fr" }, cookie: `locale=en; ${en}` });
+  assert.equal(french.redirect, "307 /about");
+  assert.match(french.responseHeaders.get("set-cookie") ?? "", /locale=fr/);
+  // The page now routes under /fr while the browser's router still adds /en: the document is reloaded, and once the
+  // router's cookie follows the new prefix the loader runs.
+  assert.equal((await call("/about", "src/routes/$locale/about/index.tsx", { params: { locale: "en" }, cookie: `locale=fr; ${en}` })).redirect, "reload /about");
+  assert.equal((await call("/about", "src/routes/$locale/about/index.tsx", { params: { locale: "fr" }, cookie: "locale=fr; __next_path_prefix=%2Ffr" })).redirect, null);
+  // A page that isn't a route of the app: an external rewrite is refused; the proxy's own answer is passed on.
+  await assert.rejects(call("/away", "app/[locale]/actions.ts", ping), refusedBy(/isn't a route/));
+  (globalThis as { __nextToStartServerFunctionPages?: { actions: Record<string, string[]> } }).__nextToStartServerFunctionPages!.actions["app/forbidden.ts#guarded$fn"] = ["src/routes/__root.tsx"];
+  marked.add("id-guarded");
+  await assert.rejects(call("/forbidden", "app/forbidden.ts", { name: "guarded$fn", id: "id-guarded" }), /proxy\.ts answered 403/);
+  (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
+});
+
+test("a prefix is added only where the rewritten URL is a page, so another locale's URL reaches the server", async () => {
+  const server = `data:text/javascript,${encodeURIComponent(`
+    export const getRequest = () => new Request("https://example.com/", { headers: { "x-next-path-prefix": "/en" } });
+  `)}`;
+  const guard = `data:text/javascript,${encodeURIComponent(`
+    export const createIsomorphicFn = () => ({ server: (fn) => ({ client: () => fn }) });
+  `)}`;
+  registerHooks({
+    resolve(specifier, context, next) {
+      if (/\/stand-ins\/path-prefix\.ts$/.test(context.parentURL ?? "")) {
+        if (specifier === "@tanstack/react-start/server") return { url: server, shortCircuit: true };
+        if (specifier === "@tanstack/react-start") return { url: guard, shortCircuit: true };
+      }
+      return next(specifier, context);
+    },
+  });
+  const { setPathPrefixRouter, pathPrefixRewrite } = await import("../stand-ins/path-prefix.ts");
+  const page = { options: { staticData: { nextToStartPage: true } } };
+  const routesById = {
+    __root__: { fullPath: "/" },
+    "/$locale": { fullPath: "/$locale", children: true },
+    "/$locale/": { fullPath: "/$locale/", ...page },
+    "/$locale/about/": { fullPath: "/$locale/about/", ...page },
+  };
+  const match = (pathname: string) => {
+    const parts = pathname.split("/").filter(Boolean);
+    if (parts.length === 1 && parts[0] === "en") return [[{ id: "__root__" }, { id: "/$locale" }, { id: "/$locale/" }], { locale: "en" }, { id: "/$locale/" }] as const;
+    if (parts.length === 2 && (parts[0] === "en" || parts[0] === "fr") && parts[1] === "about") {
+      return [[{ id: "__root__" }, { id: "/$locale" }, { id: "/$locale/about/" }], { locale: parts[0] }, { id: "/$locale/about/" }] as const;
+    }
+    if (parts.length === 2 && parts[1] === "about") {
+      return [[{ id: "__root__" }, { id: "/$locale" }, { id: "/$locale/about/" }], { locale: "en" }, { id: "/$locale/about/" }] as const;
+    }
+    return [[{ id: "__root__" }], { "**": pathname.slice(1) }, { id: "__root__" }] as const;
+  };
+  setPathPrefixRouter({ routesById, getMatchedRoutes: match });
+  const rewrite = pathPrefixRewrite()!;
+  const run = (pathname: string) => {
+    const url = new URL(`https://example.com${pathname}`);
+    const input = rewrite.input!({ url } as never) ?? url;
+    const output = rewrite.output!({ url: new URL(input.href) } as never) ?? new URL(input.href);
+    return [new URL((input as URL).href).pathname, new URL((output as URL).href).pathname];
+  };
+  assert.deepEqual(run("/about"), ["/en/about", "/about"]);
+  // /fr/about is a page as written and not under /en: left for proxy.ts, which redirects it and stores the locale.
+  assert.deepEqual(run("/fr/about"), ["/fr/about", "/fr/about"]);
+  assert.deepEqual(run("/en/about"), ["/en/about", "/about"]);
+  assert.deepEqual(run("/unknown"), ["/en/unknown", "/unknown"]);
 });

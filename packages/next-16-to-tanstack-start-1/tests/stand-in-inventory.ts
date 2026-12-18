@@ -47,7 +47,7 @@ export const infrastructure = {
   "next-page-request.ts": ["rsc", "setPageRouter pageLocation pageRedirect startInstance"],
   "next/allowed-origins.ts": ["rsc", "matchWildcardDomain isCsrfOriginAllowed originHostOf checkedOrigins isAllowedOrigin"],
   "pages-api.ts": ["rsc", "pagesApiHandler paramsOf parseBytes"],
-  "path-prefix.ts": ["rsc", "pathPrefixRewrite"],
+  "path-prefix.ts": ["rsc", "pathPrefixRewrite setPathPrefixRouter"],
   "request-cache.ts": ["rsc", "cache"],
   "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
   "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork documentAttributesWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],

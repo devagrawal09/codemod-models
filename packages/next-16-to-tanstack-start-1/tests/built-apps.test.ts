@@ -76,6 +76,54 @@ const publicDotBytes = /DOT-SECRET-BYTES|DOT-HIDDEN-BYTES|DOT-WELLKNOWN-BYTES/;
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
 
+// A module importing an image from public/ (through a tsconfig alias) under a proxy that rewrites every unprefixed
+// path to /en. Next.js makes the import a build asset under /_next/static/media/, which its matcher leaves out, so
+// the page's client module loads and the image serves. vite dev must do the same: /public/logo.png is refused by
+// the dev public-file guard, so an imported image gets its own asset URL and only the files modules import do.
+test("an image in public/ that a module imports loads in vite dev and the build under a proxy that rewrites every path", options, async () => {
+  // Over 4 KB, so the build emits a file rather than a data: URL (Vite's assetsInlineLimit; Next.js never inlines).
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000" + "1f15c4890000000d4944415478da63f8cfc0f01f0005000201" + "5c8a39130000000049454e44ae426082", "hex"), Buffer.alloc(5000)]);
+  await builtApp(
+    {
+      "package.json": manifest("public-import"),
+      "tsconfig.json": JSON.stringify({ compilerOptions: { target: "ES2017", lib: ["dom", "esnext"], jsx: "react-jsx", module: "esnext", moduleResolution: "bundler", strict: true, skipLibCheck: true, noEmit: true, esModuleInterop: true, paths: { "@public/*": ["./public/*"] } }, include: ["**/*.ts", "**/*.tsx"] }),
+      "proxy.ts": `import { NextResponse, type NextRequest } from "next/server";\nexport function proxy(request: NextRequest) {\n  const path = request.nextUrl.pathname;\n  if (path === "/" || path.startsWith("/en")) return NextResponse.next();\n  return NextResponse.rewrite(new URL(\`/en\${path}\`, request.url));\n}\nexport const config = { matcher: ["/((?!api|_next|favicon.ico).*)"] };\n`,
+      "app/layout.tsx": documentLayout,
+      "app/page.tsx": `import { Logo } from "./logo";\nexport default function Home() {\n  return <Logo />;\n}\n`,
+      "app/logo.tsx": `"use client";\nimport logo from "@public/logo.png";\nexport function Logo() {\n  return <img alt="logo" id="logo" src={typeof logo === "string" ? logo : (logo as { src: string }).src} />;\n}\n`,
+      "public/logo.png": png as unknown as string,
+      "public/admin/secret.png": png as unknown as string,
+    },
+    async (dir) => {
+      const imageOf = (body: string) => body.match(/id="logo" src="([^"]+)"/)?.[1] ?? body.match(/src="([^"]+)" id="logo"/)?.[1];
+      await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+        const src = imageOf((await request(origin, "/")).body);
+        assert.match(src ?? "", /^\/_next\/static\//, "the build's asset");
+        const image = await fetch(new URL(src!, origin));
+        assert.deepEqual([image.status, Buffer.from(await image.arrayBuffer()).equals(png)], [200, true]);
+      });
+      await withBuiltServer(dir, { framework: "dev" }, async (origin: string) => {
+        const src = imageOf((await request(origin, "/")).body);
+        assert.equal(src, "/_next/static/media/logo.png");
+        // The browser loads the importing module, then what it imports: the image's module, then the image.
+        const module = (await request(origin, "/app/logo.tsx")).body;
+        const imageModule = module.match(/from\s*["']([^"']*public-image[^"']*)["']/)?.[1];
+        assert.ok(imageModule, module.slice(0, 400));
+        const imported = await request(origin, imageModule!);
+        assert.deepEqual([imported.status, /_next\/static\/media\/logo\.png/.test(imported.body)], [200, true]);
+        const image = await fetch(new URL(src!, origin));
+        assert.deepEqual([image.status, image.headers.get("content-type"), Buffer.from(await image.arrayBuffer()).equals(png)], [200, "image/png", true]);
+        // Only what a module imports: not another public file by that prefix, nor public/ by its project path.
+        for (const path of ["/_next/static/media/admin/secret.png", "/_next/static/media/LOGO.png", "/public/logo.png", "/public/admin/secret.png", "/public/logo.png?import"]) {
+          const response = await fetch(new URL(path, origin));
+          assert.ok(response.status !== 200 || !Buffer.from(await response.arrayBuffer()).equals(png), path);
+        }
+      });
+    },
+  );
+});
+
+
 test("a CommonJS next-intl config resolves translations with a client document body and a typed proxy", options, async () => {
   const pkg = JSON.parse(manifest("intl-document"));
   pkg.type = "commonjs";

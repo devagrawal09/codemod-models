@@ -241,6 +241,34 @@ export function guard(user: { id: string } | null, rule: { id: string } | undefi
   );
 });
 
+test("a redirect to a template that builds the whole path keeps it a path, not a route param", async () => {
+  const out = await migrate({
+    "app/[locale]/page.tsx": PAGE,
+    "app/automations/[ruleId]/page.tsx": PAGE,
+    "lib/guard.ts": `import { redirect } from "next/navigation";
+
+const paths = { profile: "settings/profile" };
+
+export function guard(mode: string, rule: { id: string }) {
+  if (mode === "whole") redirect(\`/\${paths.profile}\`);
+  if (mode === "segment") redirect(\`/automations/\${rule.id}\`);
+}
+`,
+  });
+  assert.equal(
+    out["lib/guard.ts"],
+    `import { redirect } from "@tanstack/react-router";
+
+const paths = { profile: "settings/profile" };
+
+export function guard(mode: string, rule: { id: string }) {
+  if (mode === "whole") throw redirect({ href: \`/\${paths.profile}\` });
+  if (mode === "segment") throw redirect({ to: "/automations/$ruleId", params: { ruleId: String(rule.id) } });
+}
+`,
+  );
+});
+
 test("notFound() inside an expression keeps the stand-in for the module", async () => {
   const source = `import { notFound } from "next/navigation";
 

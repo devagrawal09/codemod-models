@@ -117,9 +117,11 @@ test("every request header a stand-in reads is stripped as internal or classifie
  */
 const COOKIE_USES: Record<string, { where: (string | RegExp)[]; why: string }> = {
   __next_path_prefix: {
-    // The server reads it only to clear a stale one; the browser's router reads it to show URLs without the prefix.
-    where: ["next/request.ts#rememberPrefix", /^path-prefix\.ts#client$/],
-    why: "the server never routes by it (it takes the prefix from its own proxy run, PATH_PREFIX_HEADER); in the browser it only steers the client router, whose data comes through server functions pageChecks checks for the route's own URL",
+    // The server reads it to clear a stale one, and (clientPrefix) to see that a navigation's page now routes under
+    // another prefix than the browser's router adds, which only makes the browser load the document again; the
+    // browser's router reads it to show URLs without the prefix.
+    where: ["next/request.ts#rememberPrefix", "next/request.ts#clientPrefix", /^path-prefix\.ts#client$/],
+    why: "the server never routes by it (it takes the prefix from its own proxy run); a client that sets it can at most make its own navigation reload the document, where the pipeline routes it; in the browser it only steers the client router, whose data comes through server functions pageChecks checks",
   },
 };
 

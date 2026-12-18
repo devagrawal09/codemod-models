@@ -214,6 +214,10 @@ function routeOfUrl(url: BuiltUrl, pages: readonly string[]): RouteTarget | null
     else if (!segment || segment.includes("\u0000")) return null;
     else segments.push(segment);
   }
+  // A template whose first segment is an expression builds the whole path (`/${path}`): the expression
+  // can hold several segments or a query (`settings/profile`), which a route param would encode as one
+  // (`settings%2Fprofile`). Only a static first segment shows the URL names this route.
+  if (segments.length > 0 && typeof segments[0] !== "string") return null;
   let best: { target: RouteTarget; score: number } | null = null;
   let tied = false;
   for (const to of pages) {
