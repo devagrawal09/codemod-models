@@ -116,7 +116,8 @@ function stubModules(files: string[], read: (path: string) => string, startCore?
       for (const name of named(clause)) module(specifier).names.add(name);
     for (const [, specifier = ""] of text.matchAll(/export\s+\*\s+(?:as\s+[\w$]+\s+)?from\s+["']([^"']+)["']/g)) module(specifier).open = true;
     for (const [, specifier = ""] of text.matchAll(/^\s*import\s+["']([^"']+)["']/gm)) module(specifier);
-    for (const [, clause, specifier = "", member] of text.matchAll(/(?:\{([^}]*)\}\s*=\s*)?await\s+import\(\s*["']([^"']+)["']\s*\)(\)\.[\w$]+)?/g)) {
+    // Do not let an enclosing function's opening brace swallow the first binding.
+    for (const [, clause, specifier = "", member] of text.matchAll(/(?:\{([^{}]*)\}\s*=\s*)?await\s+import\(\s*["']([^"']+)["']\s*\)(\)\.[\w$]+)?/g)) {
       const entry = module(specifier);
       if (clause !== undefined) for (const name of named(clause.replace(/:\s*[\w$]+/g, ""))) entry.names.add(name);
       else if (member) entry.names.add(member.slice(2));

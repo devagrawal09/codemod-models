@@ -108,7 +108,7 @@ export function viteConfigText({
     'import appConfig from "./app.config";',
     'import { appEnv } from "./src/start/app-env";',
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
-    'import { actionReferenceEnvironments, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
+    'import { actionReferenceEnvironments, basePathDev, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
     'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
@@ -117,7 +117,9 @@ export function viteConfigText({
   ];
   const plugins = [
     "forwardedHeadersDev()",
+    // Refuse public-file aliases before forwarding any outside-mount request to Nitro.
     facts.proxyAssets ? "staticProxyDev(basePath)" : "staticHeadersDev(basePath)",
+    "basePathDev(basePath)",
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
@@ -1264,13 +1266,16 @@ import { setActionRouter } from "./start/actions";
 import { setPageRouter } from "./start/next-page-request";
 import { pathPrefixRewrite } from "./start/path-prefix";
 import { parseSearch, stringifySearch } from "./start/search";
+import { shallowBrowserHistory } from "./start/shallow-history";
 
 export function getRouter() {
   const queryClient = new QueryClient();
   const rewrite = pathPrefixRewrite();
+  const browser = typeof window === "undefined" ? undefined : shallowBrowserHistory();
   const router = createRouter({
     routeTree,
     context: { queryClient },
+    ...(browser ? { history: browser.history } : {}),
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
     stringifySearch,
@@ -1285,6 +1290,7 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
   });
+  browser?.connect(router);
   setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);
   // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).
