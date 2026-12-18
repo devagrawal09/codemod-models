@@ -90,11 +90,13 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
   // On macOS this restricts the server (and its children) to loopback connections.
   const profile = '(version 1) (allow default) (deny network-outbound) (allow network-outbound (remote ip "localhost:*"))';
   const isolated = process.platform === "darwin" && process.env.NEXT_TO_START_LOOPBACK_ONLY === "1";
+  // Readiness relies on the exact address in the child's output.
+  const env = { ...process.env, NO_COLOR: "1", NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" };
+  delete env.FORCE_COLOR;
   const server = spawn(isolated ? "sandbox-exec" : process.execPath, isolated ? ["-p", profile, process.execPath, ...entry] : entry, {
     cwd,
     stdio: ["ignore", "pipe", "pipe"],
-    // Readiness relies on the exact address in the child's output.
-    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
+    env,
   });
   const exited = once(server, "exit");
   // Everything the server prints, to tell that it (not another process on a reused port) is listening.
@@ -109,9 +111,13 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
     onServerLog?.(text);
   });
   const alive = () => server.exitCode === null && server.signalCode === null;
+  const isDev = framework === "dev" || framework === "next-dev";
+  // Vite can spend more than the old 9-second polling budget compiling its cold config.
+  // Extend only the wait for the child's announcement, not the request retry budget.
+  const devAnnouncementDeadline = Date.now() + 60_000;
   try {
     let firstResponse;
-    for (let tries = 0;; tries++) {
+    for (let tries = 0;;) {
       try {
         if (exactNextNetwork && !serverLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
           throw new Error(`Next did not announce the exact loopback Network address ${origin}`);
@@ -126,7 +132,10 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
         firstResponse = { status: response.status, headers: response.headers, body: await response.text() };
         break;
       } catch (e) {
-        if (tries === 60 || !alive()) throw e;
+        if (!alive()) throw e;
+        if (isDev && !serverLog.includes(origin)) {
+          if (Date.now() >= devAnnouncementDeadline) throw e;
+        } else if (tries++ === 60) throw e;
         await delay(150);
       }
     }
