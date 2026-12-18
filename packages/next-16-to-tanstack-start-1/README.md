@@ -1,10 +1,60 @@
 # @codemod-models/next-16-to-tanstack-start-1
 
-Moves a Next.js 16 app router app to TanStack Start 1 (Router + Query), with no AI step. The package is one `workflow.ts` and a `stand-ins/` folder of modules it copies into the app.
+Moves a Next.js 16 App Router app to TanStack Start 1 (Router + Query), with no AI step. `workflow.ts` lists the steps, `migration/` implements them, and `stand-ins/` holds the compatibility modules copied into the app.
 
-The models it imports each know one framework: `@codemod-models/next-16` reads the app, `@codemod-models/tanstack-react-router-1` and `@codemod-models/tanstack-react-start-1` (the React adapters of the Router and Start models, which take every `@tanstack/react-*` package name from them) know how routes, server functions and the build are written, `@codemod-models/docker-1` reads and rewrites Dockerfiles. Everything that maps Next.js onto Start is in `workflow.ts`: the steps first, then the mapping they call, top to bottom.
+The models it imports each know one framework: `@codemod-models/next-16` reads the app; the TanStack React Router and Start models write routes, server functions and the build; `@codemod-models/docker-1` reads and rewrites Dockerfiles.
 
-The goal is a best-effort first pass that installs, typechecks, builds and boots, not an exhaustive one: see [What it leaves](#what-it-leaves).
+## Where it stands
+
+Work is paused on `dev/next-start-integration`. This is a best-effort first pass, not a drop-in Next.js runtime. It moves supported App Router pages, layouts and handlers and compatible `pages/api` routes, rewrites supported links and module-level server actions, and carries over supported config, proxy and instrumentation. It sets up Vite/Nitro, updates install and test config, and flags code it can't move. Read the flags, then typecheck, build, and test the app's real flows in dev and from `.output` alone before deploying.
+
+These are **selected measurements on pinned app revisions**, taken at different points during development. They aren't six full acceptance suites on the parked head.
+
+| App | What was measured |
+|---|---|
+| PeaNUT (`94d732112408`) | First-run setup with real `FormData`, login and authenticated settings, including waiting for YAML writes. The JS setup flow passed on built Start, isolated `.output` and Vite dev. No live power-equipment writes. |
+| Spliit (`f293974bb3f0`) | Production build and action map; locale cookie refresh, group and expense paths. In the Duet e2e replay, direct loads worked but client navigation into groups hit the page-check bug below (3/48 versus Next's 48/48 at that tested revision). S3 and AI paths weren't covered by the local write replay. |
+| Morphic (`3a25a3b2f24c`) | Built-browser sign-up persisted a user, and anonymous feedback persisted its row, with no action refusals or page errors in the acceptance replay. Also checked generated action types against the app's actual TypeScript types. Not a full model or upload integration test. |
+| workout-cool (`960055dc09a2`) | Email auth, workout and program-session writes, language persistence, and authenticated profile/update and workout/delete API calls. The JS-on writes passed on Next and on Start in checkout, same-path `.output` alone and relocated `.output`. JS-off auth did not work; see below. |
+| nodejs.org (`41d716f0c7d9`) | Production URL census, locale/document attributes and MDX/runtime files; 41 existing built-Start URL probe records matched across checkout and isolated/relocated `.output` runs. Banner dismissal and theme persisted on both frameworks with JS. No server actions or mutation forms at this pin. |
+| codemod-app (`df3566edd`) | Local OAuth/auth replay and signed-in page census, including screenshot comparisons, session/cookie behavior and selected writes such as API-key creation and revocation. Built loopback auth used a cookie-domain adapter on both frameworks; this was not a real-provider or full production E2E pass. |
+
+See the [OSS replay inventory](../../tools/oss-replay/INVENTORY.md), [workout-cool and nodejs.org results](../../tools/write-paths/RESULTS.md) and [Morphic/Spliit acceptance notes](docs/approved-0915/report-e75a41ee.md).
+
+### Known gaps, highest impact first
+
+1. **Security — public dotfiles (T-915, not fixed).** Built Start and Vite dev served test dotfiles in `public/` that Next.js 16.2 refused. Audit what goes into `public/` before building or deploying; do not put secrets there. The full parity rule for hidden directories and alternate spellings has not been established.
+2. **Request boundary differences.** Server actions don't enforce Next's request body limit; set a limit at the front proxy. Start's same-origin middleware remains in place, but headerless calls and reverse-proxy cases don't all match Next; review [same-origin behavior](#review-before-you-commit) and configure `allowed-origins.ts` explicitly if needed. Production action error text can also reach the browser. Keep session checks inside server functions and actions.
+3. **No-JS submits are not equivalent.** Native Server Action form submissions don't run the action before hydration. In workout-cool's JS-off replay, client-only auth forms showed up on Start and could submit a GET carrying form values, while Next kept the controls hidden. Don't rely on a hydrated handler to prevent a sensitive fallback submission.
+4. **`redirect()` with a template-literal path can become a route param (T-914).** Check dynamic redirect destinations manually; no fix has landed.
+5. **An npm app pinned to Vitest 3 can fail to finish.** The config re-read / npm and Vitest install work is on `dev/next-start-nodejs-findings` at `c99a81a8`. It was re-reviewed and rejected again; it is not in this branch.
+6. **Page checks under rewriting proxies aren't equivalent.** An in-app navigation can disagree with the server's check of the page behind a rewrite or refuse a layout function whose child adds params. Don't assume success on a direct load proves the soft-navigation case. The page-check rewrite is unmerged.
+7. **Metadata tags aren't fully equivalent.** Basic metadata and alternate links work, but composed layout/page tags, ordering and deduplication aren't a general match. Some generated metadata response MIME/cache headers also differ. The larger metadata parity branch is unmerged.
+8. **Static serving and rewrites.** Public file Range parity (T-912) and compression are incomplete; Nitro can send the whole file, and a conditional response can omit the `ETag`. `fallback` rewrites are not run. `beforeFiles` rewrites and config redirects don't win over a public file as they do in Next.
+9. **Dev isn't production.** Some public-file kinds get no `headers()` rules in Vite dev; near-miss protected file paths can get a different status without serving the file. The first dev action can be refused before its page is loaded, a cold boot is slower on codemod-app, and HMR can reload the document. The [detailed gaps](#what-it-leaves) include dev dependency loading and other measured differences.
+
+### Local branches not merged by ancestry
+
+Some older tips are superseded by ports or cherry-picks on shared; this is an inventory, not a merge queue. Don't merge monolithic workflow changes directly. See [Developing](#developing) for the port procedure.
+
+| Branch | Tip | Notes |
+|---|---|---|
+| `dev/next-start-nodejs-findings` | `c99a81a8` | Remaining config/npm/Vitest work; review did not pass. Earlier nodejs.org fixes landed separately. |
+| `dev/next-start-pagecheck-rewrite` | `869a1908` | Rewriting proxy page check and layout-function params. |
+| `dev/next-start-metadata` | `2720d73a` | Full metadata chain and tag parity work. |
+| `dev/next-start-route-fn-params` | `918246b9` | Separate route-function parameter work. |
+| `dev/next-start-static-followup` | `74defca4` | Draft dev public-file map follow-up. Not a T-915 fix. |
+| `dev/next-start-workout-cool-findings` | `5f3cf278` | Workout-cool follow-ups and replay findings. |
+| `dev/next-start-battle-dogfood` | `826b2433` | Earlier dogfood runs and follow-ups; shared includes earlier rounds. |
+| `dev/next-start-battle-oss` | `6cf527ea` | OSS replay work, including PeaNUT settings/hydration measurements. |
+| `dev/next-start-duet-r2-fixes` | `756a5f8c` | Earlier monolithic config and npm/Vitest work. |
+| `dev/next-start-jest-review-r3` | `59903a1a` | Earlier Jest review tip; shared includes the Jest transform. |
+| `dev/next-start-pages-api` | `555bc4c4` | Historical branch; the Pages API port is on shared. |
+| `dev/next-start-public-headers` | `ac75480c` | Historical public-headers branch. |
+| `dev/next-start-root-notfound-fn` | `d93a8135` | Historical root-not-found tip; shared has the root-layout behavior. |
+| `dev/next-start-routeid-types` | `0719d1d4` | Earlier emitted-types work. |
+| `dev/next-start-static-headers` | `e490f2d8` | Monolith; reviewed split successor `61bd2d2f` landed. |
+| `dev/next-start-workflow-split` | `f76a7e97` | Original split iteration; shared uses cutover `bfd46aad`. |
 
 ## Run it on a Mac
 
