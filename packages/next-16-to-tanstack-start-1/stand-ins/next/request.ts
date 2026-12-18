@@ -1081,28 +1081,15 @@ function isAction(id: string | undefined): boolean {
 /** What pageChecks asks of the app's router (src/router.tsx's getRouter()): the match the app renders with. */
 export interface RouteMatcher {
   getMatchedRoutes(pathname: string): readonly [ReadonlyArray<{ id: string }>, Record<string, string>, { id: string } | undefined];
-  routesById: Record<string, { fullPath: string; children?: unknown; options?: { staticData?: { nextToStartPage?: unknown } } }>;
+  routesById: Record<string, { fullPath: string; children?: unknown; options?: { staticData?: { nextToStartPage?: unknown; nextToStartNoPage?: boolean } } }>;
   buildLocation(options: { to: string; params: Record<string, string> }): { pathname: string };
 }
 
 /**
- * Whether a matched route is a page, by the rule the browser's router applies before any layout runs
- * (noPageNotFound in src/start/no-page.ts): the migration marks every page route `staticData.nextToStartPage`,
- * `true`, or `"splat"` for a required catch-all, which is a page only with a non-empty splat. Anything else (a
- * layout, the index under a layout with no page, a route of a kind this doesn't know) isn't: refused by default,
- * where the client renders the root 404.
- */
-function isPageMatch(route: RouteMatcher["routesById"][string] | undefined, params: Record<string, string>): boolean {
-  const mark = route?.options?.staticData?.nextToStartPage;
-  if (mark === true) return true;
-  if (mark !== "splat") return false;
-  const splat = params["_splat"] ?? params["*"];
-  return typeof splat === "string" && splat !== "";
-}
-
-/**
  * The routes (ids, root first) that render the page at `pathname` and their params, when the router matches
- * it exactly to a page (isPageMatch): Next.js answers 404 for any other URL, a layout's with no page included.
+ * it exactly to a page. A layout the router can match on its own (one with a path), and the index the
+ * migration writes under a layout with no page (staticData.nextToStartNoPage), aren't pages: Next.js
+ * answers 404 for a layout's URL with no page there.
  */
 export function exactMatch(router: RouteMatcher, pathname: string): { ids: string[]; params: Record<string, string>; found: string } | null {
   let matched: ReturnType<RouteMatcher["getMatchedRoutes"]>;
@@ -1114,7 +1101,8 @@ export function exactMatch(router: RouteMatcher, pathname: string): { ids: strin
   const [branch, params, found] = matched;
   // `**` marks the router's fuzzy fallback: no route serves this URL.
   const route = found && router.routesById[found.id];
-  if (!found || "**" in params || !isPageMatch(route, params)) return null;
+  // The index the migration writes under a layout with no page there only throws notFound().
+  if (!found || "**" in params || route?.children || route?.options?.staticData?.nextToStartNoPage) return null;
   return { ids: branch.map((route) => route.id), params, found: found.id };
 }
 

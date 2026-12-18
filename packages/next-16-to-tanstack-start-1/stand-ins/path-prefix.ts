@@ -26,7 +26,7 @@ const hasPrefix = (pathname: string, prefix: string) => pathname === prefix || p
 /** What this needs of the app's router (src/router.tsx hands it over once it exists): which routes a path is. */
 interface PageMatcher {
   getMatchedRoutes(pathname: string): readonly [unknown, Record<string, string>, { id: string } | undefined];
-  routesById: Record<string, { children?: unknown; options?: { staticData?: { nextToStartPage?: unknown } } }>;
+  routesById: Record<string, { children?: unknown; options?: { staticData?: { nextToStartNoPage?: boolean } } }>;
 }
 let matcher: PageMatcher | null = null;
 
@@ -41,9 +41,7 @@ function isPage(pathname: string): boolean | null {
   try {
     const [, params, found] = matcher.getMatchedRoutes(pathname);
     const route = found ? matcher.routesById[found.id] : undefined;
-    const mark = route?.options?.staticData?.nextToStartPage;
-    const splat = params["_splat"] ?? params["*"];
-    return Boolean(found && !("**" in params) && (mark === true || (mark === "splat" && typeof splat === "string" && splat !== "")));
+    return Boolean(found && !("**" in params) && !route?.children && !route?.options?.staticData?.nextToStartNoPage);
   } catch {
     return null;
   }
