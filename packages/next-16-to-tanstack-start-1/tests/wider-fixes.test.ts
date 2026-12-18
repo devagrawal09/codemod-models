@@ -139,3 +139,54 @@ test("compiled ESM dependencies see the stand-in type for next/server.js too", a
   assert.deepEqual(paths["next/server.js"], paths["next/server"]);
   assert.deepEqual(paths["next/server.js"], ["./src/start/next/server.ts"]);
 });
+
+test("a Next-specific protection integration is not discarded from config", async () => {
+  const run = await runFixture({
+    ...fixtureApp(), "next.config.mjs": `import { withBotId as withProtection } from "botid/next/config";
+export default withProtection({});`,
+  });
+  assert.notEqual(run.status, "succeeded");
+  assert.match(run.steps.find(step => step.error)?.error ?? "", /next\.config\.mjs:1: BotID.*cannot preserve this protection/);
+  assert.deepEqual(Object.keys(run.changes), []);
+
+  const unrelated = await runFixture({
+    ...fixtureApp(), "next.config.mjs": `// import { withBotId } from "botid/next/config"
+const withBotId = "botid/next/config";
+export default { env: { LABEL: withBotId } };`,
+  });
+  assert.equal(unrelated.status, "succeeded", unrelated.steps.find(step => step.error)?.error);
+});
+
+test("a phase config with conditional plugin reduction cannot choose between proxy endings", async () => {
+  const proxy = `export function proxy() { return new Response("policy", { status: 403 }); }`;
+  const run = await runFixture(fixtureApp({
+    "next.config.ts": `import withExtensions from "./extensions";
+const plugins = [];
+if (process.env.CUSTOM_ROUTES === "1") plugins.push(withExtensions);
+const config = () => ({});
+export default (phase) => plugins.reduce((out, plugin) => plugin(out), config(phase));`,
+    "extensions.ts": `export default (config) => ({ ...config, pageExtensions: ["test.ts", "tsx"] });`,
+    "proxy.ts": proxy,
+    "proxy.test.ts": proxy,
+  }));
+  assert.notEqual(run.status, "succeeded");
+  assert.match(run.steps.find(step => step.error)?.error ?? "", /proxy\.test\.ts, proxy\.ts: cannot determine the app's request boundary/);
+  assert.deepEqual(Object.keys(run.changes), []);
+});
+
+test("a phase config with proved literal pageExtensions selects only the active proxy", async () => {
+  const run = await runFixture(fixtureApp({
+    "app/layout.tsx": null as never,
+    "app/page.tsx": null as never,
+    "app/layout.view.tsx": LAYOUT,
+    "app/page.view.tsx": PAGE,
+    "next.config.ts": `export default (_phase: string) => ({ pageExtensions: ["view.ts", "view.tsx"] });`,
+    "proxy.view.ts": `export function proxy() { return new Response("active", { status: 403 }); }`,
+    "proxy.test.ts": `export function proxy() { return new Response("inactive"); }`,
+  }));
+  assert.equal(run.status, "succeeded", run.steps.find(step => step.error)?.error);
+  assert.equal(run.changes["proxy.test.ts"], undefined);
+  const entry = run.changes["src/start/rsc-requests.ts"] ?? "";
+  assert.match(entry, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.view\.ts";/);
+  assert.doesNotMatch(entry, /proxy\.test\.ts/);
+});

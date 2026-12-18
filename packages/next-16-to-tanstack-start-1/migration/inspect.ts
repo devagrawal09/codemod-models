@@ -478,6 +478,19 @@ export function expectedConventions(app: ConventionApp, physical: string | undef
   const { configFile, pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
   if ((snapshot && (snapshot.config?.file ?? null) !== configFile) || configFile !== (app.configFile ?? app.inheritedConfigFile ?? null))
     throw new Error("The on-disk Next.js config doesn't match the config the migration could read for this app. Nothing was written. Make the config visible and rerun");
+  if (configFile) {
+    const source = files.read(configFile);
+    const root = parse({ text: source, path: configFile, language: "tsx" }).root();
+    const integration = root.children().find(node => {
+      if (node.kind() !== "import_statement") return false;
+      const specifier = node.field("source")?.text();
+      return specifier === '"botid/next/config"' || specifier === "'botid/next/config'";
+    });
+    // This package installs Next-specific BotID request handling. Keeping checkBotId()
+    // and the client SDK without that handling does not preserve the integration.
+    if (integration)
+      throw new Error(`${configFile}:${integration.range().start.line + 1}: BotID's Next.js config integration has no supported TanStack Start equivalent. Nothing was written: the migration cannot preserve this protection`);
+  }
   const uncertain = pageExtensionsUnknown ?? pageExtensionsAssumed;
   const expected = (names: readonly string[], what: string): string | null => {
     // Shell is skipped for dry runs (which cannot write). Check the file API's view there too.

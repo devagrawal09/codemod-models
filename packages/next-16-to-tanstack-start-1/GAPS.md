@@ -20,3 +20,34 @@
 - **The clean-tree check is the CLI's, before the workflow starts.** Its message is `You have uncommitted changes in <path>. Use --allow-dirty to proceed anyway.` (`crates/cli/src/dirty_git_check.rs`), which reads as "pass a flag". Wanted in the engine: `<path> has uncommitted changes. Commit or stash them first, so the migration's changes are the only ones in git diff (or pass --allow-dirty to run anyway).` and, for an untracked target, `<path> isn't in a git repository. Run it in one (git init && git add -A && git commit), so you can review and undo the changes (or pass --allow-dirty).` A workflow can't change it: the check runs before `workflow.ts`.
 - **`choose()` in an unattended run takes the first option.** With several Next.js apps, `--no-interactive` (CI) migrates the first one sorted, not an error; the output's `app` says which. Wanted: a way to make `choose()` fail unattended when there is no `default` (or a `ctx.interactive` to check), so the workflow can say "pass --param app=<dir>" instead.
 - **`codemod/ast-edit`'s `ensureImport` can't take over a name being removed.** It sees the file as it was, where `Link` is still bound to `next/link`, and hands back a fresh name; the workflow writes the `@tanstack/react-router` import as text.
+
+### Multiple documents: fixture boundary and implementation contract
+
+The workflow still refuses multiple root documents before writing. Do not treat
+Next's route group name as a URL prefix or flatten the documents into one
+shared shell: Next does a new document navigation across different roots.
+
+A future backend should first assign each routable page to exactly one
+physical document layout, even when that layout uses a proved imported body
+component. A route handler, static asset, or server-function endpoint is not a
+page and should not select an HTML document. Before emitting anything, reject
+missing/duplicate owners, overlapping match patterns with unproved precedence,
+and rewrites or guards whose routing or policy cannot be represented. Resolve
+the final document from the effective route after the existing request-policy
+pipeline; don't skip app proxy, cookie, header or redirect handling. Each
+document needs a separate server/client route tree and hydration entry point.
+Within one document, retain SPA navigation; on an ownership change use a
+normal document navigation, including for imperative links (not merely a
+fresh render inside the old shell). Keep the visible URL and server-render
+result matched; never fetch a protected destination just to discover its
+document owner.
+
+Start with a synthetic app containing two disjoint roots, distinguishable
+shells, a login redirect, a parameterized route, an API route, and a shared
+asset. Check both deployed outputs: direct requests, hard and soft navigations
+(including back), one document request across roots and zero within a root,
+matching metadata, cookie/redirect/header behavior on protected routes,
+matching 404s and no hydration errors. Negative cases must prove no files are
+written, including when dynamic ownership, parent protection, or a root shell
+cannot be accounted for. The current regression fixture checks that latter
+pre-write boundary; it does not claim multi-document support.

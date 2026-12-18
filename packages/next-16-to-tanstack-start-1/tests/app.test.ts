@@ -523,9 +523,9 @@ test("a document layout that doesn't cover every page stops the run up front, na
 });
 
 test("several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why", async () => {
-  const document = (name: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
+  const document = (name: string, lang: string) => `export default function ${name}({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="${lang}">
       <body>{children}</body>
     </html>
   );
@@ -538,9 +538,10 @@ test("several layouts that render <html> (Next.js's multiple root layouts) stop 
       target: {
         "package.json": manifest(),
         ...(root ? { "app/layout.tsx": root } : {}),
-        "app/(marketing)/layout.tsx": document("MarketingLayout"),
+        "app/(marketing)/layout.tsx": document("MarketingLayout", "en"),
         "app/(marketing)/page.tsx": `export default function Home() {\n  return <h1>Home</h1>;\n}\n`,
-        "app/(shop)/layout.tsx": document("ShopLayout"),
+        "app/(shop)/layout.tsx": document("ShopLayout", "fr"),
+        "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy(request: Request) { return NextResponse.redirect(new URL("/login", request.url)); }\nexport const config = { matcher: "/cart" };\n`,
         "app/(shop)/cart/page.tsx": `export default function Cart() {\n  return <h1>Cart</h1>;\n}\n`,
       },
     });
