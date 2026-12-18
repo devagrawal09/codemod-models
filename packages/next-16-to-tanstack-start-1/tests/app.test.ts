@@ -66,8 +66,8 @@ export default async function Page() { return <p>{await getLocale()}</p>; }`,
   assert.match(out["app/[locale]/[slug]/query.ts"]!, /from "\.\.\/\.\.\/\.\.\/src\/start\/next\/root-params"/);
   assert.match(out["src/start/next/root-params.ts"]!, /export (?:async )?function locale\(/);
   assert.doesNotMatch(out["src/start/next/root-params.ts"]!, /function slug\(/);
-  assert.match(out["src/routes/$locale/route.tsx"]!, /withRootParams\(\{ locale: data.params.locale \}/);
-  assert.match(out["src/routes/$locale/$slug/index.tsx"]!, /withRootParams\(\{ locale: data.params.locale \}/);
+  assert.match(out["src/routes/$locale/route.tsx"]!, /withRootParams\(\{ locale: data\.params\["locale"\] \}/);
+  assert.match(out["src/routes/$locale/$slug/index.tsx"]!, /withRootParams\(\{ locale: data\.params\["locale"\] \}/);
   const handler = Object.values(out).find(text => text?.includes('createFileRoute("/$locale/api")'));
   assert.ok(handler, "the route handler was converted too");
   assert.doesNotMatch(handler, /withRootParams/);
@@ -809,7 +809,9 @@ test("an error page that takes only reset still gets the error, without a type e
   const out = await migrate({ "app/error.tsx": `"use client";\nexport default function Error({ reset }: { reset: () => void }) {\n  return <button onClick={reset}>retry</button>;\n}\n` });
   const route = out["src/routes/index.tsx"]!;
   assert.match(route, /errorComponent: function RetryableRouteError\(\{ error, reset \}\)/);
-  assert.match(route, /<RouteError \{\.\.\.\{ error: error as Error & \{ digest\?: string \}, reset, retry, unstable_retry: retry \}\} \/>/);
+  // createElement, not JSX: an error.tsx with no props, or only some, typechecks in the app (TS2559 with JSX).
+  assert.match(route, /const props = \{ error: error as Error & \{ digest\?: string \}, reset, retry, unstable_retry: retry \}; return <NavigationError error=\{error\} fallback=\{createElement\(RouteError, props\)\} \/>;/);
+  assert.match(route, /import \{[^}]*\bcreateElement\b[^}]*\} from "react";/);
 });
 
 test("a boundary with an async JSX descendant uses Start's default boundary and reports why", async () => {

@@ -26,10 +26,20 @@ export function setActionRouter(router: AnyRouter): void {
   }
 }
 
+/**
+ * What an action's server function returns, as its type says. Start checks a server function's return type
+ * for serializability and rejects any unknown in it (an AI SDK message's metadata, say: TS2345 in the app's
+ * typecheck); Next.js doesn't type-check an action's value. The transport doesn't carry the value's type
+ * (never passes Start's check); serverAction() gives the caller the action's own return type. At runtime the
+ * value is serialized as before.
+ */
+export type ActionTransport = ActionResult<never>;
+
 /** Runs an action's body on the server and notes whether it revalidated. */
-export async function runAction<Value>(body: () => Value): Promise<ActionResult<Awaited<Value>>> {
+export async function runAction<Value>(body: () => Value): Promise<ActionTransport> {
   const value = await body();
-  return { value, revalidated: wasRevalidated() };
+  const result: ActionResult = { value, revalidated: wasRevalidated() };
+  return result as ActionTransport;
 }
 
 /**

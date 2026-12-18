@@ -335,6 +335,121 @@ function writeBrowserNavigation(writer, prefix) {
   }
 }
 
+/**
+ * error.tsx in each shape Next.js apps write it: no props, { error }, { error, reset } and { unstable_retry }.
+ * Each page fails until its shape is healed (POST heal), so a browser can check that reset and
+ * unstable_retry render the page again. The migrated app must typecheck each (an error.tsx with no props
+ * failed the app's tsc: TS2559) and render each.
+ */
+const errorShapes = {
+  none: `export default function Failed() { return <p>fixture error shape none</p>; }`,
+  error: `export default function Failed({ error }: { error: Error & { digest?: string } }) { return <p>fixture error shape error {error instanceof Error ? "with error" : "no error"}</p>; }`,
+  reset: `export default function Failed({ error, reset }: { error: Error; reset: () => void }) { return <p>fixture error shape reset {error instanceof Error ? "with error" : "no error"} <button onClick={reset}>reset error shape</button></p>; }`,
+  retry: `export default function Failed({ unstable_retry }: { unstable_retry: () => void }) { return <p>fixture error shape retry <button onClick={unstable_retry}>retry error shape</button></p>; }`,
+};
+
+function writeErrorShapes(writer) {
+  writer("error-shape/heal/route.ts", `
+    export async function POST(request: Request) {
+      const shape = new URL(request.url).searchParams.get("shape") ?? "";
+      const healed: Set<string> = ((globalThis as { __errorShapesHealed?: Set<string> }).__errorShapesHealed ??= new Set());
+      healed.add(shape);
+      return Response.json({ healed: [...healed] });
+    }`);
+  for (const [shape, component] of Object.entries(errorShapes)) {
+    writer(`error-shape/${shape}/error.tsx`, `"use client";\n${component}`);
+    writer(`error-shape/${shape}/page.tsx`, `
+      export const dynamic = "force-dynamic";
+      export default async function Page() {
+        const healed = (globalThis as { __errorShapesHealed?: Set<string> }).__errorShapesHealed;
+        if (!healed?.has(${JSON.stringify(shape)})) throw new Error("fixture error shape failure");
+        return <p>fixture error shape healed</p>;
+      }`);
+  }
+}
+
+/**
+ * In a browser: each shape renders, and after the page is healed, clicking reset or unstable_retry runs
+ * without a page error. What each then shows is recorded: reset re-renders the boundary (Next.js's
+ * reset() doesn't refetch server data), unstable_retry reloads the route's data and shows the page.
+ */
+async function errorShapesBrowser(origin, prefix) {
+  const { chromium } = await import(pathToFileURL(join(dir, "node_modules/playwright/index.mjs")).href);
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const out = {};
+    for (const shape of Object.keys(errorShapes)) {
+      await page.goto(`${origin}${prefix}/error-shape/${shape}`);
+      await page.getByText(`fixture error shape ${shape}`).waitFor();
+      const button = { reset: "reset error shape", retry: "retry error shape" }[shape];
+      if (!button) { out[shape] = "rendered"; continue; }
+      await page.evaluate(async (url) => { await fetch(url, { method: "POST" }); }, `${prefix}/error-shape/heal?shape=${shape}`);
+      await page.getByRole("button", { name: button }).click();
+      await page.waitForTimeout(3000);
+      const healed = await page.getByText("fixture error shape healed").count();
+      out[shape] = healed ? "rendered, then the page" : "rendered, then the error again";
+    }
+    out.pageErrors = errors;
+    return out;
+  } finally {
+    await browser.close();
+  }
+}
+
+/**
+ * Route ids a not-found targets, in the spellings the plan and the router generator must agree on: a group
+ * around a layout (/route-ids/_group), a catch-all page (/route-ids/files/$) and a nested index
+ * (/route-ids/nested), under a layout whose not-found.tsx makes the target a route of its own, not the root.
+ * The registered-router typecheck fails on an id the generated tree spells otherwise. (A [.]-escaped folder
+ * isn't written as a route: the migration skips and flags a segment TanStack can't spell back.)
+ */
+function writeRouteIdShapes(writer) {
+  const guard = `import { notFound } from "next/navigation";\n`;
+  const guarded = (name) => `${guard}export default async function ${name}({ children }: { children: React.ReactNode }) {\n  if (await Promise.resolve(false)) notFound();\n  return <div>{children}</div>;\n}`;
+  const missingPage = (name) => `${guard}export default async function ${name}() {\n  if (await Promise.resolve(false)) notFound();\n  return <p>route id shape</p>;\n}`;
+  writer("route-ids/layout.tsx", `export default function Ids({ children }: { children: React.ReactNode }) { return <section>{children}</section>; }`);
+  writer("route-ids/not-found.tsx", `export default function Missing() { return <p>route id shape missing</p>; }`);
+  writer("route-ids/(group)/layout.tsx", guarded("Grouped"));
+  writer("route-ids/(group)/in-group/page.tsx", missingPage("InGroup"));
+  writer("route-ids/files/[...rest]/page.tsx", missingPage("Rest"));
+  writer("route-ids/nested/layout.tsx", guarded("Nested"));
+  writer("route-ids/nested/page.tsx", missingPage("NestedIndex"));
+  writer("route-ids/nested/deeper/page.tsx", missingPage("Deeper"));
+}
+
+/**
+ * A "use server" module whose actions return what Start's serializability check rejects and Next.js doesn't
+ * check: a value with an unknown in it (morphic's AI SDK UIMessage, whose metadata is unknown), and a
+ * Promise of one. The migrated module (its server function wrappers) must typecheck.
+ */
+const actionTypesModule = "action-types/actions.ts";
+function writeActionTypes(writer) {
+  writer(actionTypesModule, `"use server";
+export interface Message { id: string; metadata: unknown; parts: { type: string; data?: unknown }[] }
+export async function loadMessages(chatId: string): Promise<Message[]> {
+  return [{ id: chatId, metadata: { at: 1 }, parts: [{ type: "text" }] }];
+}
+export async function loadChat(id: string, withMessages: boolean): Promise<{ id: string; messages: Message[] } | null> {
+  return withMessages ? { id, messages: await loadMessages(id) } : null;
+}
+`);
+  writer("action-types/page.tsx", `import { Load } from "./load";
+export default function Page() { return <Load />; }`);
+  writer("action-types/load.tsx", `"use client";
+import { useState } from "react";
+import { loadChat, loadMessages, type Message } from "./actions";
+export function Load() {
+  const [messages, setMessages] = useState<Message[]>([]);
+  return <button onClick={async () => { setMessages(await loadMessages("c")); await loadChat("c", true); }}>load {messages.length}</button>;
+}`);
+}
+
 function writeClientControl(writer, name, slug, module) {
   const route = `client-control/${slug}`;
   writer(`${route}/guard.tsx`, `
@@ -799,6 +914,9 @@ try {
     writeApp(`${slug}/page.tsx`, controlBody(name, "../../src/start/next/navigation"));
     writeClientControl(writeApp, name, slug, "../../../src/start/next/navigation");
   }
+  writeErrorShapes(writeApp);
+  writeRouteIdShapes(writeApp);
+  writeActionTypes(writeApp);
   writeForbidden(true);
   migrateFixture(dir);
   for (const file of ["next/image.tsx", "next/image-component.tsx", "next/image-props.ts", "next/root-params.ts", "next/font-google.ts"]) {
@@ -827,6 +945,8 @@ try {
   const typed = strictTypecheck(dir, [
     ...walk(join(dir, "src/start")),
     ...walk(join(dir, "src/routes")),
+    // The action module the migration rewrote: its server function wrappers are ours.
+    join(dir, "app/[locale]", actionTypesModule),
     ...["vite.config.ts", "app.config.ts", "src/server.ts", "src/router.tsx"].map((file) => join(dir, file)),
     routeIdProbe,
   ]);
@@ -836,21 +956,7 @@ try {
     assert.ok(probeErrors.some((error) => /^route-id-probe\.ts\(3,14\): error TS2322:/.test(error)), `${set}: the registered router types route ids (the probe's unknown id must be an error)`);
     typed[set] = errors.filter((error) => !probeErrors.includes(error));
   }
-  // Errors in route files from emission that predates this check seeing them (macOS's /var symlink hid every
-  // error): root params read as data.params.locale under noUncheckedIndexedAccess and
-  // noPropertyAccessFromIndexSignature (paramsExpression), and props passed to this fixture's error.tsx,
-  // which declares none. Listed exactly, so anything else fails; each is its own card.
-  const KNOWN = [
-    /^src\/routes\/\$locale\/[^(]+\(\d+,\d+\): error TS2322: Type 'string \| undefined' is not assignable to type 'string'\./,
-    /^src\/routes\/\$locale\/[^(]+\(\d+,\d+\): error TS4111: Property 'locale' comes from an index signature/,
-    /^src\/routes\/\$locale\/client-control\/redirect\/index\.tsx\(\d+,\d+\): error TS2559: Type '\{ error: Error & \{ digest\?: string( \| undefined)?; \}; reset: \(\) => void; retry: \(\) => void; unstable_retry: \(\) => void; \}' has no properties in common with type 'IntrinsicAttributes'/,
-  ];
-  const known = [];
-  for (const set of Object.keys(typed)) {
-    known.push(...typed[set].filter((error) => KNOWN.some((pattern) => pattern.test(error))).map((error) => `${set}: ${error.split("\n")[0]}`));
-    typed[set] = typed[set].filter((error) => !KNOWN.some((pattern) => pattern.test(error)));
-  }
-  if (known.length) console.log(`known, not this check's to fix (${known.length}):\n${known.join("\n")}`);
+  // No error is tolerated: every one is an error an app owner's tsc reports after the migration.
   const strict = strictReport(typed);
   assert.equal(strict, "", `the migration's own files typecheck under strict flags, with the app's router registered:\n${strict}`);
   console.log("stand-ins, route files, vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under the strictest flags and codemod-app's, with the app's router registered");
@@ -896,6 +1002,10 @@ try {
         else assert.match(result.body, /fixture not found/);
       });
     }
+    for (const shape of Object.keys(errorShapes)) {
+      const result = await request(origin, `${locale}/error-shape/${shape}`);
+      check(`error.tsx shape ${shape}`, () => assert.match(result.body, new RegExp(`fixture error shape ${shape}`)));
+    }
     const cache = await request(origin, `${locale}/cache`, { method: "POST" });
     check("cache mutation request", () => {
       assert.equal(cache.status, 200);
@@ -911,6 +1021,9 @@ try {
       console.log("Start browser", JSON.stringify(browser));
       assertBrowserControls(browser, "start");
       console.log("Start navigations", JSON.stringify(await browserNavigations(origin, locale, "start")));
+      const shapes = await errorShapesBrowser(origin, locale);
+      console.log("Start error.tsx shapes", JSON.stringify(shapes));
+      check("error.tsx shapes in a browser", () => assert.deepEqual(shapes, { none: "rendered", error: "rendered", reset: "rendered, then the error again", retry: "rendered, then the page", pageErrors: [] }));
     }
     return result;
   });

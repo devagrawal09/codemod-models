@@ -88,6 +88,10 @@ export function strictTypecheck(at, given, { extra = [], sets = { strictest: STR
       let keep = false;
       if (!output.split("\n").some((line) => line.startsWith(`${probed}(1,14): error TS2322:`)))
         throw new Error(`strictTypecheck (${name}): tsc didn't report the probe's deliberate error, so it can't be trusted to report ours:\n${output.slice(0, 2000)}`);
+      // An error with no file position (a file not found, TS6053; a config or lib error) belongs to no file of
+      // ours, so it would be dropped below; it means the program wasn't the one meant.
+      const unplaced = output.split("\n").filter((line) => /error TS\d+/.test(line) && !/^[^\s(][^(]*\(\d+,\d+\): error TS\d+/.test(line));
+      if (unplaced.length) throw new Error(`strictTypecheck (${name}): tsc reported errors outside any file:\n${unplaced.join("\n")}`);
       for (const line of output.split("\n")) {
         if (/error TS\d+/.test(line)) {
           keep = owned.has(line.split("(")[0]);
