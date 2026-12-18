@@ -43,7 +43,11 @@ export function compatibleTypeImport(literal: SgNode): { module: string; binding
     ? { module: "next", names: ["MetadataRoute", "Metadata", "ResolvingMetadata", "Viewport"] }
     : specifier === "next/dist/server/web/spec-extension/adapters/request-cookies"
       ? { module: "next/headers", names: ["ReadonlyRequestCookies"] }
-      : null;
+      // Next re-exports this OG type, but our request stand-in intentionally does not.
+      // Keep it a type-only import and use the same public package as next/og.
+      : specifier === "next/server" && /^import\s+type\s*\{/.test(literal.parent()?.text() ?? "")
+        ? { module: "next/og", names: ["ImageResponseOptions"] }
+        : null;
   if (!target || literal.parent()?.kind() !== "import_statement") return null;
   const clause = literal.parent()?.children().find((node) => node.kind() === "import_clause");
   const named = clause?.children().find((node) => node.kind() === "named_imports");

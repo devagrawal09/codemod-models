@@ -1657,6 +1657,18 @@ test("a private Next cookie store type is migrated without pulling in its runtim
   assert.match(headers, /cookies = createServerOnlyFn\(\(\): Promise<ReadonlyRequestCookies> => syncable/);
 });
 
+test("a type-only Next image response import uses the public OG package, not the request stand-in", async () => {
+  const out = await migrate({
+    "app/options.ts": `import type { ImageResponseOptions as OgOptions } from "next/server";
+export const options: OgOptions = { width: 1200 };
+`,
+    "app/route.ts": `import { NextResponse } from "next/server"; export function GET() { return NextResponse.json({ ok: true }); }`,
+  });
+  assert.match(out["app/options.ts"]!, /import type \{ ImageResponseOptions as OgOptions \} from "@vercel\/og"/);
+  assert.match(out["app/route.ts"]!, /from ["']\.\.\/src\/start\/next\/server["']/);
+  assert.equal(JSON.parse(out["package.json"]!).dependencies["@vercel/og"], "1.0.1");
+});
+
 test("Vite and Nitro both keep packages that need their on-disk resource files", async () => {
   const out = await migrate({
     "next.config.ts": `export default { serverExternalPackages: ["worker-pkg"] };`,
