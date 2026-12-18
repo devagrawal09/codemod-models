@@ -7,7 +7,10 @@
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
-import { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS, type NextConfig } from "./next/request.ts";
+import * as request from "./next/request.ts";
+
+const { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS } = request;
+type NextConfig = request.NextConfig;
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
 
