@@ -26,6 +26,7 @@ import {
   ROOT_PARAMS_MODULE,
   RSC_REQUEST_ENTRY,
   STAND_INS_DIR,
+  directiveOf,
   inApp,
   localNames,
   relativeImport,
@@ -37,13 +38,14 @@ import type { RouteOption } from "@codemod-models/tanstack-router-1";
 import { createFile, files } from "codemod/files";
 import { parse } from "codemod/ast-grep";
 import type { Edit, SgNode } from "codemod/ast-grep";
+import { symbols } from "codemod/semantic";
 import { fontsCssFileOf, googleFontsHref } from "./fonts.ts";
 import { moduleEdits } from "./module-rewrites.ts";
 import { MODULE_MAP, PAGES_API_STAND_IN, mappedSpecifier } from "./stand-ins.ts";
 import { mdxCompiles } from "./config.ts";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { insertAfter, remove, replace } from "codemod/ast-edit";
-import { importedFrom } from "./navigation.ts";
+import { importedFrom, usesOf } from "./navigation.ts";
 
 /**
  * The index route under a layout no page serves the URL of: Next.js answered it with its root not-found and never
@@ -1497,6 +1499,8 @@ interface Shell {
   attributes: string;
   /** Attributes that read values the layout computes as it renders, which the document can't read. */
   dropped: string[];
+  /** A client component which renders the body; keep its props and hooks in that module. */
+  component?: { local: string; exported: string; statement: SgNode; source: string };
 }
 
 /** next/font's stylesheet for the root route: fonts.css relative to the route file, and the Google Fonts URL. */
@@ -1618,6 +1622,12 @@ function migrateRoot(
     .findAll({ rule: { kind: "import_statement" } })
     .reduce((text, statement) => text.replace(statement.text(), ""), rest);
   const copied: string[] = [];
+  const bodyTag = bodyComponentTag(body, shellLayout);
+  if (body.component) {
+    const { exported, source } = body.component;
+    const names = exported === "default" ? bodyTag : `{ ${exported} as ${bodyTag} }`;
+    copied.push(`import ${names} from ${JSON.stringify(rebase(source, shellRoute))};`);
+  }
   const css: { name: string; from: string }[] = [];
   const importsOf = (file: SgNode, from: PlannedRoute, fileEdits: CommitChange[]) =>
     file.findAll({ rule: { kind: "import_statement" } }).map((statement) => ({ statement, from, fileEdits }));
@@ -1640,11 +1650,12 @@ function migrateRoot(
     if (from !== shellRoute) continue;
     const names = localNames(statement);
     const wanted = names.filter((n) => used.has(n));
-    if (!wanted.length || statement.text().startsWith("import type")) continue;
-    copied.push(namedOrDefault(statement, wanted, rebase(source, shellRoute)));
+    const bodyLocal = body.component?.statement.equals(statement) ? body.component.local : null;
+    if ((!wanted.length && !bodyLocal) || statement.text().startsWith("import type")) continue;
+    if (wanted.length) copied.push(namedOrDefault(statement, wanted, rebase(source, shellRoute)));
     const kept = names.filter(
       (n) =>
-        !wanted.includes(n) ||
+        (!wanted.includes(n) && n !== bodyLocal) ||
         new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(remaining),
     );
     if (!kept.length) shellEdits.push(remove(statement));
@@ -1701,6 +1712,7 @@ function migrateRoot(
         navigationImport: support(route.routeFile, "client-navigation"),
         slice,
         metadataImport: support(route.routeFile, "metadata"),
+        bodyTag,
       }),
     };
   // The root layout renders the document itself: its route computes the attributes (a layout below it does in its own route).
@@ -1753,10 +1765,10 @@ ${slice ? "  const documentAttributes = useMatches({ select: documentAttributesO
       <head>
         <HeadContent />
       </head>
-      <body${body.attributes}${slice ? " {...documentAttributes.body}" : ""}>
+      <${bodyTag}${body.attributes}${slice && !body.component ? " {...documentAttributes.body}" : ""}>
         {children}
         <Scripts />
-      </body>
+      </${bodyTag}>
     </html>
   );
 }
@@ -1789,6 +1801,7 @@ function nestedRootText(
     navigationImport,
     slice,
     metadataImport,
+    bodyTag,
   }: {
     css: { name: string; from: string }[];
     fonts?: RootFonts;
@@ -1798,6 +1811,7 @@ function nestedRootText(
     /** The attributes the layout computes, read from its route's beforeLoad. */
     slice: DocumentSlice | null;
     metadataImport: string;
+    bodyTag: string;
   },
 ): string {
   const readByDocument = new Set([
@@ -1842,10 +1856,10 @@ ${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false 
       <head>
         <HeadContent />
       </head>
-      <body${body.attributes}${slice ? " {...documentAttributes.body}" : ""}>
+      <${bodyTag}${body.attributes}${slice && !body.component ? " {...documentAttributes.body}" : ""}>
         {children}
         <Scripts />
-      </body>
+      </${bodyTag}>
     </html>
   );
 }
@@ -1974,12 +1988,106 @@ function documentShell(layout: SgNode, route: PlannedRoute, shellLayout: SgNode)
       .flatMap((d) => identifiersIn(d.field("name")?.text() ?? ""))
       .filter((name) => !params.has(name)),
   );
+  const html = shellElement(shellLayout, "html", renderLocals, rootGetters);
   return {
     rootGetters,
     renderLocals,
-    html: shellElement(shellLayout, "html", renderLocals, rootGetters),
-    body: shellElement(shellLayout, "body", renderLocals, rootGetters),
+    html,
+    body: html && (shellElement(html.element, "body", renderLocals, rootGetters) ??
+      importedBody(shellLayout, html.element)),
   };
+}
+
+const jsxContents = (element: SgNode) => element.children().filter(node =>
+  !["jsx_opening_element", "jsx_closing_element"].includes(String(node.kind())) &&
+  node.text().trim(),
+);
+
+/** Move the call, not the component's <body>: its hooks must still run on the client and in SSR. */
+function importedBody(layout: SgNode, html: SgNode): Shell | null {
+  // Moving the invocation outside the original layout must not move it out of
+  // a parent provider. Only a direct return of the document is supported.
+  let value = html;
+  while (value.parent()?.kind() === "parenthesized_expression") value = value.parent()!;
+  const returned = value.parent();
+  const renderer = returned?.kind() === "return_statement" ? returned.parent()?.parent() : returned;
+  if (!renderer || !["function_declaration", "arrow_function", "function_expression"].includes(String(renderer.kind())))
+    return null;
+  const exportDefault = layout.children().find(node => node.kind() === "export_statement" &&
+    node.children().some(part => part.kind() === "default"));
+  const exported = exportDefault?.field("declaration") ?? exportDefault?.field("value");
+  if (!exported) return null;
+  const children = jsxContents(html);
+  const element = children[0];
+  if (children.length !== 1 || element?.kind() !== "jsx_element") return null;
+  const opening = element.field("open_tag");
+  const tag = opening?.field("name");
+  if (tag?.kind() !== "identifier" || opening?.children().some(node =>
+    node.kind() === "jsx_attribute" || node.kind() === "jsx_expression")) return null;
+  try {
+    const semantics = symbols("tsx");
+    if (!exported.equals(renderer)) {
+      if (exported.kind() !== "identifier") return null;
+      const defs = semantics.definition.get(exported) ?? [];
+      if (defs.length !== 1 || ![defs[0]!.node, ...defs[0]!.node.ancestors()].some(node =>
+        node.equals(renderer) || (node.kind() === "variable_declarator" && node.field("value")?.equals(renderer)))) return null;
+    }
+    if (renderer.findAll({ rule: { kind: "return_statement" } }).some(node => {
+      if (node.equals(returned!)) return false;
+      return node.ancestors().find(parent => ["function_declaration", "arrow_function", "function_expression", "method_definition"]
+        .includes(String(parent.kind())))?.equals(renderer);
+    })) return null;
+    for (const statement of layout.children().filter(node => node.kind() === "import_statement")) {
+      const source = statement.field("source")?.text().slice(1, -1);
+      if (!source || !localNames(statement).includes(tag.text())) continue;
+      const imported = importedFrom(layout, source).find(item => item.statement.equals(statement));
+      if (!imported?.plain) continue;
+      const binding = [...imported.names].find(([, node]) => node.text() === tag.text());
+      if (!binding || !usesOf(binding[1]).some(node => node.equals(tag))) continue;
+      const defs = semantics.definition.get(tag) ?? [];
+      if (defs.length !== 1) return null;
+      const definition = defs[0]!.node;
+      const module = definition.getRoot().root();
+      if (module.equals(layout) || directiveOf(module)?.value !== "use client") return null;
+      const declaration = [definition, ...definition.ancestors()].find(node =>
+        node.kind() === "function_declaration" || node.kind() === "variable_declarator");
+      if (!declaration) return null;
+      const fn = declaration.kind() === "function_declaration" ? declaration : declaration.field("value");
+      if (!fn || !["function_declaration", "arrow_function", "function_expression"].includes(String(fn.kind())) ||
+          fn.children().some(node => node.kind() === "async" || node.kind() === "*")) return null;
+      const parameter = fn.field("parameters")?.children().filter(node => node.isNamed() && node.kind() !== "comment");
+      const props = parameter?.[0]?.field("pattern") ?? parameter?.[0];
+      if (parameter?.length !== 1 || props?.kind() !== "object_pattern" ||
+          props.children().filter(node => node.isNamed()).map(node => node.text()).join(",") !== "children") return null;
+      const body = fn.field("body");
+      const statements = body?.kind() === "statement_block" ? body.children().filter(node =>
+        node.isNamed() && node.kind() !== "comment") : [];
+      const last = statements.at(-1);
+      if (last && (last.kind() !== "return_statement" || statements.slice(0, -1).some(node =>
+        node.kind() !== "lexical_declaration" || node.child(0)?.kind() !== "const"))) return null;
+      let output = last ? last.children().find(node => node.isNamed() && node.kind() !== "comment") : body;
+      while (output?.kind() === "parenthesized_expression")
+        output = output.children().find(node => node.isNamed() && node.kind() !== "comment");
+      if (output?.kind() !== "jsx_element" || output.field("open_tag")?.field("name")?.text() !== "body") return null;
+      const contents = jsxContents(output);
+      if (contents.length !== 1 || contents[0]?.kind() !== "jsx_expression" ||
+          contents[0].text().replace(/\s/g, "") !== "{children}") return null;
+      return { element, attributes: "", dropped: [], component: {
+        local: tag.text(), exported: binding[0], statement, source,
+      } };
+    }
+  } catch {
+    // Unresolved or ambiguous imports are not proof of a document shell.
+  }
+  return null;
+}
+
+function bodyComponentTag(body: Shell, layout: SgNode): string {
+  if (!body.component) return "body";
+  const taken = new Set(identifiersIn(layout.text()));
+  let tag = "NextToStartDocumentBody";
+  while (taken.has(tag)) tag += "$";
+  return tag;
 }
 
 /** The function a document layout gets: the <html> and <body> attributes it computes as it renders. */
@@ -2156,7 +2264,7 @@ function namedOrDefault(
     const name = specifier.field("name")!.text();
     const alias = specifier.field("alias")?.text();
     return wanted.includes(alias ?? name)
-      ? [alias ? `${name} as ${alias}` : name]
+      ? [`${specifier.children().some(node => node.kind() === "type") ? "type " : ""}${alias ? `${name} as ${alias}` : name}`]
       : [];
   });
   if (named.length) parts.push(`{ ${named.join(", ")} }`);

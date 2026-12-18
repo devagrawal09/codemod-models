@@ -1,13 +1,19 @@
 // Vite's types for ?url imports and import.meta.env. Written by the Next.js to TanStack Start codemod.
 /// <reference types="vite/client" />
 
-// next.config's runtime options, evaluated when the app builds (src/start/next-config-at-build.ts).
+// Nitro generates this module at build time; the proxy plugin only needs file locations and encodings.
+declare module "#nitro/virtual/public-assets-data" {
+  const inventory: Record<string, { path: string; encoding?: string }>;
+  export default inventory;
+}
+
 declare module "virtual:next-to-start/nitro-static" {
   /** Nitro's static handler (next-config-at-build.ts's NITRO_STATIC_ID). */
   const handler: unknown;
   export default handler;
 }
 
+// next.config's runtime options, evaluated when the app builds (src/start/next-config-at-build.ts).
 declare module "virtual:next-to-start/config" {
   const config: import("./next/request").NextConfig;
   export default config;

@@ -13,6 +13,7 @@ import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
 export type { AppRouterApp, AppRouterFile, ConventionFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
 export type { Flag, InlinedRead, RuntimeAssetRead } from "./assets.ts";
+export { workspaceDependencyDirs } from "./assets.ts";
 export { FORBIDDEN_RUNTIME_PATH } from "./runtime-path-policy.ts";
 export { rootLockfiles } from "./boundary-lockfiles.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";

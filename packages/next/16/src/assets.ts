@@ -75,16 +75,18 @@ export function workspacePackageSources(appDir: string): string[] {
 }
 
 /** The app's directory and the workspace packages it depends on, directly or through another of them. */
-function codeDirs(appDir: string): { dirs: string[]; flagged: Flag[] } {
+function codeDirs(appDir: string, checkInstalled = false): { dirs: string[]; flagged: Flag[] } {
   const deps = dependencies();
   const dirs = new Set<string>();
   const flagged: Flag[] = [];
   // npm, Yarn and Bun link a workspace member for a plain range its version satisfies ("msgs": "*");
   // pnpm links only workspace:* (by default), which the declaration resolves itself.
   const linksRanges = deps.packageManager !== null && deps.packageManager.name !== "pnpm";
-  const members = new Map(linksRanges ? deps.packages().filter((p) => p.dir !== "." && p.name).map((p) => [p.name, p]) : []);
+  const members = new Map(linksRanges || checkInstalled
+    ? deps.packages().filter((p) => p.dir !== "." && p.name).map((p) => [p.name, p])
+    : []);
   const memberFor = (declaration: { name: string; protocol: string; accepts(version: string): boolean | null }) => {
-    const member = declaration.protocol === "registry" ? members.get(declaration.name) : undefined;
+    const member = linksRanges && declaration.protocol === "registry" ? members.get(declaration.name) : undefined;
     return member && (member.version === null || declaration.accepts(member.version) !== false) ? member : undefined;
   };
   const visit = (dir: string) => {
@@ -92,8 +94,10 @@ function codeDirs(appDir: string): { dirs: string[]; flagged: Flag[] } {
     dirs.add(dir);
     const pkg = deps.package(dir);
     for (const declaration of pkg?.declarations() ?? []) {
-      const local = declaration.local ?? memberFor(declaration);
-      if (local) visit(local.dir);
+      const installed = checkInstalled && (members.has(declaration.name) || /^(file|link|portal):/.test(declaration.range))
+        ? (() => { try { return declaration.installed(); } catch { return null; } })() : null;
+      const localDir = installed ? installed.dir : (declaration.local ?? memberFor(declaration))?.dir;
+      if (localDir !== null && localDir !== undefined) visit(localDir);
       else if (declaration.protocol === "workspace") flagged.push({
         file: pkg!.manifest,
         why: `workspace package ${declaration.name} could not be resolved; its font and asset reads are unknown`,
@@ -106,6 +110,11 @@ function codeDirs(appDir: string): { dirs: string[]; flagged: Flag[] } {
 
 export function unresolvedAssetWorkspaces(appDir: string): Flag[] {
   return codeDirs(appDir).flagged;
+}
+
+/** Direct and transitive local package directories, including the selected app. */
+export function workspaceDependencyDirs(appDir: string): string[] {
+  return codeDirs(appDir, true).dirs;
 }
 
 const join = (...parts: string[]): string | null => {

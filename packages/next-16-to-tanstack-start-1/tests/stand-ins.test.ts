@@ -25,6 +25,13 @@ const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicR
 const { devPublicPath } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
+test("NextRequest retains the removed page and ua getters as runtime errors", () => {
+  const request = new NextRequest("https://example.invalid/help");
+  assert.equal(request.nextUrl.pathname, "/help");
+  assert.throws(() => request.page, /page has been removed/);
+  assert.throws(() => request.ua, /ua has been removed/);
+});
+
 test("route params: pages get each item encoded and handlers and metadata get it decoded, split on the path's own slashes, as Next.js 16.2", () => {
   // TanStack's params for a path (router-core's extractParams): decodeURIComponent per segment, the splat as one string.
   const router = (path: string, index: number, splat: boolean) => {

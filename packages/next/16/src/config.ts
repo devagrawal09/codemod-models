@@ -2,9 +2,10 @@ import type { Edit, SgNode } from "codemod/ast-grep";
 import { code, remove, replace } from "codemod/ast-edit";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
+import { dataflow, symbols } from "codemod/semantic";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
-import { accessedProperty, bindingNodes, fileOf, findExports, identifierName, isFunction, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
+import { accessedProperty, bindingNodes, fileOf, findExports, identifierName, isFunction, languageOf, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
 
 export interface NextConfig {
   /** The config object literal. */
@@ -254,8 +255,66 @@ function strictDirective(node: SgNode): boolean {
   return value?.kind() === "string" && (value.text() === '"use strict"' || value.text() === "'use strict'");
 }
 
+interface ConfigRequire {
+  binding: SgNode;
+  imported: SgNode;
+  jsonCalls: ReadonlySet<number>;
+}
+
+/** The one require shadow ESM config can prove: Node's own require, used only to read JSON data. */
+export function configRequire(root: SgNode): ConfigRequire | null {
+  if (!root.children().some(node => node.kind() === "export_statement" &&
+    node.children().some(part => part.kind() === "default"))) return null;
+  const decl = localDeclaration(root, "require");
+  const binding = decl?.nameNode;
+  const call = decl?.valueNode;
+  const stmt = binding?.parent()?.parent();
+  if (!binding || stmt?.kind() !== "lexical_declaration" || stmt.child(0)?.kind() !== "const" ||
+      stmt.parent()?.kind() !== "program" || call?.kind() !== "call_expression") return null;
+  const callee = call.field("function");
+  const args = call.field("arguments");
+  if (!callee || callee.kind() !== "identifier" || args?.text().replace(/\s/g, "") !== "(import.meta.url)") return null;
+  const lang = languageOf(root);
+  try {
+    const definitions = symbols(lang).definition.get(callee) ?? [];
+    const imported = definitions.length === 1 ? definitions[0]!.node : null;
+    const spec = imported && [imported, ...imported.ancestors()].find(node => node.kind() === "import_specifier");
+    const statement = spec?.ancestors().find(node => node.kind() === "import_statement");
+    if (spec?.field("name")?.text() !== "createRequire" || !statement ||
+        !["module", "node:module"].includes(stringValue(statement.field("source")) ?? "")) return null;
+    const references = symbols(lang).references.get(binding) ?? [];
+    const flow = dataflow(lang);
+    const jsonCalls = new Set<number>();
+    // Match every identifier use, including nested scopes, and check the binding's flow
+    // as well. An alias/callback/store of require isn't a read. Requiring code is not pure.
+    for (const { node } of [...references, ...(flow.uses.get(binding) ?? [])]) {
+      if (node.equals(binding)) continue;
+      if (fileOf(node) !== fileOf(root)) return null;
+      const invocation = node.kind() === "call_expression" ? node : node.parent();
+      if (invocation?.kind() !== "call_expression" ||
+          invocation.field("function")?.text() !== "require") return null;
+      const argumentsNode = invocation.field("arguments");
+      const values = argumentsNode ? named(argumentsNode) : [];
+      const request = values.length === 1 ? stringValue(values[0]) : null;
+      if (!request || !/^\.\.?(?:\/[\w.@-]+)+\.json$/.test(request)) return null;
+      const targets = readableTargets(fileOf(root), request);
+      const list = files.list as (glob: string, options: { includeIgnored: true }) => string[];
+      // A directory can also have a .json suffix. Node would load code if it
+      // resolved that directory's entry point.
+      if (!targets?.every(target => list(target, { includeIgnored: true }).includes(target))) return null;
+      jsonCalls.add(invocation.range().start.index);
+    }
+    // The semantic graph may omit a form it can't read. Don't infer purity from absent edges.
+    if (configReferenceNodes(root).some(node => identifierName(node) === "require" &&
+      !node.equals(binding) && !jsonCalls.has(node.parent()?.range().start.index ?? -1))) return null;
+    return { binding, imported: statement, jsonCalls };
+  } catch {
+    return null;
+  }
+}
+
 /** Check binders before looking at any initializer. A later declaration can already shadow an intrinsic. */
-export function configScopeProblem(root: SgNode): { node: SgNode; why: string } | null {
+export function configScopeProblem(root: SgNode, requireProof?: ConfigRequire | null): { node: SgNode; why: string } | null {
   const intrinsic = new Set(["module", "exports", "require"]);
   const bindings = new Set<string>();
   let problem: { node: SgNode; why: string } | null = null;
@@ -264,7 +323,7 @@ export function configScopeProblem(root: SgNode): { node: SgNode; why: string } 
     for (const identifier of bindingNodes(pattern)) {
       const name = identifierName(identifier);
       if (name === null) continue;
-      if (intrinsic.has(name))
+      if (intrinsic.has(name) && !requireProof?.binding.equals(identifier))
         problem ??= { node: identifier, why: `a top-level binding shadows ${name}` };
       else if (bindings.has(name))
         problem ??= { node: identifier, why: `the top-level binding ${name} is redeclared` };
@@ -346,10 +405,10 @@ export function opaqueConfigSyntax(root: SgNode): SgNode | undefined {
  * proved bindings, or functions with a proved body. Imported modules are proved too.
  * Unknown is deliberately cheap: only convention discovery cares about this proof.
  */
-export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)])): SgNode | null {
+export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]), requireProof?: ConfigRequire | null): SgNode | null {
   const opaque = opaqueConfigSyntax(root);
   if (opaque) return opaque;
-  const scopeProblem = configScopeProblem(root);
+  const scopeProblem = configScopeProblem(root, requireProof);
   if (scopeProblem) return scopeProblem.node;
   type Scope = Set<string>;
   let problem: SgNode | null = null;
@@ -364,9 +423,16 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]))
     if (node.kind() !== "lexical_declaration" || node.child(0)?.kind() !== "const") return fail(node);
     return named(node).every(decl => {
       const value = decl.field("value");
-      return decl.kind() === "variable_declarator" && !!value && expression(value, scope) &&
-        bind(scope, decl.field("name")) || fail(decl);
+      const name = decl.field("name");
+      return decl.kind() === "variable_declarator" && !!value &&
+        ((name && requireProof?.binding.equals(name)) || expression(value, scope)) &&
+        bind(scope, name) || fail(decl);
     });
+  };
+  const jsonRead = (node: SgNode | null): boolean => {
+    if (!node || !requireProof) return false;
+    if (node.kind() === "call_expression") return requireProof.jsonCalls.has(node.range().start.index);
+    return accessedProperty(node) !== null && jsonRead(node.field("object"));
   };
   const callable = (node: SgNode, outer: Scope): boolean => {
     const ownName = isFunction(node) && identifierName(node.field("name"));
@@ -391,6 +457,7 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]))
     return !value || expression(value, outer);
   };
   const expression = (node: SgNode, scope: Scope): boolean => {
+    if (jsonRead(node)) return true;
     switch (node.kind()) {
       case "identifier":
       case "shorthand_property_identifier":
@@ -445,6 +512,7 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]))
     if (child.kind() === "lexical_declaration" && declaration(child, scope)) continue;
     if (child.kind() === "function_declaration" && callable(child, scope) && bind(scope, child.field("name"))) continue;
     if (child.kind() === "import_statement") {
+      if (requireProof?.imported.equals(child)) continue;
       const clause = named(child).find(node => node.kind() === "import_clause");
       const binding = clause && named(clause).length === 1 ? named(clause)[0] : null;
       const request = stringValue(child.field("source"));

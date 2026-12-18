@@ -10,6 +10,7 @@ import { files } from "codemod/files";
 import { accessedProperty, identifierName, propertyName, stringValue } from "@codemod-models/next-16";
 import type { AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { remove, replace } from "codemod/ast-edit";
+import { symbols } from "codemod/semantic";
 
 /** What to use in place of common next.config plugins, which the migration drops. */
 const PLUGIN_NOTES: Record<string, string> = {
@@ -630,7 +631,7 @@ export function migrateNextConfig(
   relocate?: { from: string; to: string },
 ): MigratedConfig {
   const text = root.text();
-  const edits: TextEdit[] = [];
+  const edits: TextEdit[] = jsConfigParameterEdits(root);
   const constantsImport = supportImport.replace(/\/request$/, "/constants");
   const facts: ConfigFacts = {
     lingui: false,
@@ -749,6 +750,10 @@ export function migrateNextConfig(
           .map((id) => id.text()),
       ),
   );
+  const required = topLevelRequires(root);
+  for (const { name, source } of required) {
+    if (name.kind() === "identifier" && KEPT_PLUGINS.has(source)) keptNames.add(name.text());
+  }
   for (const declarator of root.findAll({
     rule: {
       kind: "variable_declarator",
@@ -930,7 +935,7 @@ export function migrateNextConfig(
     }
   }
 
-  edits.push(...requiresAsImports(root, constantsImport, wrappers));
+  edits.push(...requiresAsImports(required, constantsImport, wrappers));
 
   let appConfig = applyText(text, edits);
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
@@ -1226,52 +1231,75 @@ const CONFIG_FUNCTION_KINDS = [
   "function_declaration",
 ];
 
+/** A JS helper whose parameter is the key of process.env has a string contract. */
+function jsConfigParameterEdits(root: SgNode): TextEdit[] {
+  if (!/\.[cm]?js$/.test(root.getRoot().filename()) || !/\bprocess\s*\.\s*env\s*\[/.test(root.text())) return [];
+  if (boundNames(root).has("process")) return [];
+  const edits: TextEdit[] = [];
+  const references = symbols("javascript").references;
+  for (const statement of root.children()) {
+    const fns = statement.kind() === "function_declaration" ? [statement] :
+      statement.kind() === "lexical_declaration" ? statement.children().flatMap(decl => {
+        const value = decl.field("value");
+        return value && CONFIG_FUNCTION_KINDS.includes(String(value.kind())) ? [value] : [];
+      }) : [];
+    for (const fn of fns) {
+      const single = fn.field("parameter");
+      const params = fn.field("parameters")?.children().filter(node => node.kind() === "identifier") ?? (single ? [single] : []);
+      for (const param of params) {
+        if (param.kind() !== "identifier") continue;
+        const uses = (references.get(param) ?? []).map(edge => edge.node).filter(node => !node.equals(param));
+        if (!uses.length || !uses.every(node =>
+          node.parent()?.kind() === "subscript_expression" &&
+          node.parent()?.field("index")?.equals(node) &&
+          node.parent()?.field("object")?.text().replace(/\s/g, "") === "process.env")) continue;
+        edits.push({ ...range(param), text: single ? `(${param.text()}: string)` : `${param.text()}: string` });
+      }
+    }
+  }
+  return edits;
+}
+
+function topLevelRequires(root: SgNode): { statement: SgNode; name: SgNode; source: string }[] {
+  const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
+  return root.children().flatMap(statement => {
+    if (!["lexical_declaration", "variable_declaration"].includes(String(statement.kind()))) return [];
+    const decls = statement.children().filter(node => node.kind() === "variable_declarator");
+    const decl = decls.length === 1 ? decls[0] : undefined;
+    const name = decl?.field("name");
+    const value = decl?.field("value");
+    const callee = value?.kind() === "call_expression" ? value.field("function") : null;
+    const args = value?.field("arguments")?.children().filter(node => node.isNamed() && node.kind() !== "comment");
+    const source = args?.length === 1 ? stringValue(args[0]) : null;
+    return name && callee?.text() === "require" && free.has(callee.range().start.index) && source
+      ? [{ statement, name, source }] : [];
+  });
+}
+
 /**
  * A CommonJS next.config's top-level `const x = require("m")` of next/* modules and of the wrappers' packages
- * goes (as their imports do), and `require("next/constants")` becomes an import of its stand-in, a TypeScript
+ * goes (as their imports do), except for plugins still used by Vite. `require("next/constants")` becomes an import of its stand-in, a TypeScript
  * module only an import loads. Every other require() stays a call: app.config gets a real require
  * (withoutCommonJsGlobals), so it runs as it did in next.config.
  */
 function requiresAsImports(
-  root: SgNode,
+  required: ReturnType<typeof topLevelRequires>,
   constantsImport: string,
   wrappers: readonly string[],
 ): TextEdit[] {
   const edits: TextEdit[] = [];
-  // Only calls of the module's free require: a require the config binds itself does what it does.
-  const free = new Set(freeRequireReferences(root).map((ref) => ref.range().start.index));
-  for (const child of root.children()) {
-    if (
-      child.kind() !== "lexical_declaration" &&
-      child.kind() !== "variable_declaration"
-    )
+  for (const { statement, name, source } of required) {
+    if (KEPT_PLUGINS.has(source) && name.kind() === "identifier") {
+      edits.push({ ...range(statement), text: `import ${name.text()} from ${JSON.stringify(source)};` });
       continue;
-    const declarators = child
-      .children()
-      .filter((c) => c.kind() === "variable_declarator");
-    if (declarators.length !== 1) continue;
-    const name = declarators[0]!.field("name");
-    const value = declarators[0]!.field("value");
-    if (
-      !name ||
-      value?.kind() !== "call_expression" ||
-      value.field("function")?.text() !== "require" ||
-      !free.has(value.field("function")!.range().start.index)
-    )
-      continue;
-    const arg = value
-      .field("arguments")
-      ?.children()
-      .find((c) => c.isNamed());
-    if (arg?.kind() !== "string") continue;
-    const source = arg.text().slice(1, -1);
+    }
     if (
       source !== "next/constants" &&
       (source === "next" ||
         source.startsWith("next/") ||
         wrappers.includes(name.text()))
     ) {
-      edits.push({ ...range(child), text: "" });
+      edits.push({ ...range(statement), text: "" });
       continue;
     }
     let clause: string | null = null;
@@ -1295,7 +1323,7 @@ function requiresAsImports(
     }
     if (!clause || source !== "next/constants") continue;
     edits.push({
-      ...range(child),
+      ...range(statement),
       text: `import ${clause} from ${JSON.stringify(constantsImport)};`,
     });
   }

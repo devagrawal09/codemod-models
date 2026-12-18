@@ -1,7 +1,7 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "./config-names.ts";
-import { readConfig, configMembers, configOptionOf, configProofProblem, configScopeProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, configProofProblem, configRequire, configScopeProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile, propertyName } from "./syntax.ts";
 import {
@@ -92,7 +92,8 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
   if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
   const root = parseFile(file).root();
-  const scopeProblem = configScopeProblem(root);
+  const requireProof = configRequire(root);
+  const scopeProblem = configScopeProblem(root, requireProof);
   if (scopeProblem) return result(unknownFact(file, scopeProblem.node.range().start.line + 1,
     `cannot prove pageExtensions: ${scopeProblem.why}`));
   const config = readConfig(root, file);
@@ -123,7 +124,7 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     return result(wrapperUnknown ?? unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
   }
   if (!config.wrappers.length && !wrapperUnknown) {
-    const unproved = configProofProblem(root);
+    const unproved = configProofProblem(root, undefined, requireProof);
     if (unproved) wrapperUnknown = unknownFact(file, unproved.range().start.line + 1,
       "cannot prove pageExtensions: an unproved statement, expression or config reference may change them");
   }

@@ -29,7 +29,8 @@
     "@codemod-models/next-16": "*",
     "@codemod-models/tanstack-react-router-1": "*",
     "@codemod-models/tanstack-react-start-1": "*",
-    "@codemod-models/tanstack-router-1": "*"
+    "@codemod-models/tanstack-router-1": "*",
+    "@codemod-models/tanstack-start-1": "*"
   },
   "peerDependencies": {
     "codemod": ">=2.2.0-0"

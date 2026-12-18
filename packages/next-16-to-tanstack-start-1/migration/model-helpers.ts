@@ -2,9 +2,10 @@
 // Step-only model access and file helpers shared by the writers.
 
 import { files } from "codemod/files";
-import { tanstackReactStart } from "@codemod-models/tanstack-react-start-1";
+import { apisFor, vitePlugins } from "@codemod-models/tanstack-react-start-1";
 import type { ServerFnCode } from "@codemod-models/tanstack-react-start-1";
-import { tanstackReactRouter } from "@codemod-models/tanstack-react-router-1";
+import { serverFnExpression, serverHandlersOption } from "@codemod-models/tanstack-start-1";
+import { fileRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "@codemod-models/tanstack-router-1";
 
 /** Whether a path is there; a symlink counts (files.exists refuses to follow one, and throws). */
 export function pathExists(path: string): boolean {
@@ -18,14 +19,12 @@ export function pathExists(path: string): boolean {
 /** The Start version the migration writes for, and the API names it takes. */
 const START_VERSION = "1.170.0";
 
-const models: {
-  start?: ReturnType<typeof tanstackReactStart>;
-  router?: ReturnType<typeof tanstackReactRouter>;
-} = {};
-
-export const start = () => (models.start ??= tanstackReactStart());
-
-export const router = () => (models.router ??= tanstackReactRouter());
+// These writers target the version we install, not any Start or Router app
+// that happens to live in the same repository.
+const startWriters = { apisFor, vitePlugins, serverFnExpression, serverHandlersOption };
+const routerWriters = { fileRouteStatement, routeFilePath, routeIdOfFolders, routeSegment };
+export const start = () => startWriters;
+export const router = () => routerWriters;
 
 /** A server function as Start writes it for the version the migration installs. */
 export function serverFn(code: ServerFnCode): string {

@@ -3,7 +3,7 @@
 
 import { docker } from "@codemod-models/docker-1";
 import type { Dockerfile, Rewritten } from "@codemod-models/docker-1";
-import { next } from "@codemod-models/next-16";
+import { next, workspaceDependencyDirs } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { inApp, normalizePath, utf8Length } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
@@ -17,7 +17,7 @@ import { commitChanges } from "codemod/workflow";
 import type { CommitChange } from "codemod/workflow";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
-import { tanstackReactStart } from "@codemod-models/tanstack-react-start-1";
+import { nitroServer } from "@codemod-models/tanstack-start-1/docker";
 
 /** Why a rewritten Dockerfile changes directory before it starts the server. */
 const RUNS_FROM_APP_DIR =
@@ -100,7 +100,7 @@ interface CatalogRaise {
 }
 
 /**
- * What other packages in the target declare for the dependencies Start needs, so the app shares
+ * What packages in the app's local dependency closure declare for the dependencies Start needs, so the app shares
  * their copy: a second copy of Vite breaks the plugins' types. A range new enough is reused as
  * written ("catalog:test", "^5.90.0"); a catalog entry on the same major but too old is raised,
  * and the app takes the catalog ref.
@@ -116,15 +116,17 @@ function workspaceVersions(app: NextApp): {
   const versions: Record<string, string> = {};
   const raise: CatalogRaise[] = [];
   const deps = dependencies();
-  for (const pkg of deps.packages({ all: true })) {
-    if (pkg.dir === app.dir) continue;
+  for (const dir of workspaceDependencyDirs(app.dir)) {
+    if (dir === app.dir) continue;
+    const pkg = deps.package(dir);
+    if (!pkg || pkg.dir !== dir) continue;
     for (const [name, version] of Object.entries(wanted)) {
       if (versions[name]) continue;
       const declaration = pkg.declaration(name);
       const min = declaration?.minVersion();
       if (!declaration || !min) continue;
       const sameMajor = versionParts(min)[0] === versionParts(version)[0];
-      if (atLeast(min, version) || (sameMajor && SAME_MAJOR.has(name))) {
+      if (sameMajor && (atLeast(min, version) || SAME_MAJOR.has(name))) {
         versions[name] = declaration.range;
       } else if (sameMajor && declaration.catalog) {
         const { file, name: catalog } = declaration.catalog;
@@ -627,7 +629,7 @@ export function rewriteDockerfile(file: { path: string; text: string }, app: Nex
   const dockerfile = docker();
   const parsed = dockerfile.read(file.text);
   const image = next().dockerImage(file.path, parsed, app.dir);
-  const nitro = tanstackReactStart().nitroServer(image?.servers ?? [], {
+  const nitro = nitroServer(image?.servers ?? [], {
     workdirNote: RUNS_FROM_APP_DIR,
   });
   const rewritten = dockerfile.rewrite(file.path, parsed, nitro);

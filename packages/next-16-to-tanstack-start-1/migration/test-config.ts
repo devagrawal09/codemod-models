@@ -368,8 +368,13 @@ function migrateTsconfig(
     options.moduleResolution = "bundler";
   if (!effective?.unresolved.length) {
     options.paths = effective ? { ...effective.compilerPaths } : { ...options.paths };
-    for (const [from, to] of Object.entries(aliases))
-      options.paths[from] = [effective ? tsconfigRelative(effective.base, inApp({ dir: effective.appDir }, to)) : `./${to}`];
+    for (const [from, to] of Object.entries(aliases)) {
+      const path = effective ? tsconfigRelative(effective.base, inApp({ dir: effective.appDir }, to)) : `./${to}`;
+      options.paths[from] = [path];
+      // Vite aliases both forms. Dependencies published as ESM can also type-import
+      // "next/server.js"; don't check it against a leftover Next peer's nominal types.
+      if (from.startsWith("next/")) options.paths[`${from}.js`] = [path];
+    }
   }
   if (Array.isArray(out.include))
     out.include = out.include.filter((p: string) => !p.includes(".next"));

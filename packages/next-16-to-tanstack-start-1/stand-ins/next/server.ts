@@ -197,6 +197,16 @@ export class NextRequest extends Request {
     this.nextUrl = new NextURL(this.url);
     this.cookies = new RequestCookies(this.headers);
   }
+
+  /** @deprecated Next.js removed this API in favor of URLPattern. */
+  get page(): never {
+    throw new Error("NextRequest.page has been removed. Use URLPattern instead.");
+  }
+
+  /** @deprecated Next.js removed this API in favor of userAgent(). */
+  get ua(): never {
+    throw new Error("NextRequest.ua has been removed. Use userAgent(request) instead.");
+  }
 }
 
 /** The request a route handler gets, as a NextRequest. */

@@ -67,6 +67,66 @@ const manifest = (name: string) =>
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
 
+test("a CommonJS next-intl config resolves translations with a client document body and a typed proxy", options, async () => {
+  const pkg = JSON.parse(manifest("intl-document"));
+  pkg.type = "commonjs";
+  pkg.dependencies["next-intl"] = "4.14.5";
+  await builtApp({
+    "package.json": JSON.stringify(pkg),
+    "next.config.js": `const intl = require("next-intl/plugin");
+const origin = key => process.env[key] ?? "missing";
+module.exports = intl("src/locale/request.ts")({
+  async headers() {
+    return [{ source: "/:path*", headers: [{ key: "x-fixture-origin", value: origin("FIXTURE_ORIGIN") }] }];
+  },
+});`,
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        strict: true, skipLibCheck: true, target: "ES2022", jsx: "react-jsx",
+        moduleResolution: "bundler", module: "esnext",
+      },
+    }),
+    "app/layout.tsx": `import { Body } from "./shell";
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return <html lang="en"><Body>{children}</Body></html>;
+}`,
+    "app/shell.tsx": `"use client";
+import { useId } from "react";
+export function Body({ children }: { children: React.ReactNode }) {
+  const id = useId();
+  return <body data-fixture={id}>{children}</body>;
+}`,
+    "app/[locale]/page.tsx": `import { getTranslations } from "next-intl/server";
+export default async function Page() {
+  const t = await getTranslations("Home");
+  return <h1>{t("title")}</h1>;
+}`,
+    "proxy.ts": `import intlMiddleware from "next-intl/middleware";
+import type { NextRequest } from "next/server";
+const localize = intlMiddleware({ locales: ["en", "de"], defaultLocale: "en" });
+export function proxy(request: NextRequest) {
+  return localize(request);
+}
+export const config = { matcher: ["/en", "/de"] };
+`,
+    "src/locale/request.ts": `import { getRequestConfig } from "next-intl/server";
+export default getRequestConfig(async ({ requestLocale }) => {
+  const locale = (await requestLocale) || "en";
+  return { locale, messages: { Home: { title: locale === "de" ? "Guten Tag" : "Hello" } } };
+});`,
+  }, async dir => {
+    run(dir, process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"]);
+    await withBuiltServer(dir, { ready: "/de" }, async origin => {
+      const localized = await request(origin, "/de");
+      assert.equal(localized.status, 200);
+      assert.equal(localized.headers["x-fixture-origin"], "missing");
+      assert.match(localized.body, /<body data-fixture="[^"]+">/);
+      assert.match(localized.body, /<h1>Guten Tag<\/h1>/);
+      assert.equal(localized.body.match(/<body\b/g)?.length, 1);
+    });
+  });
+});
+
 test("App Router handlers and metadata routes use the Next react-server exports", options, async () => {
   const root = mkdtempSync(join(tmpdir(), "route-react-server-"));
   const isolated = mkdtempSync(join(tmpdir(), "route-react-server-output-"));
@@ -77,7 +137,7 @@ test("App Router handlers and metadata routes use the Next react-server exports"
     const files = {
       "package.json": JSON.stringify(pkg),
       ".gitignore": "node_modules\n.next\n.output\n",
-      "next.config.mjs": `import plugin from "next-intl/plugin";\nexport default plugin("./i18n/request.ts")({});`,
+      "next.config.mjs": `import plugin from "next-intl/plugin";\nexport default plugin()({});`,
       "i18n/request.ts": `import { getRequestConfig } from "next-intl/server";\nexport default getRequestConfig(async () => ({locale: "en", messages: {App: {name: "hello"}}}));`,
       "fixture-conditions/package.json": JSON.stringify({ name: "fixture-conditions", version: "1.0.0", type: "module", exports: { ".": { "react-server": "./rsc.js", default: "./default.js" } } }),
       "fixture-conditions/rsc.js": `export const condition = "react-server";`,
