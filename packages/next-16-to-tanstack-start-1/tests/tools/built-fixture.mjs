@@ -93,7 +93,8 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
   const server = spawn(isolated ? "sandbox-exec" : process.execPath, isolated ? ["-p", profile, process.execPath, ...entry] : entry, {
     cwd,
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
+    // Readiness relies on the exact address in the child's output.
+    env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1" },
   });
   const exited = once(server, "exit");
   // Everything the server prints, to tell that it (not another process on a reused port) is listening.
