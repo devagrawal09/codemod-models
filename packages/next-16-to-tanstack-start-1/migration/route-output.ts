@@ -12,6 +12,7 @@ import type {
 } from "./route-plan.ts";
 import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
 import { router, serverFn, start } from "./model-helpers.ts";
+import { next } from "@codemod-models/next-16";
 import type {
   Flag,
   FontCall,
@@ -29,6 +30,7 @@ import {
   directiveOf,
   inApp,
   localNames,
+  normalizePath,
   relativeImport,
   relativePath,
 } from "./shared.ts";
@@ -42,7 +44,7 @@ import { symbols } from "codemod/semantic";
 import { fontsCssFileOf, googleFontsHref } from "./fonts.ts";
 import { moduleEdits } from "./module-rewrites.ts";
 import { MODULE_MAP, PAGES_API_STAND_IN, mappedSpecifier } from "./stand-ins.ts";
-import { mdxCompiles } from "./config.ts";
+import { keyOf, mdxCompiles } from "./config.ts";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { insertAfter, remove, replace } from "codemod/ast-edit";
 import { importedFrom, usesOf } from "./navigation.ts";
@@ -393,6 +395,7 @@ export function fileRoutes(
   inventory: FromStep<RouteFacts>,
   pagesApi: FromStep<PagesApiClassification> = { routes: [], diagnostics: [] },
   rootParams: FromStep<RootParamsPlan> | null = null,
+  appPaths: Readonly<Record<string, readonly string[]>> = {},
 ): Written & {
   routes: number;
   rscHandlers: string[];
@@ -452,11 +455,12 @@ export function fileRoutes(
   // The <html>/<body> attributes the document layout computes as it renders: its route's beforeLoad gives them to the document.
   const planRoot = plan.routes.find((route) => route.kind === "root");
   const shellSource = planRoot ? planRoot.document ?? planRoot.source : null;
+  const resolveBody = (source: string, name: string) => aliasedBodyExport(app, appPaths, source, name);
   const documentAttributes = (() => {
     if (!planRoot || !shellSource) return undefined;
     const parsed = (file: string) => parse({ text: files.read(file), path: file }).root();
     const layout = parsed(planRoot.source);
-    const { html, body, renderLocals } = documentShell(layout, planRoot, shellSource === planRoot.source ? layout : parsed(shellSource));
+    const { html, body, renderLocals } = documentShell(layout, planRoot, shellSource === planRoot.source ? layout : parsed(shellSource), resolveBody);
     if (!html || !body) return undefined;
     const found = documentSlice(html.element.getRoot().root(), html, body, renderLocals);
     return found.slice && facts(shellSource).client ? { slice: null, why: "it is a Client Component" } : found;
@@ -522,6 +526,7 @@ export function fileRoutes(
         images.heads.get(route.routeFile),
         document,
         documentAttributes,
+        resolveBody,
       );
       flags.push(...root.flagged);
       const codeOf = (file: string) =>
@@ -1522,13 +1527,14 @@ function migrateRoot(
   fileImages?: string,
   document?: { layout: SgNode; source: string },
   attributes?: { slice: DocumentSlice | null; why: string | null },
+  resolveBody?: (source: string, name: string) => SgNode | null,
 ): RootParts {
   const edits: CommitChange[] = [];
   // The file that renders <html> and <body>: the root layout, or the one layout below it that does.
   const shellLayout = document?.layout ?? layout;
   const shellRoute = document ? { ...route, source: document.source } : route;
   const shellEdits: CommitChange[] = document ? [] : edits;
-  const { rootGetters, html, body } = documentShell(layout, route, shellLayout);
+  const { rootGetters, html, body } = documentShell(layout, route, shellLayout, resolveBody);
   if (!html || !body)
     throw new Error(
       `${shellRoute.source}: the root layout renders no <html> and <body>`,
@@ -1968,7 +1974,7 @@ function shellElement(
 }
 
 /** The <html> and <body> of the layout that renders the document, and what they read. */
-function documentShell(layout: SgNode, route: PlannedRoute, shellLayout: SgNode) {
+function documentShell(layout: SgNode, route: PlannedRoute, shellLayout: SgNode, resolveBody?: (source: string, name: string) => SgNode | null) {
   const params = new Set(route.params.map((p) => p.name));
   const rootGetters = new Map(
     (route.nestedRoot ? [ROOT_PARAMS_MODULE, `${ROOT_PARAMS_MODULE}.js`] : [])
@@ -1994,7 +2000,7 @@ function documentShell(layout: SgNode, route: PlannedRoute, shellLayout: SgNode)
     renderLocals,
     html,
     body: html && (shellElement(html.element, "body", renderLocals, rootGetters) ??
-      importedBody(shellLayout, html.element)),
+      importedBody(shellLayout, html.element, resolveBody)),
   };
 }
 
@@ -2003,8 +2009,68 @@ const jsxContents = (element: SgNode) => element.children().filter(node =>
   node.text().trim(),
 );
 
+/**
+ * The engine can bind a JSX reference to its local import but stop there when a
+ * workspace's shared TS config isn't installed. Use the already-proven app
+ * config only for an exact, same-app named function export; don't walk barrels,
+ * guess fallback arrays, or prefer any of several source candidates.
+ */
+function aliasedBodyExport(
+  app: NextApp,
+  appPaths: Readonly<Record<string, readonly string[]>>,
+  specifier: string,
+  name: string,
+): SgNode | null {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name) || specifier.startsWith(".")) return null;
+  const match = Object.keys(appPaths).flatMap(pattern => {
+    if (pattern === specifier) return [{ pattern, middle: "", exact: true, prefix: "" }];
+    const [prefix, suffix, extra] = pattern.split("*");
+    if (prefix === undefined || suffix === undefined || extra !== undefined ||
+        !specifier.startsWith(prefix) || !specifier.endsWith(suffix) || specifier.length < prefix.length + suffix.length) return [];
+    return [{ pattern, prefix, exact: false, middle: specifier.slice(prefix.length, specifier.length - suffix.length) }];
+  }).sort((a, b) => Number(b.exact) - Number(a.exact) || b.prefix.length - a.prefix.length);
+  const chosen = match[0];
+  if (!chosen || (!chosen.exact && match[1]?.prefix.length === chosen.prefix.length)) return null;
+  const targets = appPaths[chosen.pattern];
+  if (targets?.length !== 1 || !targets[0]?.startsWith("./")) return null;
+  const candidate = chosen.exact ? targets[0] : targets[0].replace("*", chosen.middle);
+  if (/[%\\*]/.test(candidate) || candidate.split("/").slice(1).some(part => !part || part === "." || part === "..")) return null;
+  const base = normalizePath(inApp(app, candidate));
+  // A custom TypeScript path can change alias resolution; do not guess.
+  const config = next().nextConfig(app);
+  if (config) {
+    if (config.kind !== "object") return null;
+    const configRoot = parse({ text: files.read(config.file), path: config.file }).root();
+    const members = new Map(configRoot.findAll({
+      rule: { any: ["pair", "method_definition", "shorthand_property_identifier"].map(kind => ({ kind })) },
+    }).map(node => [node.range().start.index, node]));
+    if (config.members.some(({ start, end }) => {
+      const member = members.get(start);
+      if (!member || member.range().end.index !== end) return true;
+      const key = member.kind() === "shorthand_property_identifier" ? member : member.field("key") ?? member.field("name");
+      // A nested spread in, e.g., redirects() can't set typescript. An
+      // unknown outer member or computed key could, so refuse only those.
+      return !key || !["property_identifier", "string", "shorthand_property_identifier"].includes(String(key.kind())) ||
+        keyOf(member) === "typescript";
+    })) return null;
+  }
+  // Strip only the supported extension, not suffixes such as .client.
+  const stem = base.endsWith(".tsx") ? base.slice(0, -4) : base;
+  const path = stem + ".tsx";
+  if (!files.exists(path)) return null;
+  if (base !== path && ["", ".ts", ".d.ts", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".json",
+      "/package.json", "/index.ts", "/index.tsx", "/index.d.ts", "/index.js", "/index.jsx"].some(ext => files.exists(stem + ext))) return null;
+  const parsed = parse({ text: files.read(path), path }).root();
+  const declarations = parsed.children().flatMap(node => {
+    if (node.kind() !== "export_statement" || node.children().some(part => part.kind() === "default")) return [];
+    const declaration = node.field("declaration");
+    return declaration?.kind() === "function_declaration" && declaration.field("name")?.text() === name ? [declaration] : [];
+  });
+  return declarations.length === 1 ? declarations[0]! : null;
+}
+
 /** Move the call, not the component's <body>: its hooks must still run on the client and in SSR. */
-function importedBody(layout: SgNode, html: SgNode): Shell | null {
+function importedBody(layout: SgNode, html: SgNode, resolveBody?: (source: string, name: string) => SgNode | null): Shell | null {
   // Moving the invocation outside the original layout must not move it out of
   // a parent provider. Only a direct return of the document is supported.
   let value = html;
@@ -2046,7 +2112,10 @@ function importedBody(layout: SgNode, html: SgNode): Shell | null {
       if (!binding || !usesOf(binding[1]).some(node => node.equals(tag))) continue;
       const defs = semantics.definition.get(tag) ?? [];
       if (defs.length !== 1) return null;
-      const definition = defs[0]!.node;
+      const resolved = defs[0]!.node;
+      const definition = resolved.getRoot().root().equals(layout)
+        ? resolveBody?.(source, binding[0]) : resolved;
+      if (!definition) return null;
       const module = definition.getRoot().root();
       if (module.equals(layout) || directiveOf(module)?.value !== "use client") return null;
       const declaration = [definition, ...definition.ancestors()].find(node =>

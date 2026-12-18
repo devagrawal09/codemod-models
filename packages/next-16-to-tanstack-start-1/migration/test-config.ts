@@ -6,6 +6,7 @@ import type { Flag, AppRouterApp as NextApp, NextConfigObject } from "@codemod-m
 import { STAND_INS_DIR, inApp, parseJsonc, specifierStrings } from "./shared.ts";
 import type { FromStep, Written } from "./shared.ts";
 import { createFile, files } from "codemod/files";
+import { dependencies } from "codemod/deps";
 import { effectiveTsconfig, tsconfigRelative } from "../tsconfig-paths.ts";
 import { standInAliases } from "./stand-ins.ts";
 import type { CommitChange } from "codemod/workflow";
@@ -43,6 +44,11 @@ export function readAppTsconfig(app: NextApp) {
     return cache.get(path);
   };
   const virtualStore = (dir: string, name: string) => {
+    const owner = dependencies().package(dir);
+    const declared = owner?.dir === dir ? owner.declaration(name) : null;
+    // Explicit workspace links are the same package before and after install.
+    // Never guess a workspace package by name for registry ranges.
+    if (declared?.protocol === "workspace" && declared.local?.dir) return [declared.local.dir];
     const prefix = dir === "." ? "" : `${dir}/`;
     const glob = `${prefix}node_modules/.pnpm/${name.replace("/", "+")}@*/node_modules/${name}/package.json`;
     return (files.list as (glob: string, options: { includeIgnored: true }) => string[])(glob, { includeIgnored: true })

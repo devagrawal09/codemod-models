@@ -232,10 +232,14 @@ export default async function nextToTanStackStart({
       }),
   );
 
+  // Read effective path aliases once for document, build and test configuration.
+  const tsconfig = await step("Read effective TypeScript path aliases, including extended configs", () => readAppTsconfig(app));
+
   // Written plans carry changes and paths; this one also claims the layout files it owns.
   const routes = await step(
     "Rewrite each page, layout and route handler as a TanStack Router file route",
-    () => fileRoutes(app, plan, inventory, pagesApi, rootParams),
+    () => fileRoutes(app, plan, inventory, pagesApi, rootParams,
+      tsconfig?.unresolved.length || tsconfig?.options.moduleSuffixes ? {} : tsconfig?.appPaths ?? {}),
   );
 
   // Router test edits, with flagged tests left for review.
@@ -282,8 +286,6 @@ export default async function nextToTanStackStart({
       }),
   );
 
-  // Read effective path aliases once for build and test config.
-  const tsconfig = await step("Read effective TypeScript path aliases, including extended configs", () => readAppTsconfig(app));
   // BuildSetup describes the converted build and retains unsupported settings as flags.
   const setup: FromStep<Written & BuildSetup> = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
