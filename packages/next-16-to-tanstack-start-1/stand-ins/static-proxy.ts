@@ -14,7 +14,10 @@ import * as publicPaths from "./static-proxy-path.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as staticHandlers from "./static-handler.ts";
 
-const { assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath } = publicPaths;
+const {
+  assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath,
+  hiddenPublicFile, hiddenPublicFileResponse,
+} = publicPaths;
 const { installStaticHeaders } = staticHandlers;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
@@ -112,6 +115,8 @@ export default (
     if (!isAssetMethod(request.method)) return;
     const url = new URL(request.url);
     if (base && !url.pathname.startsWith(`${base}/`)) return;
+    // A hidden file in public/ is never served, even as a rewrite destination: Next.js refuses it.
+    if (hiddenPublicFile(dir, base, url.pathname)) return hiddenPublicFileResponse();
     if (isDev) {
       const asset = devAsset(url.pathname);
       if (asset === "noncanonical") return new Response(null, { status: 404 });
@@ -169,6 +174,9 @@ export default (
     if (startup.ready) await startup.ready;
     if (outcome.error) return fetch(request);
     const pathname = new URL(request.url).pathname;
+    // A hidden public file goes through proxy.ts when the proxy covers it (as on Next.js); otherwise it
+    // is refused here before either file server can answer with its bytes.
+    if (hiddenPublicFile(dir, base, pathname) && !needsProxy(pathname)) return hiddenPublicFileResponse();
     const asset = isDev ? devAsset(pathname) : undefined;
     if (asset === "noncanonical") {
       // As below: a covered file's other spelling goes to its own (a disk-only difference such as case stays 404).
@@ -193,6 +201,7 @@ export default (
     return runNextPipeline(request, policy, next =>
       needsProxy(new URL(next.url).pathname)
         ? new Response(null, { status: 404 })
-        : continuePublicRequest(next, fetch));
+        : continuePublicRequest(next, (continued) =>
+            hiddenPublicFile(dir, base, new URL(continued.url).pathname) ? hiddenPublicFileResponse() : fetch(continued)));
   };
 });

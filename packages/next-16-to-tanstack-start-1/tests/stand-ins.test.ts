@@ -22,7 +22,7 @@ registerHooks({
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
-const { devPublicPath } = await import("../stand-ins/static-proxy-path.ts");
+const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileStatus, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
 test("NextRequest retains the removed page and ua getters as runtime errors", () => {
@@ -370,6 +370,103 @@ test("vite dev's public files get the rules on the head the public middleware wr
     assert.equal(errors.length, 1);
   } finally {
     server.close();
+  }
+});
+
+// Hidden files under public/ (including .well-known: send's dotfiles: "ignore" checks every segment) are
+// refused as on Next.js, while a missing hidden path or a normal file is untouched.
+test("hidden public files are identified and refused, in Vite dev's public middleware too", async () => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "hidden-public-"));
+  try {
+    mkdirSync(join(root, "public/sub"), { recursive: true });
+    mkdirSync(join(root, "public/.well-known"), { recursive: true });
+    mkdirSync(join(root, "public/.private"), { recursive: true });
+    writeFileSync(join(root, "public/.secret"), "SECRET");
+    writeFileSync(join(root, "public/sub/.hidden.txt"), "HIDDEN");
+    writeFileSync(join(root, "public/.well-known/security.txt"), "WELLKNOWN");
+    writeFileSync(join(root, "public/.well-known/.secret"), "NESTED-SECRET");
+    writeFileSync(join(root, "public/.private/visible.txt"), "VISIBLE");
+    writeFileSync(join(root, "public/plain.txt"), "PLAIN");
+    const dir = join(root, "public");
+    for (const [path, hidden] of [
+      ["/.secret", true], ["/sub/.hidden.txt", true], ["/.well-known/security.txt", false],
+      ["/.well-known/.secret", true], ["/.private/visible.txt", false],
+      ["/%2esecret", true], ["/plain.txt", false], ["/sub/plain.txt", false], ["/", false],
+    ] as const) assert.equal(hiddenPublicPath(path), hidden, path);
+    for (const [base, path, hidden] of [
+      ["", "/.secret", true], ["", "/sub/.hidden.txt", true], ["", "/.well-known/security.txt", false],
+      ["", "/.well-known/.secret", true], ["", "/.private/visible.txt", false],
+      ["", "/.missing", false], ["", "/plain.txt", false],
+      ["/base", "/base/.secret", true], ["/base", "/.secret", false],
+    ] as const) assert.equal(hiddenPublicFile(dir, base, path), hidden, `${base} ${path}`);
+    const refusal = hiddenPublicFileResponse();
+    assert.deepEqual([refusal.status, refusal.body, refusal.headers.get("cache-control")], [hiddenPublicFileStatus, null, "no-store"]);
+
+    const { staticHeadersDev } = await import("../stand-ins/static-headers-dev.ts");
+    const seen: string[] = [];
+    function viteServePublicMiddleware(req: { url?: string }, res: { statusCode: number; setHeader: (name: string, value: string) => void; end: (body?: string) => void }) {
+      seen.push(req.url ?? "");
+      res.statusCode = 200;
+      res.end("FILE");
+    }
+    const plugin = staticHeadersDev("");
+    (plugin.config as (config: { root: string; publicDir: string }) => unknown)({ root, publicDir: "public" });
+    const define = (plugin.configEnvironment as (name: string, config: { define: Record<string, string> }) => { define: Record<string, string> } | undefined)("nitro", { define: { EXISTING: "1" } });
+    assert.deepEqual(define?.define["process.env.NEXT_TO_START_DEV_PUBLIC_DIR"], JSON.stringify(dir));
+    type Handler = (req: unknown, res: unknown, next: () => void) => void;
+    const early: Handler[] = [];
+    const server = {
+      config: { root, publicDir: dir, plugins: [], logger: { warn() {}, error() {} } },
+      middlewares: {
+        stack: [{ handle: viteServePublicMiddleware as unknown as Handler }],
+        use(handler: Handler) { early.push(handler); },
+      },
+    };
+    const install = await (plugin.configureServer as unknown as (server: unknown) => Promise<() => void>)(server);
+    install();
+    assert.equal(early.length, 1, "an early middleware is registered before Vite's public-file one");
+    const call = async (handler: Handler, path: string, originalUrl = path) => {
+      const headers: Record<string, string> = {};
+      let body = "";
+      let passed = false;
+      let ended = false;
+      let finish!: () => void;
+      const finished = new Promise<void>((done) => { finish = done; });
+      const req = { url: path, originalUrl, method: "GET", headers: {} };
+      const res = {
+        statusCode: 0,
+        setHeader(name: string, value: string) { headers[name.toLowerCase()] = value; },
+        end(chunk?: string) { if (ended) return; ended = true; body = chunk ?? ""; finish(); },
+      };
+      handler(req, res, () => { passed = true; finish(); });
+      await finished;
+      return { status: res.statusCode, body, headers, passed };
+    };
+    const get = (path: string, originalUrl = path) => call(server.middlewares.stack[0]!.handle as unknown as Handler, path, originalUrl);
+    const getEarly = (path: string) => call(early[0]!, path);
+    for (const [path, expected] of [
+      ["/.secret", "refused"], ["/sub/.hidden.txt", "refused"], ["/.well-known/.secret", "refused"],
+      ["/.well-known/security.txt", "file"], ["/.private/visible.txt", "file"], ["/plain.txt", "file"], ["/missing/.secret", "file"],
+    ] as const) {
+      seen.length = 0;
+      const result = await get(path);
+      if (expected === "refused") assert.deepEqual([result.status, result.body, result.headers["cache-control"], seen], [hiddenPublicFileStatus, "", "no-store", []], path);
+      else assert.deepEqual([result.status, result.body, seen], [200, "FILE", [path]], path);
+    }
+    for (const [path, refused] of [
+      ["/.secret", true], ["/sub/.hidden.txt", true], ["/public/.secret", true],
+      [`/@fs${dir}/.secret`, true], [`/@fs${dir}/sub/.hidden.txt`, true],
+      ["/.well-known/security.txt", false], [`/public/.well-known/security.txt`, false], [`/@fs${dir}/.well-known/security.txt`, false],
+    ] as const) {
+      const result = await getEarly(path);
+      if (refused) assert.deepEqual([result.status, result.body, result.passed], [hiddenPublicFileStatus, "", false], path);
+      else assert.deepEqual([result.status, result.body, result.passed], [0, "", true], path);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

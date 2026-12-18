@@ -66,7 +66,7 @@ export const infrastructure = {
   "static-handler.ts": ["config/nitro", "wrapStaticHandler installStaticHeaders"],
   "static-headers.ts": ["nitro", "default"],
   "static-proxy-dev.ts": ["config", "staticProxyDev"],
-  "static-proxy-path.ts": ["config/nitro", "devPublicPath assetIdentity canonicalSpelling canonicalPathOf"],
+  "static-proxy-path.ts": ["config/nitro", "devPublicPath assetIdentity canonicalSpelling canonicalPathOf hiddenPublicPath hiddenPublicFile hiddenPublicFileStatus hiddenPublicFileResponse"],
   "static-proxy.ts": ["nitro", "default"],
   "vite-env.d.ts": ["types", ""],
 } as const;

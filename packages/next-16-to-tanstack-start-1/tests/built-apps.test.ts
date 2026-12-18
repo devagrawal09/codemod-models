@@ -64,6 +64,15 @@ async function builtApp(files: Record<string, string>, check: (dir: string, log:
 
 const manifest = (name: string) =>
   JSON.stringify({ name, private: true, type: "module", scripts: { build: "next build", start: "next start" }, dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" }, devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0" } });
+// Synthetic public files Next.js refuses to serve: names with a dot segment, including .well-known.
+const publicDotFiles = {
+  ".secret": "DOT-SECRET-BYTES\n",
+  "sub/.hidden.txt": "DOT-HIDDEN-BYTES\n",
+  ".well-known/security.txt": "DOT-WELLKNOWN-BYTES\n",
+} as const;
+const publicDotPaths = ["/.secret", "/sub/.hidden.txt", "/.well-known/security.txt"] as const;
+const publicDotServed = "/.well-known/security.txt";
+const publicDotBytes = /DOT-SECRET-BYTES|DOT-HIDDEN-BYTES|DOT-WELLKNOWN-BYTES/;
 const documentLayout = `export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return (\n    <html lang="en">\n      <body>{children}</body>\n    </html>\n  );\n}\n`;
 const text = (name: string, body = name) => `export default function ${name}() {\n  return <p>${body}</p>;\n}\n`;
 
@@ -757,6 +766,7 @@ export function proxy(req: NextRequest) {
         ...Object.fromEntries(["admin/index.html", "admin/report.txt", "vault/x.txt", "plain.txt", "with-header/file.txt", "gate/secret.txt", "open/secret.txt",
           "robots.txt", "favicon.ico", "sitemap.xml", ...(mount ? ["collision"] : [])]
           .map(name => [`public/${name}`, `fixture data:${name}\n`])),
+        ...Object.fromEntries(Object.entries(publicDotFiles).map(([name, content]) => [`public/${name}`, content])),
       };
       for (const [path, content] of Object.entries(files)) {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -770,8 +780,22 @@ export function proxy(req: NextRequest) {
 
       // Next 16.2.0's status, body and policy headers, checked against the actual
       // Next build before migrating the same fixture.
+      const nextDot = new Map<string, number>();
       async function check(origin: string, framework: string) {
         const get = (path: string, init?: unknown): Promise<Response> => request(origin, `${mount}${path}`, init);
+        // Hidden public files are refused as Next.js refuses them; a dot directory such as .well-known still
+        // serves a file whose own name isn't hidden (Next.js calls send without a dotfiles option).
+        for (const path of publicDotPaths) for (const method of ["GET", "HEAD"] as const) {
+          const hidden: Response = await get(path, { method });
+          const key = `${mount} ${method} ${path}`;
+          if (path === publicDotServed) {
+            assert.equal(hidden.status, 200, `${framework} ${key}: a dot directory's file is served`);
+            assert.equal(hidden.body, method === "HEAD" ? "" : "DOT-WELLKNOWN-BYTES\n", `${framework} ${key}: the file's bytes`);
+          } else assert.doesNotMatch(hidden.body, publicDotBytes, `${framework} ${key}: the file's bytes must never be sent`);
+          if (method === "HEAD") assert.equal(hidden.body, "", `${framework} ${key}: HEAD has no body`);
+          if (framework === "next") nextDot.set(key, hidden.status);
+          else assert.equal(hidden.status, nextDot.get(key), `${framework} ${key}: Next.js's status`);
+        }
         const asRedirect = (r: Response, head = false) =>
           assert.deepEqual([r.status, r.headers.location, r.body], [307, login, head ? "" : login]);
         for (const path of ["/admin", "/admin/index.html", "/admin/report.txt", "/vault/x.txt", "/robots.txt", "/favicon.ico", "/sitemap.xml"])
@@ -2905,6 +2929,7 @@ ${extra}`;
     // Real files the router has no path for: a name that starts, and one that ends, with a space.
     "public/ lead.txt": "LEAD\n",
     "public/trail.txt ": "TRAIL\n",
+    ...Object.fromEntries(Object.entries(publicDotFiles).map(([name, content]) => [`public/${name}`, content])),
   });
   const spaced = ["/%20lead.txt", "/trail.txt%20"];
   // What Next.js answers for those, measured on the same fixture before it's migrated.
@@ -2913,6 +2938,7 @@ ${extra}`;
     ({ status: response.status, body, sec: response.headers.get("x-sec"), exact: response.headers.get("x-exact"), file: response.headers.get("x-file") });
   const nextSpaced = new Map<string, SpacedSeen>();
   const nextFailed = new Map<string, string>();
+  const nextDot = new Map<string, number>();
   // What a client gets for a request whose configured header can't be sent: a status, or a broken connection (Next.js
   // throws ERR_INVALID_CHAR writing it). Raw, uncompressed, so a cut-off body shows as what it is.
   const failedAnswer = (origin: string, path: string) =>
@@ -2935,6 +2961,16 @@ ${extra}`;
         nextSpaced.set(path, spacedSeen(response, body));
       }
       for (const path of ["/", "/logo.svg"]) nextFailed.set(path, await failedAnswer(origin, path));
+      for (const path of publicDotPaths) for (const method of ["GET", "HEAD"] as const) {
+        const { response, body } = await fetchFile(origin, path, { method });
+        nextDot.set(`${method} ${path}`, response.status);
+        if (path === publicDotServed) {
+          assert.equal(response.status, 200, `Next 16.2 ${method} ${path}: a dot directory's file is served`);
+          assert.equal(body, method === "HEAD" ? "" : "DOT-WELLKNOWN-BYTES\n", `Next 16.2 ${method} ${path}: the file's bytes`);
+        } else assert.doesNotMatch(body, publicDotBytes, `Next 16.2 ${method} ${path}: the file's bytes must never be sent`);
+        if (method === "HEAD") assert.equal(body, "", `Next 16.2 HEAD ${path}: no body`);
+        console.log(`Next 16.2 hidden public file ${method} ${path}:`, JSON.stringify({ status: response.status, cacheControl: response.headers.get("cache-control"), contentType: response.headers.get("content-type"), body: body.slice(0, 100) }));
+      }
       console.log("Next 16.2: a header a cookie fills with a value no response can carry:", JSON.stringify(Object.fromEntries(nextFailed)));
     });
   };
@@ -2961,12 +2997,24 @@ ${extra}`;
     const cookies = response.headers.getSetCookie().map((line) => line.split(";")[0]);
     assert.deepEqual(cookies.filter((c) => c === "a=1" || c === "b=2").sort(), ["a=1", "b=2"], `${where}: every Set-Cookie, once`);
   };
+  // Hidden public files are refused with Next.js's status and never the file's bytes; a dot directory such as
+  // .well-known serves a normal file, as Next.js does.
+  const checkHiddenPublic = async (where: string, origin: string, base: string) => {
+    for (const path of publicDotPaths) for (const method of ["GET", "HEAD"] as const) {
+      const dot = await fetchFile(origin, `${base}${path}`, { method });
+      assert.equal(dot.response.status, nextDot.get(`${method} ${path}`), `${where} ${method} ${path}: Next.js's status`);
+      if (path === publicDotServed) assert.equal(dot.body, method === "HEAD" ? "" : "DOT-WELLKNOWN-BYTES\n", `${where} ${method} ${path}: the dot directory's file is served`);
+      else assert.doesNotMatch(dot.body, publicDotBytes, `${where} ${method} ${path}: the file's bytes must never be sent`);
+      if (method === "HEAD") assert.equal(dot.body, "", `${where} ${method} ${path}: HEAD has no body`);
+    }
+  };
   // vite dev's known gap (measured): Nitro's dev middleware serves a public file whose extension isn't on its asset
   // list (nitro's ASSET_EXT_RE: .txt, .html, .json...) itself, before Vite's public-file middleware, so it gets no
   // rules there. Logged, not asserted, until fixed.
   const devGaps: string[] = [];
   const NITRO_DEV_ASSET_EXT = /^(?:[jt]sx?|mjs|cjs|css|s[ac]ss|less|styl|vue|svelte|astro|mdx?|map|wasm|png|jpe?g|gif|svg|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp[34]|webm|wav|ogg|m4a)$/i;
   const check = async (where: string, origin: string, base: string, mode: "built" | "dev") => {
+    await checkHiddenPublic(where, origin, base);
     // In vite dev, a file Nitro's dev middleware takes (its extension isn't on Nitro's asset list) is a known gap.
     const ruled = (label: string, response: Response) => {
       const ext = new URL(response.url).pathname.replace(/%20$/, "").match(/\.([a-z0-9]+)$/i)?.[1] ?? "";

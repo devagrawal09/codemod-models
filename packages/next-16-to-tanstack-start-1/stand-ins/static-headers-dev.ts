@@ -1,15 +1,46 @@
-// next.config's headers() on the public files `vite dev` serves itself, for an app without proxy.ts (with one,
-// static-proxy-dev.ts sends public files to the server, which adds them). Written by the Next.js to TanStack
-// Start codemod. Headers only, decided by who answers: Vite's own public-file middleware (viteServePublicMiddleware)
-// is wrapped, and a response gets the headers only when that middleware writes its head itself, before passing the
-// request on; they're worked out then, never before Vite's middleware runs. It passes on everything that isn't a public file, import and ?url requests included, so modules, /@fs/
-// and the app's own answers are never touched. With no headers() rules nothing is wrapped and nothing is checked.
+// next.config's headers() on the public files `vite dev` serves itself, and the refusal of hidden files in public/
+// (a hidden last path segment, as Next.js's send with no dotfiles option refuses it; dot directories such as
+// `.well-known/` still serve their files), for an app without proxy.ts (with one, static-proxy-dev.ts
+// sends public files to the server, which adds headers and refuses hidden files). Written by the Next.js to TanStack
+// Start codemod. Vite's own public-file middleware (viteServePublicMiddleware) is wrapped; a response gets headers
+// only when that middleware writes its head itself, before passing the request on; they're worked out then, never
+// before Vite's middleware runs. It passes on everything that isn't a public file, import and ?url requests included,
+// so modules, /@fs/ and the app's own answers are never touched. Hidden public files are refused with or without
+// headers() rules.
+import { realpathSync } from "node:fs";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import { normalize, resolve } from "node:path";
 import type { Plugin } from "vite";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as request from "./next/request.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import * as publicPaths from "./static-proxy-path.ts";
 
 const { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS } = request;
+const { hiddenPublicFile, hiddenPublicFileStatus, hiddenPublicPath } = publicPaths;
+
+const fold = (path: string) => path.normalize("NFC").toLowerCase();
+const contains = (dir: string, path: string) => path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
+const pathOf = (path: string) => normalize(path).replaceAll("\\", "/");
+
+/** Vite's own special routes to a file under public/: /public/<path>, and /@fs/<absolute path>. */
+function hiddenViaViteRoute(dir: string, base: string, pathname: string): boolean {
+  if (!hiddenPublicPath(pathname)) return false;
+  for (const prefix of base ? [`${base}/public/`, "/public/"] : ["/public/"]) {
+    if (pathname.startsWith(prefix)) return hiddenPublicFile(dir, base, `${base}/${pathname.slice(prefix.length)}`);
+  }
+  const basePrefix = base ? `${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/` : "";
+  const fsPath = new RegExp(`^(?:${basePrefix})?/+@fs/+(.*)$`, "i").exec(pathname)?.[1];
+  if (fsPath === undefined) return false;
+  let decoded = fsPath;
+  try { decoded = decodeURIComponent(fsPath); } catch {}
+  const file = process.platform === "win32" && /^[A-Z]:\//i.test(decoded) ? decoded : `/${decoded}`;
+  const publicDirs = new Set([fold(pathOf(dir))]);
+  try { publicDirs.add(fold(pathOf(realpathSync.native(dir)))); } catch {}
+  const candidates = new Set([fold(pathOf(file))]);
+  try { candidates.add(fold(pathOf(realpathSync.native(file)))); } catch {}
+  return [...candidates].some((candidate) => [...publicDirs].some((parent) => contains(parent, candidate)));
+}
 type NextConfig = request.NextConfig;
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => void;
@@ -93,23 +124,50 @@ export function withPublicHeaders(original: Middleware, headersFor: (req: Incomi
 }
 
 export function staticHeadersDev(base: string): Plugin {
+  let publicDir = "";
   return {
     name: "next-to-start:static-headers-dev",
     apply: "serve",
+    // Ahead of Vite's and Nitro's own public-file middleware, which can serve a hidden file before the wrapper below.
+    enforce: "pre",
+    config(config) {
+      if (config.publicDir === false || config.publicDir === "") return;
+      publicDir = resolve(config.root ?? ".", config.publicDir ?? "public");
+    },
+    // The Nitro dev handler receives the public directory too, so it can refuse hidden public files it serves itself.
+    configEnvironment(name, config) {
+      if (name !== "nitro" || !publicDir) return undefined;
+      return { define: { ...config.define, "process.env.NEXT_TO_START_DEV_PUBLIC_DIR": JSON.stringify(publicDir) } };
+    },
     async configureServer(server) {
+      const configuredPublicDir = server.config.publicDir;
+      const dir = publicDir || (configuredPublicDir ? resolve(server.config.root, configuredPublicDir) : "");
+      if (dir) server.middlewares.use((req, res, next) => {
+        if ((req.method === "GET" || req.method === "HEAD") && req.url) {
+          const pathname = req.url.split(/[?#]/, 1)[0] ?? "";
+          if (hiddenPublicFile(dir, base, pathname) || hiddenViaViteRoute(dir, base, pathname)) {
+            res.statusCode = hiddenPublicFileStatus;
+            res.setHeader("cache-control", "no-store");
+            res.end();
+            return;
+          }
+        }
+        next();
+      });
       const bake = server.config.plugins.find((plugin) => plugin.name === "next-to-start:next-config-at-build");
       const load = (bake?.api as { config?: () => Promise<NextConfig> } | undefined)?.config;
       const rules = load ? ((await (await load()).headers?.()) ?? []) : [];
-      if (rules.length === 0) return;
       const config: NextConfig = { ...(base ? { basePath: base } : {}) };
       // After Vite's own middlewares are in place: its public-file one, wrapped where it stands.
       return () => {
         const layer = (server.middlewares.stack as { handle: Middleware }[]).find(({ handle }) => handle.name === "viteServePublicMiddleware");
         if (!layer) {
-          server.config.logger.warn("[next-to-start] vite dev's public-file middleware wasn't found: public files get no next.config headers() in dev");
+          if (rules.length || dir)
+            server.config.logger.warn("[next-to-start] vite dev's public-file middleware wasn't found: public files get no next.config headers() or hidden-file refusal in dev");
           return;
         }
-        layer.handle = withPublicHeaders(layer.handle, (req) => {
+        const original = layer.handle;
+        const handle = rules.length === 0 ? original : withPublicHeaders(original, (req) => {
           // The URL as the browser sent it: Vite's base middleware has taken the base off req.url by now.
           const url = new URL((req as { originalUrl?: string }).originalUrl ?? req.url ?? "/", "http://localhost");
           const headers = new Headers();
@@ -122,6 +180,19 @@ export function staticHeadersDev(base: string): Plugin {
           if (error instanceof HeaderRuleError) reportHeaderRule(error);
           else server.config.logger.error(`[next-to-start] next.config headers() for a public file failed (${error instanceof Error ? error.name : "error"}): answered 500`);
         });
+        // Vite dev serves public files itself; a hidden file is never answered (Next.js refuses it).
+        layer.handle = function nextToStartPublicDotFiles(req, res, next) {
+          if (dir && (req.method === "GET" || req.method === "HEAD")) {
+            const url = new URL((req as { originalUrl?: string }).originalUrl ?? req.url ?? "/", "http://localhost");
+            if (hiddenPublicFile(dir, base, url.pathname)) {
+              res.statusCode = hiddenPublicFileStatus;
+              res.setHeader("cache-control", "no-store");
+              res.end();
+              return;
+            }
+          }
+          return handle(req, res, next);
+        };
       };
     },
   };

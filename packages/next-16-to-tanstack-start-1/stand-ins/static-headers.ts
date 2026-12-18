@@ -3,13 +3,19 @@
 // calls installStaticHeaders too). Headers only, decided by who answered: the static handler Nitro registered (the
 // function itself, found by identity in the server's middleware) is wrapped in place, and its own successful answer
 // for a file gets the rules. Whatever answers before it (a route rule, a request hook), after it, or instead of it
-// when it fails (an error handler) is untouched. With no headers() rules nothing is wrapped.
+// when it fails (an error handler) is untouched. With no headers() rules nothing of the static handler is wrapped.
+// Independently, nitro.fetch is wrapped in the built/dev server to refuse hidden files from public/, as Next.js does:
+// Nitro serves public files before the page handler and doesn't ignore dotfiles.
 import { definePlugin } from "nitro";
+import { fileURLToPath } from "node:url";
 import type * as RequestPipeline from "./next/request.ts";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as staticHandlers from "./static-handler.ts";
+// @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
+import * as publicPaths from "./static-proxy-path.ts";
 
 const { installStaticHeaders } = staticHandlers;
+const { hiddenPublicFile, hiddenPublicFileResponse } = publicPaths;
 type Rules = RequestPipeline.HeaderRules;
 
 export default (
@@ -21,4 +27,19 @@ export default (
   filesServedElsewhere = false,
 ) => definePlugin((nitroApp) => {
   installStaticHeaders(nitroApp, staticHandler, globalMiddleware, rules, config, request, filesServedElsewhere);
+  // Nitro's own dev and built static serving answers public files before the page handler; refuse hidden
+  // files from public/ (Next.js never serves them), including when this app has no headers() rules.
+  const isDev = import.meta.env.DEV;
+  const main = (globalThis as { __nitro_main__?: string }).__nitro_main__;
+  const dir = isDev ? process.env.NEXT_TO_START_DEV_PUBLIC_DIR : main && fileURLToPath(new URL("../public/", main));
+  if (!dir) return;
+  const base = config.basePath ?? "";
+  const app = nitroApp as { fetch: (request: Request) => Promise<Response> };
+  const fetch = app.fetch;
+  app.fetch = (request) => {
+    if ((request.method === "GET" || request.method === "HEAD") &&
+        hiddenPublicFile(dir, base, new URL(request.url).pathname))
+      return Promise.resolve(hiddenPublicFileResponse());
+    return fetch(request);
+  };
 });

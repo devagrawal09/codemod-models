@@ -41,6 +41,32 @@ export function devPublicPath(dir: string, base: string, pathname: string) {
 const withoutTrailingSlash = (pathname: string) => (pathname.endsWith("/") ? pathname.slice(0, -1) || "/" : pathname);
 
 /**
+ * Whether `pathname` names a hidden public file Next.js refuses: Next.js calls send without a `dotfiles`
+ * option, so send ignores a path whose last segment starts with a dot longer than one character (its
+ * `containsDotFile` only then chooses ignore); a dot directory such as `.well-known/security.txt` is served.
+ * Decoded like the file server sees it, so `/%2esecret` is `.secret` too.
+ */
+export function hiddenPublicPath(pathname: string): boolean {
+  const trimmed = pathname.replace(/\/+$/, "");
+  const tail = trimmed.slice(trimmed.lastIndexOf("/") + 1);
+  if (!tail.startsWith(".") && !/%2e/i.test(tail)) return false;
+  const path = assetIdentity(pathname);
+  const segment = path.slice(path.lastIndexOf("/") + 1);
+  return segment.length > 1 && segment.startsWith(".");
+}
+
+/** Whether `pathname` names an existing hidden file under the dev or built public directory, base included. */
+export function hiddenPublicFile(dir: string, base: string, pathname: string): boolean {
+  return hiddenPublicPath(pathname) && devPublicPath(dir, base, pathname) !== undefined;
+}
+
+/** Next.js 16.2's answer for a hidden public file (its error path): no bytes of the file. */
+export const hiddenPublicFileStatus = 500;
+export function hiddenPublicFileResponse(): Response {
+  return new Response(null, { status: hiddenPublicFileStatus, headers: { "cache-control": "no-store" } });
+}
+
+/**
  * The file a pathname names, as the asset index keys it: escapes decoded (an encoded slash kept), dot
  * and empty segments collapsed (`//admin/x` and `/admin//x` are `/admin/x` to a file server), no trailing
  * slash.
