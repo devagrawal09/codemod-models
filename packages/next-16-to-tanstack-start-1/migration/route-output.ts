@@ -67,24 +67,30 @@ ${router().fileRouteStatement(route.id, [
 }
 
 /** The expression that rebuilds Next's `params` object from TanStack's `params`. */
+/**
+ * Next.js's params from TanStack's (`from`), read with brackets: `from` can be a Record<string, string>
+ * (a server function's data.params), which an app compiled with noPropertyAccessFromIndexSignature rejects
+ * dotted (TS4111); under noUncheckedIndexedAccess a read is string | undefined, as the code reading it allows.
+ */
 function paramsExpression(params: ParamSource[], from = "params"): string {
   if (!params.length) return "{}";
+  const at = (name: string) => `${from}[${JSON.stringify(name)}]`;
   const fields = params.map((p) => {
     const key = /^[A-Za-z_$][\w$]*$/.test(p.name)
       ? p.name
       : JSON.stringify(p.name);
     switch (p.from) {
       case "param":
-        return `${key}: ${from}${key === p.name ? `.${p.name}` : `[${key}]`}`;
+        return `${key}: ${at(p.name)}`;
       case "splat":
-        return `${key}: (${from}._splat ?? "").split("/")`;
+        return `${key}: (${at("_splat")} ?? "").split("/")`;
       case "optionalSplat":
-        return `${key}: ${from}._splat ? ${from}._splat.split("/") : undefined`;
+        // An empty splat is no value, as before: `?.split` would make [""] of it.
+        return `${key}: ${at("_splat")} ? ${at("_splat")}.split("/") : undefined`;
       case "none":
         return `${key}: undefined`;
       case "fixed": {
-        const values = (p.parts ?? []).map((part) => "text" in part ? JSON.stringify(part.text)
-          : `${from}${/^[A-Za-z_$][\w$]*$/.test(part.param) ? `.${part.param}` : `[${JSON.stringify(part.param)}]`}`);
+        const values = (p.parts ?? []).map((part) => "text" in part ? JSON.stringify(part.text) : at(part.param));
         return `${key}: ${p.array ? `[${values.join(", ")}]` : values[0] ?? "undefined"}`;
       }
     }
@@ -823,12 +829,13 @@ function boundaries(
     if (option === "errorComponent") {
       imports.add(ROUTER_PACKAGE, "useRouter");
       imports.add(ctx.support(route.routeFile, "client-navigation"), "NavigationError");
+      imports.add("react", "createElement");
     }
     options.push({
       name: option,
       value:
         option === "errorComponent"
-          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; return <NavigationError error={error} fallback={<${name} {...{ error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }} />} />; }`
+          ? `function RetryableRouteError({ error, reset }) { const router = useRouter(); const retry = () => { void router.invalidate().finally(reset); }; const props = { error: error as Error & { digest?: string }, reset, retry, unstable_retry: retry }; return <NavigationError error={error} fallback={createElement(${name}, props)} />; }`
           : name,
     });
   };
@@ -973,13 +980,22 @@ function headOptions(
   };
 }
 
+/**
+ * The app's error.tsx gets Next.js's props through createElement and a named object, not JSX: an error.tsx
+ * may declare none of them, or only some ({ error }, { error, reset }, { unstable_retry }). JSX checks a
+ * component that declares no props against the props given as a weak type (TS2559 in the app's typecheck),
+ * and an object literal gets excess-property checks against the props it declares (TS2769). A named object
+ * still fails an error.tsx that requires a prop Next.js doesn't pass, or types one differently.
+ */
 function failureView(route: PlannedRoute, imports: Imports, ctx: EmitContext): string {
   imports.add(ctx.support(route.routeFile, "route-result"), route.error ? "publicRouteError" : "ROUTE_FAILURE_MESSAGE");
+  if (route.error) imports.add("react", "createElement");
   return `
 function PageFailure({ digest }: { digest: string }) {
 ${route.error ? `  const router = useRouter();
   const retry = () => { void router.invalidate(); };
-  return <RouteError {...{ error: publicRouteError(digest), reset: retry, retry, unstable_retry: retry }} />;` : `  return <p role="alert" data-error-digest={digest}>{ROUTE_FAILURE_MESSAGE}</p>;`}
+  const props = { error: publicRouteError(digest), reset: retry, retry, unstable_retry: retry };
+  return createElement(RouteError, props);` : `  return <p role="alert" data-error-digest={digest}>{ROUTE_FAILURE_MESSAGE}</p>;`}
 }
 `;
 }

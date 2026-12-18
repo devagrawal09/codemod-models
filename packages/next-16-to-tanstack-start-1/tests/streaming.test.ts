@@ -15,7 +15,7 @@ test("loading plus an async page defers rendering and shows a recovered failure 
   assert.match(route, /\(\{ result: loadPage\(/);
   assert.match(route, /<Suspense fallback=\{<Pending \/>\}><Await promise=/);
   assert.match(route, /if \(result\.ok === false\) return <DeferredRouteResult/);
-  assert.match(route, /<RouteError /);
+  assert.match(route, /createElement\(RouteError, props\)/);
 });
 
 test("layout metadata carries an explicit failure rather than dropping it, with no same-segment error UI", async () => {

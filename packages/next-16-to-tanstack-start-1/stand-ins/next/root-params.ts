@@ -3,9 +3,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 // Scope the params to the server render, not to a URL guessed from the browser or to shared
 // module state. Both SSR and a server function called by a client navigation use this scope.
-const renderParams = new AsyncLocalStorage<Record<string, string>>();
+const renderParams = new AsyncLocalStorage<Readonly<Record<string, string | undefined>>>();
 
-export function withRootParams<T>(params: Record<string, string>, render: () => T): T {
+// A route reads each param from a Record<string, string> (string | undefined under noUncheckedIndexedAccess);
+// readRootParam below says which param a render doesn't have.
+export function withRootParams<T>(params: Readonly<Record<string, string | undefined>>, render: () => T): T {
   return renderParams.run(params, render);
 }
 
