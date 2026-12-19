@@ -4,6 +4,7 @@
   "type": "module",
   "workspaces": [
     "packages/*/*",
+    "packages/migration-report",
     "packages/next-16-to-tanstack-start-1"
   ],
   "scripts": {

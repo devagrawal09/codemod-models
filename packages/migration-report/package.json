@@ -1,0 +1,8 @@
+{
+  "name": "@codemod-models/migration-report",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./report.ts",
+  "files": ["report.ts", "probe.generated.ts", "README.md"]
+}
