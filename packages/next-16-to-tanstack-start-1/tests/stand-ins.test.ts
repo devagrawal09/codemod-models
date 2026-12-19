@@ -3162,3 +3162,20 @@ test("a config locale prefix is routing context, not authority to call another p
     actions.delete("config-prefix-demo");
   }
 });
+
+test("default page redirect MIME preserves the Location and explicit headers", async () => {
+  const { defaultPageRedirectType } = await import("../stand-ins/page-redirect-headers.ts");
+  const implicit = new Headers({ location: "/learn" });
+  defaultPageRedirectType(implicit, 307);
+  assert.equal(implicit.get("content-type"), "text/html; charset=utf-8");
+  assert.equal(implicit.get("location"), "/learn");
+  const explicit = new Headers({ "content-type": "application/json" });
+  defaultPageRedirectType(explicit, 307);
+  assert.equal(explicit.get("content-type"), "application/json");
+  const recovered = new Headers();
+  defaultPageRedirectType(recovered, 307, "text/plain");
+  assert.equal(recovered.get("content-type"), "text/plain");
+  const permanent = new Headers();
+  defaultPageRedirectType(permanent, 308);
+  assert.equal(permanent.get("content-type"), null);
+});

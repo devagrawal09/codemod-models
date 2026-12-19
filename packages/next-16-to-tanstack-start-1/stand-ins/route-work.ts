@@ -5,6 +5,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { cloneElement, isValidElement, Suspense, type ReactNode } from "react";
 import { flightRedirectTarget, restoreFlightControl } from "./flight-control";
 import { checkFlightRows } from "./flight-rows";
+import { defaultPageRedirectType } from "./page-redirect-headers";
 
 export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
 
@@ -29,7 +30,7 @@ export async function blockingRouteWork<T>(work: () => Promise<T>, notFoundTarge
   try {
     return await work();
   } catch (error) {
-    if (isRedirect(error)) throw error;
+    if (isRedirect(error)) { defaultPageRedirectType(error.headers, error.status); throw error; }
     if (isNotFound(error)) {
       if (notFoundTarget !== undefined) error.routeId ??= notFoundTarget;
       throw error;
@@ -48,7 +49,7 @@ export async function documentAttributesWork<T>(work: () => Promise<T>): Promise
     return await work();
   } catch (error) {
     if (isNotFound(error)) return null;
-    if (isRedirect(error)) throw error;
+    if (isRedirect(error)) { defaultPageRedirectType(error.headers, error.status); throw error; }
     throw publicRouteError(failure(error).digest);
   }
 }
@@ -133,7 +134,7 @@ export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: bool
     return { ok: true, value: await work() };
   } catch (error) {
     if (isRedirect(error)) {
-      if (!deferred) throw error;
+      if (!deferred) { defaultPageRedirectType(error.headers, error.status); throw error; }
       const { href, to, params } = flightRedirectTarget(error.options);
       return { ok: false, failure: { kind: "redirect", href: error.headers.get("Location") ?? href, to, params } };
     }

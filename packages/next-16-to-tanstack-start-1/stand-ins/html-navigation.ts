@@ -10,8 +10,9 @@ import { StartServer } from "@tanstack/react-start/server";
 import { isbot } from "isbot";
 import { createElement } from "react";
 import ReactDOMServer from "react-dom/server";
+import { defaultPageRedirectType } from "./page-redirect-headers";
 
-type Terminal = { status: 404 } | { status: 307 | 308; location: string };
+type Terminal = { status: 404 } | { status: 307 | 308; location: string; contentType?: string };
 const DYNAMIC_PAGE_CACHE_CONTROL = "private, no-cache, no-store, max-age=0, must-revalidate";
 
 /** Only handle terminal navigation in the HTML renderer. This doesn't change
@@ -27,6 +28,7 @@ export const streamWithNavigation = defineHandlerCallback(async ({ request, rout
     if (!terminal || terminal.status === 404) return;
     const headers = new Headers(responseHeaders);
     headers.set("Location", terminal.location);
+    defaultPageRedirectType(headers, terminal.status, terminal.contentType);
     return new Response(null, { status: terminal.status, headers });
   };
 
@@ -50,7 +52,8 @@ export const streamWithNavigation = defineHandlerCallback(async ({ request, rout
           try {
             const location = router.resolveRedirect(error).headers.get("Location");
             if (location) {
-              terminal ??= { status: error.status, location };
+              const contentType = error.headers.get("content-type");
+              terminal ??= { status: error.status, location, ...(contentType === null ? {} : { contentType }) };
               return;
             }
           } catch (invalid) {
