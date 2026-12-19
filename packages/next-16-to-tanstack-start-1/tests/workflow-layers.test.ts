@@ -8,7 +8,7 @@ import ts from "typescript";
 const pkg = fileURLToPath(new URL("../", import.meta.url));
 const packageName = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).name + "/";
 const entry = "workflow.ts";
-const leaves = ["stand-ins.generated.ts", "jest-setup.ts", "jest-plain-plan.ts", "sort-imports.ts", "tsconfig-paths.ts"];
+const leaves = ["format-written.ts", "stand-ins.generated.ts", "jest-setup.ts", "jest-plain-plan.ts", "sort-imports.ts", "tsconfig-paths.ts"];
 const configPath = join(pkg, "tsconfig.json");
 const diagnostic = (d: ts.Diagnostic) => ts.flattenDiagnosticMessageText(d.messageText, "\n");
 const config = ts.readConfigFile(configPath, ts.sys.readFile);

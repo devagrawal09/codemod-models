@@ -15,6 +15,7 @@
 //   migration/route-output.ts — Generate the route files and track which source layouts the route writer owns.
 //   migration/tests.ts — Plan router test edits and trace test imports and mocks.
 //   migration/app-code.ts — Plan remaining source changes without touching files owned by other writers.
+//   migration/package-import-assets.ts — Closed local package-import payloads for traced npm dependencies.
 //   migration/build-templates.ts — Generate Vite, server and router text, including runtime asset tracing.
 //   migration/build-setup.ts — Plan the build files using the app inventory and source rewrite results.
 //   migration/test-config.ts — Plan matching TypeScript and test aliases and replace supported Jest wrappers.
