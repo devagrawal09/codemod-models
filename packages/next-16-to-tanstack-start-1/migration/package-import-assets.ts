@@ -35,7 +35,7 @@ function packageImportAssets(app: string, skip: readonly string[]): PackageImpor
     }
   };
   type InstalledPackage = { name: string; root: string; direct: boolean; data: typeof manifest };
-  const pending = Object.keys(packageRecord(manifest.dependencies)).map(name => ({name, from: app, direct: true}));
+  const pending = Object.keys(packageRecord(manifest["dependencies"])).map(name => ({name, from: app, direct: true}));
   const seen = new Map<string, InstalledPackage>();
   const visited = new Set<string>();
   const conflicting = new Set<string>();
@@ -54,12 +54,12 @@ function packageImportAssets(app: string, skip: readonly string[]): PackageImpor
     if (visited.has(root)) continue;
     visited.add(root);
     const data = readPackageRecord(nodePath.join(root, "package.json"));
-    if (data.name !== edge.name || data.private === true || typeof data.version !== "string") {
+    if (data["name"] !== edge.name || data["private"] === true || typeof data["version"] !== "string") {
       conflicting.add(edge.name);
       continue;
     }
     if (!prev) seen.set(edge.name, { name: edge.name, root, direct: edge.direct, data });
-    for (const name of Object.keys({ ...packageRecord(data.dependencies), ...packageRecord(data.optionalDependencies), ...packageRecord(data.peerDependencies) })) {
+    for (const name of Object.keys({ ...packageRecord(data["dependencies"]), ...packageRecord(data["optionalDependencies"]), ...packageRecord(data["peerDependencies"]) })) {
       pending.push({ name, from: root, direct: false });
     }
   }
@@ -67,9 +67,9 @@ function packageImportAssets(app: string, skip: readonly string[]): PackageImpor
   for (const { name, root: base, direct, data: packageManifest } of seen.values()) {
     if (skip.includes(name) || conflicting.has(name) ||
       (!direct && (i < pending.length || resolveManifest(app, name) !== base)) ||
-      !packageManifest.imports || typeof packageManifest.imports !== "object" || Array.isArray(packageManifest.imports)) continue;
-    const imports = packageRecord(packageManifest.imports);
-    const version = packageManifest.version;
+      !packageManifest["imports"] || typeof packageManifest["imports"] !== "object" || Array.isArray(packageManifest["imports"])) continue;
+    const imports = packageRecord(packageManifest["imports"]);
+    const version = packageManifest["version"];
     if (typeof version !== "string") continue;
     const paths = new Set<string>();
     let bytes = 0;
@@ -81,9 +81,9 @@ function packageImportAssets(app: string, skip: readonly string[]): PackageImpor
       let target = value;
       if (target !== null && typeof target === "object" && !Array.isArray(target)) {
         const entry = target as Record<string, unknown>;
-        if (Object.keys(entry).join(",") !== "require,default" || typeof entry.require !== "string" ||
-          !entry.require.endsWith(".cjs") || entry.default !== entry.require.slice(0,-4) + ".mjs") continue;
-        target = entry.require;
+        if (Object.keys(entry).join(",") !== "require,default" || typeof entry["require"] !== "string" ||
+          !entry["require"].endsWith(".cjs") || entry["default"] !== entry["require"].slice(0,-4) + ".mjs") continue;
+        target = entry["require"];
       }
       if (typeof target !== "string" || !target.startsWith("./")) continue;
       const file = target.slice(2);
@@ -114,7 +114,7 @@ function packageImportAssets(app: string, skip: readonly string[]): PackageImpor
         entry.startsWith(before ?? "") && entry.endsWith(after) && entry.length > (before?.length ?? 0) + after.length);
       if (candidates.length === 0 || candidates.length > 128) continue;
       const proved = new Set<string>(); let mappingBytes = 0;
-      const publicCjs = (path: string) => Object.values(packageRecord(packageManifest.exports)).some((entry: unknown) =>
+      const publicCjs = (path: string) => Object.values(packageRecord(packageManifest["exports"])).some((entry: unknown) =>
         entry === "./" + path || entry !== null && typeof entry === "object" && Object.hasOwn(entry, "require") &&
         (entry as { require?: unknown }).require === "./" + path);
       const add = (path: string): boolean => {
@@ -165,7 +165,7 @@ function copyPackageImportAssets(output: string, plans: readonly PackageImportAs
     if (!packageFs.existsSync(metadata)) continue;
     if (packageFs.realpathSync(metadata) !== metadata) throw new Error("Runtime package imports: unexpected output link for " + plan.name);
     const json = readPackageRecord(metadata);
-    if (json.name !== plan.name || json.version !== plan.version || JSON.stringify(json.imports) !== JSON.stringify(plan.imports))
+    if (json["name"] !== plan.name || json["version"] !== plan.version || JSON.stringify(json["imports"]) !== JSON.stringify(plan.imports))
       throw new Error("Runtime package imports: traced scope changed for " + plan.name);
     for (const name of plan.paths) {
       const source = nodePath.join(plan.root,name);
