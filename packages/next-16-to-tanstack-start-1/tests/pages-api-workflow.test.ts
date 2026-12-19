@@ -145,11 +145,12 @@ test("a pages API route becomes a server route that calls it, and the app gets t
   assert.equal(JSON.parse(out["package.json"]!).dependencies.srvx, "1.0.8");
 });
 
-test("an app without pages API routes gets neither the adapter nor srvx", async () => {
+test("an app without pages API routes omits the adapter but declares srvx for its dev middleware", async () => {
   const out = await migrate({});
   assert.equal(out["src/start/pages-api.ts"], undefined);
   assert.doesNotMatch(out["src/start/metadata.ts"]!, /pages-api/);
-  assert.equal(JSON.parse(out["package.json"]!).dependencies.srvx, undefined);
+  assert.match(out["src/start/static-headers-dev.ts"] ?? "", /from "srvx\/static"/);
+  assert.equal(JSON.parse(out["package.json"]!).dependencies.srvx, "1.0.8");
 });
 
 test("a route with config passes it on, and a wrapped or renamed default export is still the handler", async () => {
