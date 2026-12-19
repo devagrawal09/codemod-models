@@ -1,7 +1,28 @@
-# Extend the workflow, not the migrated app
+# Local compatibility choices
 
-Start with the structured `report` in the CLI result (or your opted-in JSON sidecar). It groups locations by issue kind and separates source changes from workflow extensions. `--param reportOnly=true` runs the independent static checks without installing or writing app files; `--param report=compatibility.json` explicitly creates a new target-relative JSON sidecar.
+The CLI JSON/JSONL result contains the versioned `report`; `--param report=compatibility.json`
+also writes an explicit new target-relative JSON sidecar. `--param reportOnly=true` runs the
+available static checks without installing or migrating. A refusal keeps its nonzero exit
+and no-write behavior; a report can name other issues discovered during that check.
 
-1. For an app-specific issue, reshape the **original Next app** into the listed already-supported source form, preserving its app behavior. Run its checks, then rerun the unmodified migration on the source checkout. Do not hand-write Start routes to satisfy a report.
-2. For a missing workflow capability, add the described recognition fact to the Next model, then connect it at the named workflow function to an exact Start emitter. Start with a small fixture whose stock Next build proves the desired behavior; add a matching Start check and an ambiguous negative that still refuses. Only remove the refusal when the proof and emitted behavior are both verified.
-3. Rerun on the unchanged original source after a pre-write refusal, or use the existing finalize-only retry after an applied migration. Compare the actual loopback builds with `node src/start/probe.mjs src/start/report.json <next-origin> <start-origin>`. Dynamic sample URLs are synthetic; substitute representative source data where needed. The probe never makes unsafe-method or inferred API calls.
+- **App option:** Change and verify the identified shape in a source checkout. If migration
+  has already written a result, a local adjustment to that migrated checkout is also possible.
+  A new migration made from the original source does not absorb edits to a previous output.
+- **Workflow option:** Use a separate checkout or local fork of this workflow repository at
+  the revision being extended. Install its workspace dependencies; edit the named planner
+  or model and add a minimal positive fixture and a negative control. Run the focused tests
+  and validate the fork. From a disposable copy of the original app, select that fork with
+  `codemod workflow run -w /path/to/fork/packages/next-16-to-tanstack-start-1 -t /path/to/source`
+  with the same app selection. Compare actual paired behavior before removing a refusal.
+  An optional minimal upstream reproducer can establish the behavior independently; this
+  workflow does not draft, submit, or request one.
+- **Parameter option:** A parameter changes only the stated selection or report output. It
+  does not weaken protection checks or permit unsupported conversions.
+
+The normal `src/start/migration.json` marker lists the affected paths and finalization
+state, not the original source commit. Keep the source revision separately for fresh
+generation. A finalized marker makes later invocations report-only with respect to app
+code. An unfinalized marker permits only finalization, subject to its recorded path and
+package config checks; it can format existing generated code but does not replan edits.
+Compare the stock and migrated builds and verify the reported locations; the workflow does
+not emit a route inventory or runnable verification script.

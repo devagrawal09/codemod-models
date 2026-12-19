@@ -373,14 +373,13 @@ test("a test's import that resolves nowhere leaves every call site on its stand-
     {
       file: "components/home.test.tsx",
       line: 1,
-      why: `"vitest" resolves to no file and no installed package (and 1 more imports), so what tests load is unknown: 1 next/link and next/navigation call sites keep their stand-ins in case a test reaches them. Install dependencies, then migrate again from the Next.js app (restore it first: git checkout and git clean the migration's changes); finalizing again doesn't redo this analysis`,
+      why: `"vitest" resolves to no file and no installed package (and 1 more imports), so what tests load is unknown: 1 next/link and next/navigation call sites keep their stand-ins in case a test reaches them. The workflow did not install on the source. A new migration using prepared original source can observe those imports; finalization-only does not replay analysis`,
     },
   ]);
 });
 
-// spliit: its postinstall runs prisma generate; skipped, the generated client a test imports didn't
-// resolve and every link stayed on its stand-in, while the skipped script was listed elsewhere.
-test("when the install skipped lifecycle scripts, the unresolved-import flag names them and both ways to redo the analysis, and the headline repeats it", async () => {
+// A missing generated client keeps test-visible links on their stand-ins.
+test("unresolved generated imports are reported without installing or running lifecycle scripts during planning", async () => {
   const { runWorkflow } = await import("codemod/testing");
   const { fileURLToPath } = await import("node:url");
   const { manifest, LAYOUT, PAGE } = await import("./harness.ts");
@@ -396,18 +395,16 @@ test("when the install skipped lifecycle scripts, the unresolved-import flag nam
       "components/other.tsx": `import Link from "next/link";\n\nexport const Other = () => <Link href="/login">Log in</Link>;\n`,
       "components/db.test.tsx": `import { client } from "../generated/prisma";\nimport { Other } from "./other";\nclient; Other;\n`,
     },
-    // The first install, as it ran (npm ci --ignore-scripts): its result isn't read.
-    given: { "Install dependencies from the lockfile, so the modules tests import resolve": { stdout: "", stderr: "", exitCode: 0 } } as never,
   });
   assert.equal(run.status, "succeeded", run.steps.find((s) => s.error)?.error ?? run.error ?? "");
   const install = run.steps.find((s) => s.label.startsWith("Install dependencies from the lockfile"));
-  assert.ok(install, "the install step ran");
+  assert.equal(install, undefined, "planning did not install");
   const out = run.output as { summary: string; flagged: { why: string }[] };
   const flag = out.flagged.find((f) => f.why.includes("so what tests load is unknown"));
   assert.ok(flag, JSON.stringify(out.flagged));
   assert.match(flag.why, /"\.\.\/generated\/prisma" resolves to no file/);
-  assert.match(flag.why, /The install skipped lifecycle scripts, which may generate that module \(package\.json: postinstall \(prisma generate\)\)\. Either run the code generators among them yourself \(not a database migration that shares the script, such as prisma migrate deploy\) and migrate again with --param install=false from the Next\.js app .*, or migrate again with --param lifecycleScripts=true from the Next\.js app .*finalizing again doesn't redo this analysis/);
-  assert.match(out.summary, /^Moved the target to TanStack Start \(\d+ routes?\): \d+ flags? to review, 1 install script not run\.\n.*\nInstall scripts didn't run .* before you typecheck or test this app or any other package of the workspace.*\nNative navigation: .*lifecycleScripts=true/);
+  assert.match(flag.why, /prepared original source.*finalization-only does not replay analysis/);
+  assert.match(out.summary, /1 install script not run/);
 });
 
 test("a link whose href is a prop goes native when every caller passes a page route, and the prop's type narrows to them", async () => {

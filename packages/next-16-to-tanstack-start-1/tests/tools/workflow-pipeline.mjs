@@ -22,8 +22,6 @@ export const callbacks = [
     `wanted: string | null, manifestFlags: ${flags}`, "wanted, manifestFlags"],
   ["Check that the files TanStack Start writes are free in the app", "inspect", "checkStartFiles",
     "foundApp: NextApp", "foundApp"],
-  ["Check the first install left the package manager's config as it was", "inspect", "checkFirstInstallConfig",
-    `installer: ${installer}, params: Params`, "installer, params"],
   ["List packages that declare next as a peer dependency", "inspect", "nextPeersOf",
     "graph: DependencyGraph", "graph", "dependencyGraph"],
   ["Inventory the Next.js app: routes, config, fonts, assets", "inspect", "inventoryNextApp",

@@ -95,6 +95,32 @@ async function run(target: string, params: Record<string, unknown> = {}, env: Re
 const errorOf = (r: Awaited<ReturnType<typeof run>>) => r.error ?? r.steps.find((s) => s.error)?.error ?? "";
 const marker = (dir: string) => JSON.parse(readFileSync(join(dir, "apps/my app/src/start/migration.json"), "utf8"));
 
+test("a late default-mode blocker and independent source findings produce no install or app writes", async () => {
+  const tools = fakeTools();
+  const target = onDisk(workspace({
+    "apps/my app/next.config.mjs": 'export default { output: "export" };',
+    "apps/my app/app/check.ts": 'import "next/dist/private";',
+  }), tools.oxfmt);
+  let dir: string | undefined;
+  try {
+    const result = await run(target, {}, { TOOLS: tools.dir, FAKE_NPM_TOUCH_NPMRC: "1" });
+    dir = result.dir;
+    assert.equal(result.status, "failed", errorOf(result));
+    assert.deepEqual(result.changes, {});
+    assert.deepEqual(tools.calls().map(([name, , verb]) => [name, verb]), [["npm", "--version"]]);
+    assert.ok(!existsSync(join(dir, ".npmrc")));
+    assert.ok(!existsSync(join(dir, "apps/my app/src/start/migration.json")));
+    const report = (result.output as { report: { status: string; issues: { id: string }[] } }).report;
+    assert.equal(report.status, "refused");
+    assert.ok(report.issues.some(issue => issue.id === "static-export"));
+    assert.ok(report.issues.some(issue => issue.id === "private-next-import"));
+  } finally {
+    tools.cleanup();
+    rmSync(target, { recursive: true, force: true });
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("installs run at the workspace root with lifecycle scripts skipped, the format step gets each written file, and the marker records the finish", async () => {
   const tools = fakeTools();
   const target = onDisk(workspace(), tools.oxfmt);
@@ -105,7 +131,6 @@ test("installs run at the workspace root with lifecycle scripts skipped, the for
     // Every install runs where the lockfile is, the target's root (the copy the run works on).
     assert.deepEqual(npm.map(([, cwd, ...args]) => [cwd === r.dir || cwd === `/private${r.dir}`, ...args]), [
       [true, "--version"],
-      [true, "ci", "--ignore-scripts"],
       [true, "install", "--ignore-scripts"],
       [true, "ci", "--ignore-scripts"],
     ]);
@@ -130,7 +155,7 @@ test("--param lifecycleScripts=true runs the installs with their scripts", async
   try {
     const r = await run(target, { lifecycleScripts: true }, { TOOLS: tools.dir });
     assert.equal(r.status, "succeeded", errorOf(r));
-    assert.deepEqual(tools.calls().filter(([name, , arg]) => name === "npm" && arg !== "--version").map(([, , ...args]) => args), [["ci"], ["install"], ["ci"]]);
+    assert.deepEqual(tools.calls().filter(([name, , arg]) => name === "npm" && arg !== "--version").map(([, , ...args]) => args), [["install"], ["ci"]]);
     assert.deepEqual((r.output as { lifecycleScriptsSkipped: string[] }).lifecycleScriptsSkipped, []);
   } finally {
     tools.cleanup();
@@ -152,7 +177,6 @@ test("an unpinned Yarn repo whose lockfile is Yarn 2+'s installs with --mode=ski
     const r = await run(target, {}, { TOOLS: tools.dir });
     assert.equal(r.status, "succeeded", errorOf(r));
     assert.deepEqual(tools.calls().filter(([name]) => name === "yarn").map(([, , ...args]) => args.join(" ")), [
-      "install --immutable --mode=skip-build",
       "install --no-immutable --mode=skip-build",
       "install --immutable --mode=skip-build",
     ]);

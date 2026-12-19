@@ -37,7 +37,6 @@ import { choose, commitChanges, fail, forEachFile, shell, step } from "codemod/w
 // Discover apps and markers, check installs, and snapshot the selected Next app.
 import {
   checkConventionSources,
-  checkFirstInstallConfig,
   checkStartFiles,
   findNextApp,
   installCommands,
@@ -105,8 +104,8 @@ import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/
 
 /**
  * Moves one Next.js 16 app router app to TanStack Start. It finds the app (it asks when the
- * target has several; `--param app=<dir>` picks one), installs dependencies from the lockfile
- * first (`--param install=false` skips that), and after the migration refreshes the lockfile,
+ * target has several; `--param app=<dir>` picks one), plans without a source-side install,
+ * and after the migration refreshes the lockfile,
  * formats what was written and checks a frozen install (`--param finalize=false` skips that).
  *
  * The models know one framework each: `next()` reads the app, `tanstackReactRouter()` and
@@ -115,7 +114,8 @@ import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/
  *
  * Optional params:
  * - app: select an app explicitly rather than prompting.
- * - install / finalize: false skips the first install / the final checks.
+ * - install: legacy flag; planning never installs into the source tree.
+ * - finalize: false skips the post-write package-manager and format checks.
  * - sortImports: false skips the configured import sorter during finalization.
  * - acceptConfigChanges: true allows installs to modify package manager config.
  * - lifecycleScripts: true opts into running install lifecycle scripts.
@@ -159,8 +159,8 @@ export default async function nextToTanStackStart({
       if (state.report) fail(message, { output: { report: state.report } });
       throw error;
     }
-    const selected = state.app ?? params.app;
-    const report = await step("Collect independent checks after migration refusal", () => inspectNextReport(selected, message));
+    const selected = state.app ?? params.app ?? null;
+    const report = await step("Collect independent checks after migration refusal", () => inspectNextReport(selected ?? undefined, message));
     if (reportPath) await step("Write only the explicitly requested JSON report", () => saveExplicitReport(reportPath, report));
     fail(message, { output: { report } });
   }
@@ -239,43 +239,14 @@ async function migrateNextApp(
     "List physical convention files before installing",
     shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${foundApp.dir}`,
   );
-  const beforeInstall = await step("Check Next.js convention files before installing", () =>
+  await step("Check Next.js convention files before installing", () =>
     checkConventionSources(foundApp, beforeInstallFiles.stdout),
   );
-
-  // What tests load is found by following imports; one that resolves to no installed package
-  // makes it unknown, and every call site a test might reach keeps its stand-in.
-  if (params.install !== false) {
-    const label =
-      "Install dependencies from the lockfile, so the modules tests import resolve";
-    if (installer.lockfile) {
-      await step(label, shell(installer.frozen));
-      await step(
-        "Check the first install left the package manager's config as it was",
-        () => checkFirstInstallConfig(installer, params),
-      );
-    } else
-      await step(label, () => ({
-        skipped: `no ${installer.manager} lockfile at the root, so nothing is installed first; what tests load may read as unknown`,
-      }));
-  }
-
-  const afterInstallFiles = params.install !== false && installer.lockfile
-    ? await step(
-      "List physical convention files after installing",
-      shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${foundApp.dir}`,
-    ) : null;
-  // Re-check the selected app and its convention files if a frozen install ran.
-  const app = afterInstallFiles
-    ? await step("Re-check Next.js convention files after installing", () => {
-      const nextjs = next();
-      nextjs.forgetApps();
-      const refreshed = nextjs.appRouterApp(foundApp.dir);
-      const after = checkConventionSources(refreshed, afterInstallFiles.stdout);
-      if (after.proxy !== beforeInstall.proxy || after.hook !== beforeInstall.hook || after.configFile !== beforeInstall.configFile)
-        throw new Error("Installing dependencies changed which Next.js convention files would run, or which next.config applies. Nothing was written by the migration. Review the installed config and run again");
-      return refreshed;
-    }) : foundApp;
+  // The original source may have preinstalled dependencies. We use those for
+  // read-only planning, with existing conservative fallbacks when unresolved.
+  // A package manager can mutate the target even with lifecycle scripts disabled,
+  // so no install is allowed until all plan and ownership gates have passed.
+  const app = foundApp;
 
   // Peer names and the lockfiles the dependency graph was able to read.
   const nextPeers = await step(
@@ -472,17 +443,14 @@ async function migrateNextApp(
   state.applied = true;
   // The write step raises catalog entries in pnpm-workspace.yaml (dependencies().bump()), which is
   // also the package manager's config: the installs after it are checked against the config as the
-  // migration left it, not as it was before the run. The first install was checked before the write.
+  // migration left it, not as it was before the run.
   const configAfterWrite = await step(
     "Record the package manager's config as the migration left it",
     () => recordWrittenConfig(app),
   );
 
   // Collect flags for incomplete test analysis and files we deliberately didn't edit.
-  const testLoadsFlag = unknownTestLoads(testLoads, code.navigation, {
-    ran: params.install !== false,
-    skippedScripts: installer.skippedScripts,
-  });
+  const testLoadsFlag = unknownTestLoads(testLoads, code.navigation);
   const written = [
     ...pieces.flatMap((piece) => piece.written),
     ...editedManifests.manifestsEdited,
@@ -501,7 +469,7 @@ async function migrateNextApp(
   state.report = report;
   // An old inverse run owns a sealed list of files. Do not alter that list:
   // the structured report still appears in its run output.
-  if (!original) await step("Write report.json, REPORT.md and probe.mjs beside the migration marker", () =>
+  if (!original) await step("Write report.json and REPORT.md beside the migration marker", () =>
     writeNextReport(app, report, reportPath));
   else if (reportPath) await step("Write only the explicitly requested JSON report", () =>
     saveExplicitReport(reportPath, report));
@@ -544,7 +512,7 @@ async function finalizeMigration(
     app: string;
     written: readonly string[];
     created: readonly string[];
-    /** The package manager's config as the migration's write step left it (the first install was checked before it). */
+    /** The package manager's config as the migration's write step left it. */
     config: Record<string, string | null>;
   },
   params: Params,

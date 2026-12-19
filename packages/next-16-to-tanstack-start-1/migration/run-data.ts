@@ -89,10 +89,6 @@ function migrationHeadline(
 export function unknownTestLoads(
   loads: FromStep<TestLoads>,
   navigation: FromStep<NavigationReport>,
-  install: { ran: boolean; skippedScripts: readonly string[] } = {
-    ran: false,
-    skippedScripts: [],
-  },
 ): Flag[] {
   const kept = Object.entries(navigation.kept)
     .filter(([why]) => why.includes("a test "))
@@ -100,18 +96,10 @@ export function unknownTestLoads(
   if (!loads.unresolved || !kept) return [];
   const { first, count } = loads.unresolved;
   const more = count > 1 ? ` (and ${count - 1} more imports)` : "";
-  // The analysis runs once, before the write: finalizing again doesn't redo it.
-  const again =
-    "migrate again from the Next.js app (restore it first: git checkout and git clean the migration's changes); finalizing again doesn't redo this analysis";
-  const way = !install.ran
-    ? `Install dependencies, then ${again}`
-    : install.skippedScripts.length
-      ? `The install skipped lifecycle scripts, which may generate that module (${install.skippedScripts.join("; ")}). Either run the code generators among them yourself (not a database migration that shares the script, such as prisma migrate deploy) and ${again.replace("migrate again", "migrate again with --param install=false")}, or ${again.replace("migrate again", "migrate again with --param lifecycleScripts=true")}`
-      : `Make it resolve (install the package or generate the file), then ${again}`;
   return [
     {
       ...first,
-      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. ${way}`,
+      why: `${first.why}${more}, so what tests load is unknown: ${kept} next/link and next/navigation call sites keep their stand-ins in case a test reaches them. The workflow did not install on the source. A new migration using prepared original source can observe those imports; finalization-only does not replay analysis`,
     },
   ];
 }

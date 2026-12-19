@@ -4,9 +4,9 @@ import { commitChanges } from "codemod/workflow";
 import { next, stringValue, unreadSentryWrapper } from "@codemod-models/next-16";
 import type { AppRouterApp, AppRouterFile, Flag } from "@codemod-models/next-16";
 import {
-  buildReport, probeScript, renderReport, reportDestination, sampleRoute,
+  buildReport, renderReport, reportDestination, workflowOption,
 } from "@codemod-models/migration-report";
-import type { Check, Issue, Location, MigrationReport, Route } from "@codemod-models/migration-report";
+import type { Check, Issue, Location, MigrationReport, WorkflowChange } from "@codemod-models/migration-report";
 import { checkConventionSources, inventoryNextApp, startFilesTaken, workspaceChildWhy } from "./inspect.ts";
 import { multipleDocuments } from "./multiple-documents.ts";
 import { planFileRoutes, planRootParams } from "./route-plan.ts";
@@ -17,44 +17,43 @@ import { readAppTsconfig } from "./test-config.ts";
 import { couldExport, decodedKey } from "./config.ts";
 
 const workflow = "next-16-to-tanstack-start-1";
-type Details = Pick<Issue, "bucket" | "severity" | "next" | "verify" | "rerun" | "appChange" | "workflowChange" | "smallerChange" | "rerunInstructions">;
+interface Details {
+  bucket: Issue["bucket"];
+  severity: Issue["severity"];
+  verify: string;
+  appChange?: string;
+  workflowChange?: WorkflowChange;
+}
 const details = {
   "report-path": {
     bucket: "app-specific", severity: "blocks-migration",
-    next: "Choose a new, target-relative JSON sidecar that is not the workflow marker.",
     verify: "Check the requested sidecar is not an existing project file or alias.",
     appChange: "The app source needs no rewrite. Use a new path such as compatibility.json; that already-supported argument leaves project files alone.",
-    rerun: true,
   },
   "select-app": {
     appChange: "Expose the actual App Router entry in app/ or src/app/ with a visible package.json declaring Next.js 16. The supported source shape is a selectable App Router app in the target.",
     bucket: "app-specific", severity: "blocks-migration",
-    next: "Point the workflow at the repository root and select the intended Next.js 16 App Router app.",
-    verify: "Confirm its manifest, router directory, and package-manager workspace declaration are visible.", rerun: true,
+    verify: "Confirm its manifest, router directory, and package-manager workspace declaration are visible.",
   },
   "output-conflict": {
     appChange: "Move authored files that occupy the generated Start paths to a nonreserved directory and update their source imports. The workflow supports the original Next app once its target output paths are free.",
     bucket: "app-specific", severity: "blocks-migration",
-    next: "Move the pre-existing Start entry or generated route tree aside after checking who owns it.",
-    verify: "Check that the migration's output paths are free before rerunning.", rerun: true,
+    verify: "Check that the migration's output paths are free before rerunning.",
   },
   "workspace-root": {
     appChange: "Keep the app in its declared workspace with its root package-manager config and lockfile visible. Select the app from that root; no change to app behavior is required.",
     bucket: "app-specific", severity: "blocks-migration",
-    next: "Run from the package-manager workspace root and specify the app directory.",
-    verify: "Confirm the workspace manifest and lockfile are inside the target.", rerun: true,
+    verify: "Confirm the workspace manifest and lockfile are inside the target.",
   },
   "request-conventions": {
     appChange: "Keep one real proxy or middleware and one instrumentation entry, as ordinary readable files under the selected workspace. Statically readable Next convention paths already migrate.",
     bucket: "app-specific", severity: "blocks-migration",
-    next: "Make the active Next config, proxy, and instrumentation visible and unambiguous.",
-    verify: "Check the request boundary and startup hooks on the stock build before changing frameworks.", rerun: true,
+    verify: "Check the request boundary and startup hooks on the stock build before changing frameworks.",
   },
   botid: {
-    appChange: "Only if the owner can prove an equivalent non-Next protection, express it as source proxy/handler behavior and remove the Next config adapter. The supported post-shape is one authored Next proxy whose guards can be carried over; otherwise leave the app unchanged.",
+    appChange: "A source-authored Next proxy can replace the config adapter only if it enforces an independently verified equivalent protection. The supported source shape is one authored proxy. Unverified protection remains a blocker.",
     bucket: "app-specific", severity: "blocks-migration",
-    next: "Replace the Next-only BotID integration with an independently verified equivalent before migrating; do not remove protection just to proceed.",
-    verify: "Verify protected requests are rejected and approved requests still succeed.", rerun: true,
+    verify: "Verify protected requests are rejected and approved requests still succeed.",
   },
   "sentry-request-integration": {
     workflowChange: {
@@ -70,8 +69,7 @@ const details = {
       gates: ["Compare emitted artifact contents", "Verify request hooks on both builds", "Assert no writes for unsupported configurations"],
     },
     bucket: "not-yet-supported", severity: "blocks-migration",
-    next: "Separate exact build-only options from runtime Sentry integrations; preserve request integrations before retrying.",
-    verify: "Verify build artifact policy and the behavior of every request path used by the integration.", rerun: true,
+    verify: "Verify build artifact policy and the behavior of every request path used by the integration.",
   },
   "static-export": {
     workflowChange: {
@@ -87,8 +85,7 @@ const details = {
       gates: ["Build stock Next static output and Start prerender", "Compare full on-disk URL inventory and bytes", "Refuse a generator that needs runtime state"],
     },
     bucket: "not-yet-supported", severity: "blocks-migration",
-    next: "Verify an actual static Start artifact for every generated route before changing deployment; choose the server branch explicitly only if that is the real deployment target.",
-    verify: "Compare the stock export's generated routes, statuses, entry files, and assets.", rerun: true,
+    verify: "Compare the stock export's generated routes, statuses, entry files, and assets.",
   },
   "multiple-documents": {
     workflowChange: {
@@ -104,8 +101,7 @@ const details = {
       gates: ["Compare HTML and body attributes", "Check full-page transitions and protected URLs", "Assert the unsupported branch stops before writes"],
     },
     bucket: "not-yet-supported", severity: "blocks-migration",
-    next: "Prove each route group's document shell and its request policies before migrating.",
-    verify: "Compare each full document and navigation between groups, including locale and guard behavior.", rerun: true,
+    verify: "Compare each full document and navigation between groups, including locale and guard behavior.",
   },
   "root-params": {
     workflowChange: {
@@ -121,15 +117,12 @@ const details = {
       gates: ["Compare both parameter results", "Verify request isolation", "Assert ambiguity fails before writes"],
     },
     bucket: "not-yet-supported", severity: "blocks-migration",
-    next: "Prove the root layout and its parameter ownership rather than guessing root params.",
-    verify: "Request routes that exercise each root param and compare their values and output.", rerun: true,
+    verify: "Request routes that exercise each root param and compare their values and output.",
   },
   "private-next-import": {
-    appChange: "Replace a private router import in tests with a public Next API or compare the same route through an HTTP request. The supported source shape has only public Next imports or framework-neutral tests.",
-    rerunInstructions: "Make and verify the test/source change on the original Next checkout, then rerun the workflow on that checkout. Do not rewrite generated routing files.",
+    appChange: "Replacing the private import with a supported public API can make the source portable. If the import is in a test, a framework-neutral test or a request to the same route is another source shape.",
     bucket: "app-specific", severity: "breaks-build",
-    next: "Replace private Next imports with public APIs or adjust Next-specific tests before migrating.",
-    verify: "Run the affected tests and typecheck on the original and migrated app.", rerun: true,
+    verify: "Run the affected tests and typecheck on the original and migrated app.",
   },
   "styled-jsx": {
     workflowChange: {
@@ -145,8 +138,7 @@ const details = {
       gates: ["Build both apps", "Compare head styles before hydration", "Verify browser styles across navigation"],
     },
     bucket: "not-yet-supported", severity: "changes-behavior",
-    next: "Verify the stylesheet scoping and head insertion before releasing the migrated app.",
-    verify: "Compare styling before hydration and across client navigation.", rerun: false,
+    verify: "Compare styling before hydration and across client navigation.",
   },
   "streaming-not-found": {
     workflowChange: {
@@ -162,13 +154,11 @@ const details = {
       gates: ["Compare raw document status and body", "Check the boundary UI after streaming", "Verify no change to early 404"],
     },
     bucket: "not-yet-supported", severity: "changes-behavior",
-    next: "Verify the status and not-found boundary after a streamed document has started, not just a hydrated screenshot.",
-    verify: "Compare early and late not-found HTTP statuses and the final UI.", rerun: false,
+    verify: "Compare early and late not-found HTTP statuses and the final UI.",
   },
   "markdown-response": {
     bucket: "verify", severity: "review",
-    next: "Compare the bytes of each text or Markdown response from both real servers.",
-    verify: "Check that generated links, async component sections, and code blocks match; a 200 alone does not prove content parity.", rerun: false,
+    verify: "Check that generated links, async component sections, and code blocks match; a 200 alone does not prove content parity.",
   },
   "route-skipped": {
     workflowChange: {
@@ -184,13 +174,11 @@ const details = {
       gates: ["Compare direct and client navigations", "Verify statuses and layout ownership", "Exercise unknown patterns as negative controls"],
     },
     bucket: "not-yet-supported", severity: "changes-behavior",
-    next: "Review each skipped route or segment convention; implement equivalent routing before releasing.",
-    verify: "Request affected URLs and check interception, fallthrough, status and visible UI.", rerun: false,
+    verify: "Request affected URLs and check interception, fallthrough, status and visible UI.",
   },
   "next-config-option": {
     bucket: "verify", severity: "review",
-    next: "Review the unsupported Next configuration or build-plugin behavior before shipping.",
-    verify: "Compare the affected build or runtime behavior against the stock app.", rerun: false,
+    verify: "Compare the affected build or runtime behavior against the stock app.",
   },
   "standalone-launcher": {
     workflowChange: {
@@ -211,39 +199,83 @@ const details = {
       ],
     },
     bucket: "not-yet-supported", severity: "breaks-build",
-    next: "Teach the manifest planner to recognize the proved standalone launcher rather than editing a generated manifest by hand.",
-    verify: "Build each checkout first; compare the stock standalone launcher and migrated npm start on loopback, from their intended artifact and app directories.", rerun: false,
-    rerunInstructions: "Replay the extended workflow in a fresh copy of the same original Next source. Keep the current migrated checkout as the comparison; its finalize-only retry does not replan scripts.",
+    verify: "Build each checkout first; compare the stock standalone launcher and migrated npm start on loopback, from their intended artifact and app directories.",
+  },
+  "source-dependencies": {
+    bucket: "verify", severity: "review",
+    appChange: "A separately prepared original checkout with dependencies present lets the planner inspect currently unresolved imports. The workflow itself performs no pre-write install.",
+    verify: "The original and migrated builds and affected tests can verify whether the retained stand-ins preserved behavior.",
   },
   "source-review": {
     bucket: "verify", severity: "review",
-    next: "Review the migration flags for the listed source locations.",
-    verify: "Run the relevant typecheck, build and route or browser comparison.", rerun: false,
+    verify: "Run the relevant typecheck, build and route or browser comparison.",
   },
   "migration-stopped": {
     bucket: "verify", severity: "blocks-migration",
-    next: "Review the failed workflow step and fix its prerequisite before retrying.",
-    verify: "Run the workflow after fixing the failure, then check the reported routes.", rerun: true,
+    verify: "The original failure identifies the blocked check; its prerequisites determine which verification is possible.",
   },
 } as const satisfies Record<string, Details>;
 type Kind = keyof typeof details;
 
-function issue(id: Kind, locations: readonly Location[], done: string, planned = false): Issue {
+const observed: Record<Kind, string> = {
+  "report-path": "The explicit report destination was rejected.",
+  "select-app": "The app selection did not establish an eligible Next 16 App Router app.",
+  "output-conflict": "An existing file conflicts with a generated Start output path.",
+  "workspace-root": "The selected target did not prove its owning workspace boundary.",
+  "request-conventions": "An active config, request boundary or instrument entry could not be proved.",
+  botid: "The Next BotID adapter was detected; equivalent request enforcement was not proved.",
+  "sentry-request-integration": "The Sentry wrapper has unproved request or build effects.",
+  "static-export": "The source config can select static export; an equivalent artifact was not proved.",
+  "multiple-documents": "The route plan did not prove its root document layout ownership.",
+  "root-params": "The source root-parameter contract could not be proved for the route plan.",
+  "private-next-import": "A source import refers to Next private internals.",
+  "styled-jsx": "Scoped style transformation and head insertion were not verified.",
+  "streaming-not-found": "A suspended document can commit its status before a not-found boundary resolves.",
+  "markdown-response": "A text or Markdown route is present; the workflow did not compare the response body.",
+  "route-skipped": "The source route convention was not carried in the plan.",
+  "next-config-option": "A source config value or wrapper was left unmapped or unverified.",
+  "standalone-launcher": "A launcher may reference Next's generated standalone entry.",
+  "source-dependencies": "One or more source imports were unresolved, so the plan retained conservative stand-ins.",
+  "source-review": "A retained source diagnostic needs independent verification.",
+  "migration-stopped": "The run stopped and no specific report classification was established.",
+};
+
+const finalizedBehavior = "With a finalized src/start/migration.json, a new workflow run does not replan, reroute, or rewrite app files. An unfinalized marker permits finalization only after path, file-existence, and package-manager config checks. Config drift can stop that run; it may format generated files but it does not redo source rewrites.";
+function issue(id: Kind, locations: readonly Location[], done: string, status: "refused" | "planned" | "migrated", marker?: string): Issue {
   const detail: Details = details[id];
-  return { id, ...detail, locations: [...locations], done, rerunInstructions: detail.rerunInstructions ??
-    (detail.rerun ? "Fix the prerequisite on the unchanged source tree, then rerun the workflow with the same app selection." :
-      planned ? "No migration has been applied. Resolve this review item as needed, then run the workflow on the original source." :
-        "Keep the written migration; run the suggested verification or the workflow's finalize-only retry, not a second full migration over the output.") };
-}
-function envSafeRoute(route: AppRouterFile): boolean {
-  return route.slot === null && !route.segments.some(segment => ["intercept", "private"].includes(segment.kind));
-}
-function inventoryRoutes(routes: FromStep<AppRouterFile[]>, basePath = ""): Route[] {
-  return routes.filter(route => route.kind === "page" || route.kind === "route").map(route => ({
-    route: basePath + route.path, locations: [route.file],
-    // Do not automatically send a GET to arbitrary app route handlers.
-    samples: route.kind === "page" && envSafeRoute(route as AppRouterFile) ? sampleRoute(basePath + route.path) : [],
-  }));
+  const where = locations.map(({ file, line }) => file + (line ? ":" + line : "")).join(", ") || "selected source workspace";
+  const options: Issue["options"][number][] = [];
+  if (id === "report-path") options.push({
+    kind: "param", what: "Use a new target-relative path with --param report=compatibility.json, or omit the explicit sidecar.",
+    where: "Codemod command from the target workspace", tradeoffs: ["An explicit sidecar creates only that file; an existing destination is not overwritten."],
+  });
+  else if (id === "select-app" || id === "workspace-root") options.push({
+    kind: "param", what: "Set -t to the workspace root and select an existing app with --param app=<workspace-relative-directory>.",
+    where: "Codemod command and the existing workspace manifests", tradeoffs: ["The parameter selects scope; it does not relax eligibility or rewrite workspace boundaries."],
+  });
+  if (detail.appChange && id !== "report-path") options.push({
+    kind: "app", what: detail.appChange, where,
+    tradeoffs: [status === "migrated" ? "Works from original Next source; a fresh migration would produce a separate output." : "The original Next app needs its own behavior checks after a source change."],
+  });
+  if (detail.workflowChange) options.push(workflowOption(detail.workflowChange));
+  if (status === "migrated") {
+    const markerFile = marker ?? "src/start/migration.json";
+    options.push({
+      kind: "app", what: "If verification identifies a difference, edit the affected migrated app output directly.",
+      where: `Migrated app; ${markerFile} records written and created paths. Source locations may no longer exist in the output.`,
+      tradeoffs: ["The change is local to this checkout. Fresh generation from Next source will not contain it automatically.", finalizedBehavior],
+    }, {
+      kind: "workflow", what: "If verification identifies a difference, a source change or local workflow fork can generate a separate migrated checkout.",
+      where: `Original source checkout corresponding to ${markerFile}; the standard marker does not record its source commit.`,
+      tradeoffs: ["Fresh generation is reproducible when the input revision is known. Previous output edits are not incorporated automatically."],
+    });
+  }
+  return {
+    id, bucket: detail.bucket, severity: detail.severity, locations: [...locations], done: done + " " + observed[id], options, verify: detail.verify,
+    rerun: { behavior: status === "migrated" ? finalizedBehavior : status === "planned" ?
+      "This plan did not write app source. A normal run on the same source replans from its current files." :
+      "This refusal did not write app source. A normal run on the same source rechecks the conditions; it does not resume completed writes." },
+  };
 }
 
 function reportKind(text: string): Kind {
@@ -253,6 +285,7 @@ function reportKind(text: string): Kind {
   if (/static.export|output may be/.test(text)) return "static-export";
   if (/multiple root layouts|renders outside/.test(text)) return "multiple-documents";
   if (/next\/root-params/.test(text)) return "root-params";
+  if (/what tests load is unknown/.test(text)) return "source-dependencies";
   if (/next\/dist\//.test(text)) return "private-next-import";
   if (/streaming notFound\(\)/.test(text)) return "streaming-not-found";
   if (/styled-jsx|style jsx/i.test(text)) return "styled-jsx";
@@ -272,21 +305,28 @@ interface LegacyFlags {
 }
 
 export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRouterFile[]>, legacy: LegacyFlags, dryRun: boolean) {
+  const status = dryRun ? "planned" : "migrated";
+  const marker = dryRun ? undefined : markerPath(app.dir);
+  const attachRoute = ({ file, line }: { readonly file: string; readonly line?: number }) => {
+    const route = routeFiles.find(candidate => candidate.file === file)?.path;
+    return { file, line, ...(route ? { route } : {}) };
+  };
   const migrated = `The workflow ${dryRun ? "planned" : "wrote"} ${legacy.routes} routes; the listed scope still needs verification.`;
   return buildReport({
-    workflow, status: dryRun ? "planned" : "migrated", routes: inventoryRoutes(routeFiles),
+    workflow, status, ...(marker ? { source: { marker } } : {}),
     checks: [
       { id: "route-inventory", status: "passed" },
       dryRun ? { id: "migration-write", status: "unavailable", reason: "Dry run; no edits were applied to disk." } : { id: "migration-write", status: "passed" },
-      { id: "build-and-http", status: "unavailable", reason: "Run the two builds and probe them separately." },
+      { id: "source-install", status: "unavailable", reason: "Only already-present dependencies were read during planning; installations occur only during post-write finalization." },
+      { id: "build-and-http", status: "unavailable", reason: "Stock and migrated builds and HTTP were not executed by this report." },
     ],
     issues: [
       ...routeFiles.filter(route => route.kind === "route" && /\.(mdx?|txt)$/.test(route.path)).map(route =>
-        issue("markdown-response", [{ file: route.file, route: route.path }], migrated, dryRun)),
-      ...legacy.flagged.map(({ file, line, why }) => issue(reportKind(why) === "migration-stopped" ? "source-review" : reportKind(why), [{ file, line }], migrated, dryRun)),
-      ...legacy.skipped.map(({ file, line }) => issue("route-skipped", [{ file, line }], migrated, dryRun)),
-      ...legacy.dropped.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, dryRun)),
-      ...legacy.unknown.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, dryRun)),
+        issue("markdown-response", [{ file: route.file, route: route.path }], migrated, status, marker)),
+      ...legacy.flagged.map(({ file, line, why }) => issue(reportKind(why) === "migration-stopped" ? "source-review" : reportKind(why), [attachRoute({ file, line })], migrated, status, marker)),
+      ...legacy.skipped.map(({ file, line }) => issue("route-skipped", [attachRoute({ file, line })], migrated, status, marker)),
+      ...legacy.dropped.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
+      ...legacy.unknown.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
     ],
   });
 }
@@ -294,10 +334,10 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
 export function inspectNextReport(wanted: string | undefined, failure?: string): MigrationReport {
   const checks: Check[] = [];
   const issues: Issue[] = [];
-  const routes: Route[] = [];
   const done = "Read-only checks ran; no app source edits were applied.";
+  const findings: { kind: Kind; locations: readonly Location[] }[] = [];
   const add = (kind: Kind, places: readonly Location[] = []) => {
-    issues.push(issue(kind, places, done, true));
+    findings.push({ kind, locations: places });
   };
   const checked = <T>(id: string, run: () => T, kind: Kind, places: readonly Location[] = []): T | undefined => {
     try {
@@ -354,7 +394,7 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
     checked("request-conventions", () => checkConventionSources(app, undefined, false), "request-conventions", at);
 
     const routeFiles = checked("route-inventory", () => next().appRouterFiles(app), "source-review", at);
-    if (routeFiles) routes.push(...inventoryRoutes(routeFiles, basePath));
+
     const documents = checked("document-inventory", () => next().documentLayouts(app), "multiple-documents", at);
     const full = checked("migration-inventory", () => inventoryNextApp(app, { names: [], lockfiles: [] }), "source-review", at);
     if (routeFiles && documents) {
@@ -363,7 +403,10 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
           app: app.dir, documentLayouts: documents, multipleDocuments: multipleDocuments(full, config ?? null),
         }), "multiple-documents", documents.map(file => ({ file })));
         if (plan) {
-          for (const { file } of plan.skipped) add("route-skipped", [{ file }]);
+          for (const { file } of plan.skipped) {
+            const route = routeFiles.find(candidate => candidate.file === file)?.path;
+            add("route-skipped", [{ file, ...(route ? { route: basePath + route } : {}) }]);
+          }
           checked("root-params", () => planRootParams(full.sources, plan, routeFiles), "root-params", at);
         } else checks.push({ id: "root-params", status: "unavailable", reason: "No proved route plan." });
       } else checks.push({ id: "route-plan", status: "unavailable", reason: "Document and route paths are listed, but the full inventory did not succeed." });
@@ -392,13 +435,15 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
 
   if (failure) {
     const kind = reportKind(failure);
-    if (!issues.some(entry => entry.id === kind)) add(kind);
+    if (!findings.some(entry => entry.kind === kind)) add(kind);
   }
   checks.push(
-    { id: "physical-install-and-request-checks", status: "unavailable", reason: "This report pass does not install or execute the app or config." },
+    { id: "physical-install-and-request-checks", status: "unavailable", reason: "This read-only report does not install or execute the app or config; a separately prepared original checkout can provide dependencies." },
     { id: "generated-build-and-http", status: "unavailable", reason: "Requires an applied migration and two running builds." },
   );
-  return buildReport({ workflow, status: failure || issues.some(entry => entry.severity === "blocks-migration") ? "refused" : "planned", issues, checks, routes });
+  const status = failure || findings.some(entry => details[entry.kind].severity === "blocks-migration") ? "refused" : "planned";
+  issues.push(...findings.map(({ kind, locations }) => issue(kind, locations, done, status)));
+  return buildReport({ workflow, status, issues, checks });
 }
 
 export function checkReportDestination(value: string): string {
@@ -413,9 +458,9 @@ export function saveExplicitReport(path: string, report: FromStep<MigrationRepor
 }
 
 export function writeNextReport(app: AppRouterApp, report: FromStep<MigrationReport>, explicit: string | null) {
-  const target = [inApp(app, STAND_INS_DIR + "/report.json"), inApp(app, STAND_INS_DIR + "/REPORT.md"), inApp(app, STAND_INS_DIR + "/probe.mjs")];
+  const target = [inApp(app, STAND_INS_DIR + "/report.json"), inApp(app, STAND_INS_DIR + "/REPORT.md")];
   const json = JSON.stringify(report, null, 2) + "\n";
-  const sidecars = [json, renderReport(report as MigrationReport), probeScript];
+  const sidecars = [json, renderReport(report as MigrationReport)];
   const extra = explicit && explicit !== target[0] ? checkReportDestination(explicit) : null;
   if (target.some(pathExists)) throw new Error("A migration report output path already exists");
   const marker = markerPath(app.dir);
@@ -436,14 +481,14 @@ export function existingNextReport(app: string | null, finalized: boolean): Migr
     const marker = JSON.parse(files.read(markerPath(app))) as { reportFingerprint?: string };
     const report = JSON.parse(files.read(inApp({ dir: app }, STAND_INS_DIR + "/report.json"))) as MigrationReport;
     if (marker.reportFingerprint && marker.reportFingerprint === fingerprint(JSON.stringify(report)) &&
-        report.schemaVersion === "1.0" && report.workflow === workflow && report.status === "migrated" &&
-        Array.isArray(report.issues) && Array.isArray(report.routes) && Array.isArray(report.checks)) return report;
+        report.schemaVersion === "2.0" && report.workflow === workflow && report.status === "migrated" &&
+        Array.isArray(report.issues) && Array.isArray(report.checks)) return report;
   } catch {
     // Old or damaged marker sidecars don't establish a source inventory.
   }
-  return buildReport({ workflow, status: "migrated", issues: [], checks: [
+  return buildReport({ workflow, status: "migrated", ...(app !== null ? { source: { marker: markerPath(app) } } : {}), issues: [], checks: [
     { id: "migration-marker", status: "passed", reason: finalized ? "Migration already recorded as finalized." : "Migration already written; only finalization can run." },
-    { id: "source-route-inventory", status: "unavailable", reason: "This is an already migrated tree. Use its existing report.json for the original route inventory." },
-    { id: "generated-build-and-http", status: "unavailable", reason: "Use the existing probe.mjs to check both running builds." },
+    { id: "prior-v2-report", status: "unavailable", reason: "This is an already migrated tree and its v2 report was not found or verified. The source is not replanned." },
+    { id: "generated-build-and-http", status: "unavailable", reason: "This invocation did not execute paired builds or HTTP checks." },
   ] });
 }

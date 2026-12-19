@@ -632,15 +632,6 @@ export function checkStartFiles(foundApp: NextApp) {
   return { taken };
 }
 
-export function checkFirstInstallConfig(installer: FromStep<ReturnType<typeof installCommands>>, params: Params) {
-  const changed = configChanges(installer.config);
-  if (changed.length && !params.acceptConfigChanges)
-    throw new Error(
-      `the install from the lockfile changed the package manager's config: ${changed.join(", ")}. Nothing of the migration was written. Review the change (git diff ${changed.join(" ")}), then revert it or run again with --param acceptConfigChanges=true`,
-    );
-  return { changed };
-}
-
 export function nextPeersOf(graph: DependencyGraph) {
   const peers = graph.dependents("next", {
     includeThirdParty: true,
