@@ -332,7 +332,12 @@ function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", p
   const target = new URL(internal ? `/${filled.replace(/^[\\/]+/, "")}` : filled, internal ? "http://n" : url);
   const own = new Set(target.searchParams.keys());
   for (const [key, value] of url.searchParams) if (!own.has(key)) target.searchParams.append(key, value);
-  const location = internal ? `${target.pathname.replace(/[\\/]{2,}/g, "/")}${target.search}${target.hash}` : target.toString();
+  // URL serializes a bare HTTP origin with "/", even though Next's
+  // destination compiler removed the whole path rather than leaving "/".
+  const noAbsolutePath = Boolean(authority && path !== authority && !pathnameTemplate && target.pathname === "/");
+  const suffix = target.search + target.hash;
+  const absolute = noAbsolutePath ? target.href.slice(0, target.href.length - suffix.length - 1) + suffix : target.href;
+  const location = internal ? `${target.pathname.replace(/[\\/]{2,}/g, "/")}${suffix}` : absolute;
   const status = rule.statusCode ?? (rule.permanent ? 308 : 307);
   const headers = new Headers({ location });
   if (status === 308) headers.set("refresh", `0;url=${location}`);

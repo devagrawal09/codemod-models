@@ -1449,6 +1449,7 @@ test("config redirects omit an absent splat separator and do not infer a Content
     { source: "/:locale(en|fr|)?/learn/:path*", destination: "https://docs.example.org/learn/:path*", permanent: false },
     { source: "/internal/:path*", destination: "/other/:path*/done", permanent: true },
     { source: "/fixed", destination: "/other/", permanent: false },
+    { source: "/absolute/:path*", destination: "https://docs.example.org/:path*", permanent: false },
   ], headers: () => [{ source: "/fixed", headers: [{ key: "Content-Type", value: "application/x-example" }] }] };
   for (const [path, status, location, type] of [
     ["/en/learn", 307, "https://docs.example.org/learn", null],
@@ -1456,6 +1457,7 @@ test("config redirects omit an absent splat separator and do not infer a Content
     ["/en/learn/a/b?q=1", 307, "https://docs.example.org/learn/a/b?q=1", null],
     ["/internal?q=1", 308, "/other/done?q=1", null],
     ["/fixed", 307, "/other/", "application/x-example"],
+    ["/absolute?q=1", 307, "https://docs.example.org?q=1", null],
   ] as const) {
     const response = await runNextPipeline(new Request("http://app.internal" + path), { config }, () => assert.fail("redirect fell through"));
     assert.deepEqual([response.status, response.headers.get("location"), response.headers.get("content-type"), await response.text()],
