@@ -2,7 +2,7 @@
 // Discover apps and markers, check installs, and snapshot the selected Next app.
 
 import { files } from "codemod/files";
-import { next, readPageExtensions, rootLockfiles } from "@codemod-models/next-16";
+import { next, readPageExtensions, rootLockfiles, stringValue, unreadSentryWrapper } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp, NextConfigObject } from "@codemod-models/next-16";
 import { dependencies } from "codemod/deps";
 import type { DependencyGraph } from "codemod/deps";
@@ -481,15 +481,19 @@ export function expectedConventions(app: ConventionApp, physical: string | undef
   if (configFile) {
     const source = files.read(configFile);
     const root = parse({ text: source, path: configFile, language: "tsx" }).root();
-    const integration = root.children().find(node => {
-      if (node.kind() !== "import_statement") return false;
-      const specifier = node.field("source")?.text();
-      return specifier === '"botid/next/config"' || specifier === "'botid/next/config'";
+    const integration = root.findAll({ rule: { any: [{ kind: "import_statement" }, { kind: "export_statement" }, { kind: "call_expression" }] } }).find(node => {
+      if (node.kind() !== "call_expression") return stringValue(node.field("source")) === "botid/next/config";
+      const callee = node.field("function")?.text();
+      return (callee === "require" || callee === "import") &&
+        stringValue(node.field("arguments")?.children().find(arg => arg.isNamed() && arg.kind() !== "comment")) === "botid/next/config";
     });
     // This package installs Next-specific BotID request handling. Keeping checkBotId()
     // and the client SDK without that handling does not preserve the integration.
     if (integration)
       throw new Error(`${configFile}:${integration.range().start.line + 1}: BotID's Next.js config integration has no supported TanStack Start equivalent. Nothing was written: the migration cannot preserve this protection`);
+    const sentry = unreadSentryWrapper(root);
+    if (sentry)
+      throw new Error(`${configFile}:${sentry.range().start.line + 1}: withSentryConfig has options outside the proved build-only subset (including any active tunnelRoute). Nothing was written: the migration cannot verify and retain its request integration`);
   }
   const uncertain = pageExtensionsUnknown ?? pageExtensionsAssumed;
   const expected = (names: readonly string[], what: string): string | null => {

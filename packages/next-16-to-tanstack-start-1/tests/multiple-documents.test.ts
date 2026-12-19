@@ -37,6 +37,15 @@ test("multiple documents refuse unproved request policy, URL collision, dependen
     [{ "app/(home)/layout.tsx": `import "./global.css";\n${layout("en")}`, "app/(home)/global.css": "p { color: red; }" }, /without a document-safe proof/],
     [{ "app/(home)/page.tsx": `import Link from "next/link"; export default function Page() { const path = "/"; return <Link href={path}>Home</Link>; }` }, /without a document-safe proof/],
     [{ "app/(home)/layout.tsx": `export default function Layout({ children }) { if (!children) return null; return <html lang="en"><body>{children}</body></html>; }` }, /not an unconditional literal/],
+    [{ "app/(store)/store/[item]/layout.tsx": `export default async function Layout({ children, params }) {
+      const { item } = await params;
+      return <html lang={item}><body>{children}</body></html>;
+    }` }, /not an unconditional literal/],
+    [{ "app/(store)/store/[item]/layout.tsx": `import { redirect } from "next/navigation";
+    export default async function Layout({ children }) {
+      if (!(await getSession())) redirect("/sign-in");
+      return <html lang="fr"><body>{children}</body></html>;
+    }` }, /not an unconditional literal/],
     [{ "app/page.tsx": 'export default function Page() { return null; }' }, /does not have a proven document/],
   ] as const;
   for (const [extra, message] of rejected) {

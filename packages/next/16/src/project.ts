@@ -104,12 +104,14 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
       : "cannot prove pageExtensions: the config contains an escaped name or unreadable syntax");
   // A plugin the config is wrapped in runs last: one whose code can set pageExtensions decides them.
   const line = config.node.range().start.line + 1;
+  let allReadOnly = config.wrappers.length > 0;
   for (const wrapper of config.wrappers) {
     const found = wrapperPageExtensions(root, file, wrapper);
     if (found.sets) {
       wrapperUnknown ??= unknownFact(file, line, found.why);
       break;
     }
+    if (!found.readOnly) allReadOnly = false;
     if (found.uninstalled && !assumed) assumed = unknownFact(file, line, `${wrapper} (from ${found.uninstalled}, not installed, or a symlink the migration doesn't follow) wasn't read`);
   }
   const option = configOptionOf(config, "pageExtensions");
@@ -123,8 +125,8 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
   if (option && (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0))) {
     return result(wrapperUnknown ?? unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
   }
-  if (!config.wrappers.length && !wrapperUnknown) {
-    const unproved = configProofProblem(root, undefined, requireProof);
+  if ((!config.wrappers.length || allReadOnly) && !wrapperUnknown) {
+    const unproved = configProofProblem(root, undefined, requireProof, allReadOnly);
     if (unproved) wrapperUnknown = unknownFact(file, unproved.range().start.line + 1,
       "cannot prove pageExtensions: an unproved statement, expression or config reference may change them");
   }

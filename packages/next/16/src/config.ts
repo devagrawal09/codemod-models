@@ -405,7 +405,50 @@ export function opaqueConfigSyntax(root: SgNode): SgNode | undefined {
  * proved bindings, or functions with a proved body. Imported modules are proved too.
  * Unknown is deliberately cheap: only convention discovery cares about this proof.
  */
-export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]), requireProof?: ConfigRequire | null): SgNode | null {
+function sentryBindings(root: SgNode): Set<string> {
+  return new Set(named(root).flatMap(statement => {
+    if (statement.kind() !== "import_statement" || stringValue(statement.field("source")) !== "@sentry/nextjs" ||
+      statement.children().some(node => node.kind() === "type")) return [];
+    return statement.findAll({ rule: { kind: "import_specifier" } }).flatMap(spec => {
+      const local = identifierName(spec.field("alias") ?? spec.field("name"));
+      return local && identifierName(spec.field("name")) === "withSentryConfig" && !hasTypeModifier(spec) ? [local] : [];
+    });
+  }));
+}
+
+const SENTRY_BUILD_OPTIONS = new Set(["org", "project", "silent", "widenClientFileUpload", "authToken", "tunnelRoute"]);
+function simpleEnvChoice(node: SgNode): boolean {
+  return /^(?:!\s*)?process\.env\.[A-Z_][A-Z0-9_]*(?:\s*(?:===|!==)\s*(?:["'][\w-]+["']|true|false))?$/.test(node.text().trim());
+}
+function sentryOptionsReadOnly(call: SgNode): boolean {
+  const argsNode = call.field("arguments");
+  const [config, ...options] = argsNode ? named(argsNode).filter(node => node.kind() !== "comment") : [];
+  if (!config || options.length > 2) return false;
+  for (const option of options) {
+    if (option.kind() !== "object") return false;
+    for (const member of named(option)) {
+      if (member.kind() === "comment") continue;
+      const key = propertyName(member.field("key"));
+      const value = member.field("value");
+      if (member.kind() !== "pair" || !key || !SENTRY_BUILD_OPTIONS.has(key) || !value) return false;
+      if (key === "tunnelRoute" ? value.kind() !== "false" : literalValue(value) === undefined && !simpleEnvChoice(value)) return false;
+    }
+  }
+  return true;
+}
+
+/** Refuse effectful/unproved options on a bound Next Sentry wrapper instead of dropping its request integration. */
+export function unreadSentryWrapper(root: SgNode): SgNode | undefined {
+  const bindings = sentryBindings(root);
+  if (!bindings.size) return;
+  return root.findAll({ rule: { kind: "call_expression" } }).find(call => {
+    const callee = identifierName(call.field("function"));
+    return callee !== null && bindings.has(callee) && !sentryOptionsReadOnly(call);
+  });
+}
+
+export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]), requireProof?: ConfigRequire | null, readWrappers = false): SgNode | null {
+  const sentry = readWrappers ? sentryBindings(root) : new Set<string>();
   const opaque = opaqueConfigSyntax(root);
   if (opaque) return opaque;
   const scopeProblem = configScopeProblem(root, requireProof);
@@ -459,6 +502,21 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
   const expression = (node: SgNode, scope: Scope): boolean => {
     if (jsonRead(node)) return true;
     switch (node.kind()) {
+      case "ternary_expression": {
+        if (!sentry.size) return fail(node);
+        const condition = node.field("condition");
+        const yes = node.field("consequence");
+        const no = node.field("alternative");
+        return !!condition && !!yes && !!no && (simpleEnvChoice(condition) || expression(condition, scope)) &&
+          expression(yes, scope) && expression(no, scope) || fail(node);
+      }
+      case "call_expression": {
+        const name = identifierName(node.field("function"));
+        const args = node.field("arguments");
+        const value = args && named(args).find(arg => arg.kind() !== "comment");
+        return !!name && sentry.has(name) && scope.has(name) && sentryOptionsReadOnly(node) &&
+          !!value && expression(value, scope) || fail(node);
+      }
       case "identifier":
       case "shorthand_property_identifier":
         return scope.has(identifierName(node)!) || identifierName(node) === "undefined" || fail(node);
@@ -513,6 +571,13 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     if (child.kind() === "function_declaration" && callable(child, scope) && bind(scope, child.field("name"))) continue;
     if (child.kind() === "import_statement") {
       if (requireProof?.imported.equals(child)) continue;
+      const imports = named(child).find(node => node.kind() === "import_clause");
+      if (sentry.size && imports && stringValue(child.field("source")) === "@sentry/nextjs" &&
+          child.findAll({ rule: { kind: "import_specifier" } }).every(spec =>
+            sentry.has(identifierName(spec.field("alias") ?? spec.field("name")) ?? "") || hasTypeModifier(spec))) {
+        for (const spec of child.findAll({ rule: { kind: "import_specifier" } })) bind(scope, spec.field("alias") ?? spec.field("name"));
+        continue;
+      }
       const clause = named(child).find(node => node.kind() === "import_clause");
       const binding = clause && named(clause).length === 1 ? named(clause)[0] : null;
       const request = stringValue(child.field("source"));
@@ -637,13 +702,14 @@ function requiredSpecifier(node: SgNode | null): string | null {
 
 export type WrapperExtensions =
   | { sets: true; why: string }
-  | { sets: false; uninstalled?: string };
+  | { sets: false; uninstalled?: string; readOnly?: boolean };
 
 /**
  * Wrappers can change pageExtensions after the inner config is read. Resolve import/require for the
  * diagnostic, not to prove the option is unchanged: even readable code can delegate or use computed keys.
  */
 export function wrapperPageExtensions(root: SgNode, file: string, wrapper: string): WrapperExtensions {
+  if (sentryBindings(root).has(wrapper) && !unreadSentryWrapper(root)) return { sets: false, readOnly: true };
   // A plugin written inline: require("x")(options)(config).
   const inline = /^require\s*\(\s*(["'`])([^"'`]+)\1\s*\)/.exec(wrapper)?.[2] ?? null;
   let name = inline ? "" : /^[A-Za-z_$][\w$]*/.exec(wrapper)?.[0] ?? "";
