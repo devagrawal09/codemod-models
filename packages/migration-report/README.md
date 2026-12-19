@@ -1,50 +1,40 @@
-# Migration report contract v1
+# Migration report v2
 
-The report is a deterministic readiness record, not an automatic parity claim. All
-four workflows use the same package and keep their existing protection checks.
-It never embeds environment values, private data, untranslated copy, raw shell
-output, or input source fragments. Producers use bounded, check-owned messages.
+The plain JSON and Markdown record observations and options. Options are listed
+in a stable lexical order for diffs, not ranked. No workflow skills, MCP, boot
+recipes, generated verification scripts or URL inventories are part of v2.
+A route may appear in an issue location when its ownership is known.
 
-- `schemaVersion`: `"1.0"`.
-- `workflow`: stable workflow package name.
-- `status`: `"refused"` writes no app sources; `"planned"` is a read-only result;
-  `"migrated"` means the source commit stage completed, **not** that all builds,
-  tests or behavior comparisons passed.
-- `issues`: one sorted entry per stable check id, not a hash of the diagnostic
-  message. Each includes `bucket` (owner action, generic gap, or known difference),
-  `severity`, sorted `locations`, `done`, `next`, and `verify`.
-  App-specific entries supply `appChange`: the source shape to produce, not
-  manual edits to migrated output. Generic gaps supply `workflowChange`: step,
-  package-relative file and extension point, model and fact, source recognition,
-  target emission, parity/refusal rule, fixture and test gates. Where both
-  approaches work, include both and a `smallerChange` recommendation.
-  Each entry ends with `rerun: {supported, instructions}` distinguishing a safe
-  replan on unchanged source, incremental resume, and a required source replay.
-- `routes`: proved route patterns, repo-relative source paths and sample URLs.
-  A dynamic route's `codemod-sample` is synthetic; replace it with a comparable
-  fixture ID where required. Unknown routing or required data is not fabricated.
-- `checks`: graded independently where their prerequisites exist. An
-  `unavailable` check names the missing prerequisite so absence is not mistaken
-  for a pass. Filesystem guards, unsupported transports or missing models may
-  legitimately make downstream checks unavailable.
+- `schemaVersion: "2.0"`, `workflow`, and `status`: `refused`, `planned`, or
+  `migrated`. A refusal writes nothing into the app unless the user explicitly
+  requested a fresh JSON sidecar. A migration status does not claim native
+  build, test or runtime parity.
+- Optional `source`: a recorded pre-migration Git commit, a relative marker
+  path, or both. Never invent a commit or pass a machine-specific checkout path.
+- `issues`: stable kind ID, bucket, severity, sorted source/route locations,
+  and `done` stating what actually occurred. Different observations of the same
+  stable kind retain all their locations and distinct options.
+- `options`: an unranked array of `{kind, what, where, tradeoffs}`. Source app
+  edits, workflow forks, and factual parameters describe actual scope, behavior
+  at risk, and implementation size where known. An absent equivalent does not
+  become an option to remove protection. Factual parameters confirm properties
+  the workflow cannot observe, not permission to discard behavior.
+- `verify`: checks pertinent to the actual issue, not a route sweep.
+- `rerun.behavior`: what rerunning does, including when a marker prevents
+  replanning, whether later output edits are retained, and what regeneration
+  from original source replaces. On successful migration with leftovers,
+  describe both source/fork regeneration and editing migrated output, without
+  recommending one. Include the known source commit or marker in that guidance.
+- `checks`: independent check outcomes, including missing prerequisites as
+  `unavailable`. No phantom passes after a preflight refusal.
 
-Adapters own the facts and explicitly record unmapped checks; the shared module
-does not infer a security classification from a free-text message. No generated
-copy/body, environment variables, clock, absolute environment path or random ID
-goes in the report. Positive reports ship alongside each workflow's marker.
-Explicit report destinations are additive JSON sidecars, not permission to
-overwrite code or an existing file. Adapters must check physical containment and
-existing-file collisions in their workflow context. A refused migration may only
-write the explicitly requested report, never app sources.
+Source changes and scheduler/engine behavior are not inferred from exception
+text. Adapters own check facts, map only known source shapes, and filter source
+text, environment values, credentials and raw process output. The explicit
+report path is for a fresh relative JSON artifact; the adapter checks collisions
+and uses physical workspace containment enforced by the engine.
 
-Run the bundled probe with the JSON report and the two loopback origins:
-
-```sh
-node probe.mjs report.json http://127.0.0.1:3000 http://127.0.0.1:3001
-```
-
-Use paired builds with the same fixture data and environment. The probe reports
-ordered HTTP hops, Location and Content-Type, final title, and a body digest.
-Unmodeled differences still require review; synthetic URL parity cannot prove
-authenticated flows, data equality for unknown IDs, browser hydration, or cache
-timing. Keep raw captures local and analyze any reported body mismatch.
+`workflowOption` converts a known extension point to neutral prose for
+`options`. Extensions refer to the workflow's `EXTENDING.md`; the manifest,
+framework facts, fixture, and validation gates remain in their own packages.
+The report does not draft repros or write to an upstream repository.

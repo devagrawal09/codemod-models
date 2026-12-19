@@ -1,9 +1,8 @@
-export { probeScript } from "./probe.generated.ts";
-
 export type Status = "refused" | "migrated" | "planned";
 export type Bucket = "app-specific" | "not-yet-supported" | "verify";
 export type Severity = "blocks-migration" | "breaks-build" | "changes-behavior" | "review";
 export type Location = { file: string; line?: number; route?: string };
+export type Option = { kind: "app" | "workflow" | "param"; what: string; where: string; tradeoffs: string[] };
 export type WorkflowChange = {
   step: string;
   file: string;
@@ -22,24 +21,17 @@ export type Issue = {
   severity: Severity;
   locations: Location[];
   done: string;
-  next: string;
+  options: Option[];
   verify: string;
-  appChange?: string;
-  workflowChange?: WorkflowChange;
-  smallerChange?: "app" | "workflow";
-  rerunInstructions?: string;
-  rerun: boolean;
+  rerun: { behavior: string };
 };
-export type ReportIssue = Omit<Issue, "rerun" | "rerunInstructions"> & {
-  rerun: { supported: boolean; instructions: string };
-};
-export type Route = { route: string; locations?: string[]; samples: string[] };
 export type Check = { id: string; status: "passed" | "failed" | "unavailable"; reason?: string };
+export type Source = { marker?: string; commit?: string };
 export type ReportInput = {
   workflow: string;
   status: Status;
   issues: readonly Issue[];
-  routes?: readonly Route[];
+  source?: Source;
   checks?: readonly Check[];
 };
 const severities = ["blocks-migration", "breaks-build", "changes-behavior", "review"] as const;
@@ -56,117 +48,99 @@ export function reportDestination(path: unknown): string | null {
   return typeof path === "string" && relativeFile(path) && /(?:^|\/)\.?[^/]+\.json$/i.test(path)
     && !pathParts(path).some(part => part === ".git" || part === "node_modules") ? path : null;
 }
-export function isProbeSample(sample: string): boolean {
-  return sample.startsWith("/") && !sample.startsWith("//") && !/[\\#?\u0000-\u0020]/.test(sample) &&
-    !sample.split("/").some(part => /^(?:(?:%2e)|\.){1,2}$/i.test(part));
+/** Preserve a proved extension location and its acceptance constraints as facts. */
+export function workflowOption(change: WorkflowChange): Option {
+  return {
+    kind: "workflow",
+    what: `Recognize: ${change.recognize} Target: ${change.emit}`,
+    where: `EXTENDING.md → ${change.step} → ${change.file} (${change.extensionPoint}); model ${change.model}: ${change.fact}`,
+    tradeoffs: [
+      `Parity boundary: ${change.parity}`,
+      `Scope of proof: ${change.fixture}`,
+      ...change.gates.map(gate => `Gate: ${gate}`),
+    ],
+  };
 }
-/** A synthetic URL is a starting point, not proof that the app has data at that URL. */
-export function sampleRoute(pattern: string): string[] {
-  const sample = pattern.split("/").map((segment, i) => {
-    if (!i) return segment;
-    if (/^\[\[\.\.\.[\w-]+\]\]$/.test(segment) || /^:[\w-]+[?*]$/.test(segment)) return null;
-    if (/^\[(?:\.\.\.)?[\w-]+\]$/.test(segment) || /^:[\w-]+[+]?$/i.test(segment) ||
-      /^\$[\w-]*$/.test(segment) || segment === "*") return "codemod-sample";
-    return segment;
-  }).filter(segment => segment !== null).join("/") || "/";
-  return isProbeSample(sample) && !/[{}:[\]*$]/.test(sample) ? [sample] : [];
-}
-/** Only pass safe messages and relative paths from a known check. Never pass raw process output or env. */
+/** Inputs are curated facts from the adapter. Do not pass raw shell output, env, or copied source. */
 export function buildReport(input: ReportInput) {
-  const issueGroups = new Map<string, Issue[]>();
+  const groups = new Map<string, Issue[]>();
   for (const issue of input.issues) {
-    const existing = issueGroups.get(issue.id) ?? [];
-    existing.push(issue);
-    issueGroups.set(issue.id, existing);
+    const found = groups.get(issue.id) ?? [];
+    found.push(issue);
+    groups.set(issue.id, found);
   }
-  const issues = [...issueGroups.entries()].sort(([a], [b]) => cmp(a, b)).map(([id, group]): ReportIssue => {
-    const worst = group.reduce<number>((current, item) => Math.min(current, severities.indexOf(item.severity)), severities.length);
+  const issues = [...groups.entries()].sort(([a], [b]) => cmp(a, b)).map(([id, group]): Issue => {
+    const worst = group.reduce<number>((current, issue) => Math.min(current, severities.indexOf(issue.severity)), severities.length);
     const buckets: readonly Bucket[] = ["app-specific", "not-yet-supported", "verify"];
     const bucket = buckets.find(value => group.some(item => item.bucket === value)) ?? "verify";
-    const occurrences = new Map<string, Location>();
-    for (const issue of group) for (const loc of issue.locations) {
-      if (!relativeFile(loc.file)) continue;
-      const location: Location = { file: loc.file };
-      if (loc.line && Number.isSafeInteger(loc.line) && loc.line > 0) location.line = loc.line;
-      if (loc.route) location.route = clean(loc.route);
-      occurrences.set(JSON.stringify(location), location);
+    const locations = new Map<string, Location>();
+    const options = new Map<string, Option>();
+    for (const issue of group) {
+      for (const loc of issue.locations) {
+        if (!relativeFile(loc.file)) continue;
+        const location: Location = { file: loc.file };
+        if (loc.line && Number.isSafeInteger(loc.line) && loc.line > 0) location.line = loc.line;
+        if (loc.route) location.route = clean(loc.route);
+        locations.set(JSON.stringify(location), location);
+      }
+      for (const option of issue.options) {
+        if (!["app", "workflow", "param"].includes(option.kind)) continue;
+        const what = clean(option.what), where = clean(option.where);
+        if (!what || !where) continue;
+        const key = JSON.stringify([option.kind, what, where]);
+        options.set(key, { kind: option.kind, what, where, tradeoffs: distinct([
+          ...(options.get(key)?.tradeoffs ?? []), ...option.tradeoffs.map(clean).filter(Boolean),
+        ]) });
+      }
     }
-    const describe = (key: "done" | "next" | "verify") => distinct(group.map(item => clean(item[key])).filter(Boolean)).join("\n");
-    const appChange = distinct(group.map(item => clean(item.appChange ?? "")).filter(Boolean)).join("\n");
-    const workflowPlans = group.flatMap(item => item.workflowChange ? [item.workflowChange] : []);
-    const merge = (key: Exclude<keyof WorkflowChange, "gates">) =>
-      distinct(workflowPlans.map(plan => clean(plan[key])).filter(Boolean)).join("\n");
-    const smaller = distinct(group.flatMap(item => item.smallerChange ? [item.smallerChange] : []))[0];
-    const recommendations = group.flatMap(item => item.smallerChange ? [item.smallerChange] : []);
-    const rerun = group.every(item => item.rerun);
-    const instructions = distinct(group.map(item => clean(item.rerunInstructions ?? "")).filter(Boolean)).join("\n");
+    const text = (key: "done" | "verify") => distinct(group.map(issue => clean(issue[key])).filter(Boolean)).join("\n");
     return {
       id, bucket, severity: severities[worst] ?? "review",
-      locations: [...occurrences.values()].sort((a, b) => cmp(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0) || cmp(a.route ?? "", b.route ?? "")),
-      done: describe("done"), next: describe("next"), verify: describe("verify"),
-      ...(appChange ? { appChange } : {}),
-      ...(workflowPlans.length ? { workflowChange: {
-        step: merge("step"), file: merge("file"), extensionPoint: merge("extensionPoint"),
-        model: merge("model"), fact: merge("fact"), recognize: merge("recognize"), emit: merge("emit"),
-        parity: merge("parity"), fixture: merge("fixture"),
-        gates: distinct(workflowPlans.flatMap(plan => plan.gates.map(clean).filter(Boolean))),
-      } } : {}),
-      ...(appChange && workflowPlans.length && (smaller === "app" || smaller === "workflow") &&
-          recommendations.every(item => item === smaller) ? { smallerChange: smaller } : {}),
-      rerun: {
-        supported: rerun,
-        instructions: instructions || (input.status === "refused"
-          ? "Apply the stated change to the source app or workflow, then run the same workflow again. A refusal has applied no source edits."
-          : rerun ? "Re-run the workflow in its documented resume or idempotent mode, not by editing generated files."
-          : "Do not hand-edit generated files. Re-run the patched workflow on the original source when the existing migration does not support incremental resume."),
-      },
+      locations: [...locations.values()].sort((a, b) => cmp(a.file, b.file) || (a.line ?? 0) - (b.line ?? 0) || cmp(a.route ?? "", b.route ?? "")),
+      done: text("done"),
+      // Alphabetical order is for stable diffs, not a preference or ranking.
+      options: [...options.entries()].sort(([a], [b]) => cmp(a, b)).map(([, option]) => option),
+      verify: text("verify"),
+      rerun: { behavior: distinct(group.map(issue => clean(issue.rerun.behavior)).filter(Boolean)).join("\n") },
     };
   });
-  const routeGroups = new Map<string, Route>();
-  for (const entry of input.routes ?? []) {
-    const route = clean(entry.route);
-    const prior = routeGroups.get(route);
-    routeGroups.set(route, {
-      route,
-      locations: distinct([...(prior?.locations ?? []), ...(entry.locations ?? []).filter(relativeFile)]),
-      samples: distinct([...(prior?.samples ?? []), ...entry.samples.filter(isProbeSample)]),
-    });
-  }
   const checks = (input.checks ?? []).map(item => ({ id: item.id, status: item.status, ...(item.reason ? { reason: clean(item.reason) } : {}) }));
+  const source: Source = {};
+  if (input.source?.marker && relativeFile(input.source.marker)) source.marker = input.source.marker;
+  if (input.source?.commit && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.source.commit)) source.commit = input.source.commit;
   return {
-    schemaVersion: "1.0" as const, workflow: input.workflow, status: input.status, issues,
-    routes: [...routeGroups.values()].sort((a, b) => cmp(a.route, b.route)),
+    schemaVersion: "2.0" as const, workflow: input.workflow, status: input.status,
+    ...(source.marker || source.commit ? { source } : {}),
+    issues,
     checks: [...new Map(checks.map(item => [JSON.stringify(item), item])).values()]
       .sort((a, b) => cmp(a.id, b.id) || cmp(a.status, b.status) || cmp(a.reason ?? "", b.reason ?? "")),
   };
 }
 export type MigrationReport = ReturnType<typeof buildReport>;
 export function renderReport(report: MigrationReport): string {
-  const markdown = (value: string) => clean(value).replace(/[&<>`]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "`": "&#96;" })[char] ?? char);
-  const lines = [
-    "# Migration report",
-    "",
-    `**${markdown(report.workflow)}**: ${report.status}. ${report.issues.length} issue kinds; ${report.routes.length} route patterns.`,
-    "",
-  ];
+  const md = (value: string) => clean(value).replace(/[&<>`]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "`": "&#96;" })[char] ?? char);
+  const lines = ["# Migration report", "",
+    `**${md(report.workflow)}**: ${report.status}. ${report.issues.length} issue kinds.`, ""];
+  if (report.source?.commit) lines.push(`Source commit: \`${report.source.commit}\`.`, "");
+  if (report.source?.marker) lines.push(`Marker: \`${md(report.source.marker)}\`.`, "");
   for (const severity of severities) {
     const issues = report.issues.filter(issue => issue.severity === severity);
     if (!issues.length) continue;
     lines.push(`## ${severity}`, "");
     for (const issue of issues) {
-      const first = issue.locations[0];
-      const where = first ? `; first: \`${markdown(first.file)}${first.line ? ":" + first.line : ""}\`` : "";
-      lines.push(`- **${markdown(issue.id)}** (${issue.bucket}, ${issue.locations.length} locations${where}): ${markdown(issue.next)}`);
+      lines.push(`- **${md(issue.id)}** (${issue.bucket}; ${issue.locations.length} locations). ${md(issue.done)}`);
+      for (const option of issue.options) lines.push(`  - **${option.kind}**: ${md(option.what)} Where: ${md(option.where)}${option.tradeoffs.length ? ` Tradeoffs: ${md(option.tradeoffs.join("; "))}` : ""}`);
+      if (issue.verify) lines.push(`  - Verification: ${md(issue.verify)}`);
+      if (issue.rerun.behavior) lines.push(`  - Rerun: ${md(issue.rerun.behavior)}`);
     }
     lines.push("");
   }
   const unavailable = report.checks.filter(check => check.status === "unavailable");
   if (unavailable.length) {
     lines.push("## Checks not run", "");
-    for (const check of unavailable) lines.push(`- ${markdown(check.id)}: ${markdown(check.reason ?? "Missing prerequisite.")}`);
+    for (const check of unavailable) lines.push(`- ${md(check.id)}: ${md(check.reason ?? "Prerequisite unavailable.")}`);
     lines.push("");
   }
-  lines.push("See `report.json` for every location, completed work, and verification steps.",
-    "", "Compare running source and target builds with `node probe.mjs report.json http://127.0.0.1:3000 http://127.0.0.1:3001`.", "");
+  lines.push("See `report.json` for the complete locations and check results.", "");
   return lines.join("\n");
 }
