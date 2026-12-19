@@ -7,13 +7,13 @@ type Rules = RequestPipeline.HeaderRules;
 export type PublicMimeProfile = "next-send-html-js";
 
 /** Restore the proven send defaults on an owned static file, not a response from app code or a rewrite rule. */
-export function applyNextStaticMime(headers: Headers, profile?: PublicMimeProfile): void {
+export function applyNextStaticMime(headers: Headers, pathname: string, profile?: PublicMimeProfile): void {
   if (profile !== "next-send-html-js") return;
   const value = headers.get("content-type");
   if (value === null) return;
-  if (/^text\/html(?:;\s*charset=utf-8)?$/i.test(value))
+  if (/\.html$/i.test(pathname) && /^text\/html(?:;\s*charset=utf-8)?$/i.test(value))
     headers.set("content-type", "text/html; charset=UTF-8");
-  else if (/^(?:text|application)\/javascript(?:;\s*charset=utf-8)?$/i.test(value))
+  else if (/\.js$/i.test(pathname) && /^(?:text|application)\/javascript(?:;\s*charset=utf-8)?$/i.test(value))
     headers.set("content-type", "application/javascript; charset=UTF-8");
 }
 type Middleware = (this: unknown, event: StaticEvent, ...rest: unknown[]) => unknown;
@@ -267,6 +267,7 @@ export function wrapStaticHandler(
   onError: (error: unknown) => void = () => {},
   failed?: () => Response,
   publicMime?: PublicMimeProfile,
+  buildAssetsPath?: string,
 ): Middleware {
   return function nextToStartStaticHeaders(this: unknown, event: StaticEvent, ...rest: unknown[]) {
     const explicitContentType = event.res.headers.has("content-type");
@@ -275,7 +276,10 @@ export function wrapStaticHandler(
       const status = event.res.status ?? 200;
       const headers = event.res.headers;
       let body = result;
-      if (!explicitContentType && (status === 200 || status === 206)) applyNextStaticMime(headers, publicMime);
+      if (publicMime && !explicitContentType && (status === 200 || status === 206)) {
+        const pathname = new URL(event.req.url).pathname;
+        if (!buildAssetsPath || !pathname.startsWith(buildAssetsPath)) applyNextStaticMime(headers, pathname, publicMime);
+      }
       if (status === 200 || status === 304) headers.set("accept-ranges", "bytes");
       if (status === 200 && isByteRangeRequest(event.req)) {
         const bytes = bytesOf(result);
@@ -341,6 +345,7 @@ export function installStaticHeaders(
   filesServedElsewhere = false,
   entry = "src/start/static-headers-entry.ts",
   publicMime?: PublicMimeProfile,
+  buildAssetsPath = "/assets/",
 ): StaticHeadersInstall {
   // vite dev serves public files itself (static-headers-dev.ts).
   if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV === true) return "dev";
@@ -362,6 +367,6 @@ export function installStaticHeaders(
   const report = (error: unknown) => {
     if (error instanceof HeaderRuleError) reportHeaderRule(error);
   };
-  middleware[index] = wrapStaticHandler(staticHandler as Middleware, (request) => (rules.length === 0 ? new Headers() : staticFileHeadersFrom(rules, request, config)), applyStaticHeaders, report, ruleErrorResponse, publicMime);
+  middleware[index] = wrapStaticHandler(staticHandler as Middleware, (request) => (rules.length === 0 ? new Headers() : staticFileHeadersFrom(rules, request, config)), applyStaticHeaders, report, ruleErrorResponse, publicMime, (config.basePath ?? "") + buildAssetsPath);
   return "wrapped";
 }
