@@ -24,6 +24,7 @@ import {
   staticProxyEntryText,
   viteConfigText,
 } from "./build-templates.ts";
+import type { PublicMimeProfile } from "./build-templates.ts";
 import {
   STATIC_EXPORT_GAP,
   allowedOriginsFlag,
@@ -56,6 +57,7 @@ export function checkConventionFilesMoved(
   app: ConventionApp,
   changes: readonly CommitChange[],
   physical: string | undefined,
+  publicMime?: PublicMimeProfile,
 ): { checked: string[] } {
   const { proxy, hook } = expectedConventions(app, physical);
   const inherited = app.inheritedConfigFile;
@@ -106,7 +108,7 @@ export function checkConventionFilesMoved(
       !importsFrom(server, "./start/proxy-pipeline", "{ pipeline }") && "server entry import",
       !server?.find("return runNextPipeline(request, { ...pipeline, configPageRouter }, $NEXT);") && "server entry call",
       !importsFrom(staticEntry, "./proxy-pipeline", "{ pipeline }") && "public-file guard import",
-      !staticEntry?.find(staticProxyCallText(publicMimeProfile(app.dir))) && "public-file guard call",
+      !staticEntry?.find(staticProxyCallText(publicMime)) && "public-file guard call",
       !hasPlugin(`${STAND_INS_DIR}/static-proxy-entry.ts`) && "Nitro registration",
     ].filter(Boolean);
     if (missing.length)
@@ -275,27 +277,6 @@ function sharedActionFlags(proxyText: string | null, pages: Record<string, strin
     }));
 }
 
-// Published Next versions with the same observed public HTML/JS send defaults.
-// Read the installed copy selected by this app (including npm/pnpm hoists),
-// not a package.json range or the migration's own development dependency.
-function publicMimeProfile(appDir: string): "next-send-html-js" | undefined {
-  for (let dir = appDir === "." ? "" : appDir; ; dir = dir.split("/").slice(0, -1).join("/")) {
-    const path = `${dir ? dir + "/" : ""}node_modules/next/package.json`;
-    try {
-      if (files.exists(path)) {
-        const metadata = JSON.parse(files.read(path)) as { name?: unknown; version?: unknown } | null;
-        if (metadata?.name === "next" &&
-            (metadata.version === "16.2.0" || metadata.version === "16.3.8" || metadata.version === "16.4.6"))
-          return "next-send-html-js";
-        return undefined;
-      }
-    } catch {
-      return undefined;
-    }
-    if (!dir) return undefined;
-  }
-}
-
 export function buildSetup(
   app: NextApp,
   code: AppCode,
@@ -306,6 +287,7 @@ export function buildSetup(
   tsconfigPaths: Readonly<Record<string, readonly string[]>> = {},
   fumadocsVite: FumadocsViteEntry = "unverified",
   confirmServerOutput = false,
+  mimeProfile?: PublicMimeProfile,
 ): Written & BuildSetup {
   const { instrumentationFile } = inventory;
   if (instrumentationFile && /\.tsx?$/.test(instrumentationFile)) {
@@ -446,7 +428,6 @@ export function buildSetup(
     written.push(entry);
   }
   const boundary = proxyFile ? next().proxyModule(at(proxyFile)) : null;
-  const mimeProfile = publicMimeProfile(app.dir);
   changes.push(
     createFile(
       viteConfig,

@@ -1178,7 +1178,7 @@ function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string
   return out;
 }
 
-type PublicMimeProfile = "next-send-html-js";
+export type PublicMimeProfile = "next-send-html-js";
 
 export const staticProxyCallText = (publicMime?: PublicMimeProfile) =>
   `export default staticProxy(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere${publicMime ? ", " + JSON.stringify(publicMime) : ""});`;

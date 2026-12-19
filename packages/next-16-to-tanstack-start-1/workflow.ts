@@ -93,6 +93,7 @@ import { checkConfig, rootFormatter } from "./migration/finalize.ts";
 import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
 import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written.ts";
 import { createFile, files } from "codemod/files";
+import { NEXT_PUBLIC_MIME_PROBE } from "./migration/public-mime-entry.ts";
 import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
 
@@ -308,11 +309,18 @@ export default async function nextToTanStackStart({
   const observed = fumadocsEntry?.stdout?.trim();
   const fumadocsVite = observed === "named" || observed === "legacy-default" ? observed : "unverified";
 
+  const appDepth = app.dir === "." ? 0 : app.dir.split("/").filter(Boolean).length;
+  const publicMimeProbe = await step(
+    "Read the selected app's installed Next public-file MIME profile",
+    shell({ cwd: app.dir })`node --input-type=module -e ${NEXT_PUBLIC_MIME_PROBE} ${String(appDepth)}`,
+  );
+  const publicMime = publicMimeProbe.stdout?.trim() === "next-send-html-js" ? "next-send-html-js" : undefined;
+
   // BuildSetup describes the converted build and retains unsupported settings as flags.
   const setup: FromStep<Written & BuildSetup> = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
-        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true),
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true, publicMime),
   );
   if (setup.facts.staticExportLine !== undefined) {
     await step("Reject an unproved static-export deployment before writing", () => {
@@ -386,7 +394,7 @@ export default async function nextToTanStackStart({
     shell({ cwd: app.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${app.dir}`,
   );
   await step("Check the request boundary and instrumentation Next.js runs are both moved", () =>
-    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout));
+    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout, publicMime));
 
   // Capture a byte-clean Git baseline immediately before the (first) write. The
   // opt-in forbids installs/finalization and outside-app writes, including shared catalogs.
