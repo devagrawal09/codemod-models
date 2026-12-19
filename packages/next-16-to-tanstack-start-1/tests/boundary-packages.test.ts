@@ -69,10 +69,20 @@ async function gitFixture(files: Record<string, string>, app?: string, unreadabl
       // codemod/testing copies the tree first, which fails before the workflow starts.
       chmodSync(join(target, unreadable), 0);
       const cli = process.env.CODEMOD_BINARY ?? fileURLToPath(new URL("../../../node_modules/.bin/codemod", import.meta.url));
-      const stdout = execFileSync(cli, [
-        "workflow", "run", "-w", dirname(workflow), "-t", target, "--param", "install=false", "--param", "finalize=false",
-        "--allow-dirty", "--no-interactive", "--disable-analytics", "--format", "jsonl",
-      ], { encoding: "utf8" });
+      const cliHome = mkdtempSync(join(tmpdir(), "boundary-cli-home-"));
+      let stdout: string;
+      try {
+        stdout = execFileSync(cli, [
+          "workflow", "run", "-w", dirname(workflow), "-t", target, "--param", "install=false", "--param", "finalize=false",
+          "--allow-dirty", "--no-interactive", "--disable-analytics", "--format", "jsonl",
+        ], {
+          encoding: "utf8",
+          env: { ...process.env, HOME: cliHome, XDG_CONFIG_HOME: join(cliHome, "config"),
+            XDG_DATA_HOME: join(cliHome, "data"), XDG_CACHE_HOME: join(cliHome, "cache") },
+        });
+      } finally {
+        rmSync(cliHome, { recursive: true, force: true });
+      }
       const finished = stdout.trim().split("\n").map(line => JSON.parse(line)).find(event => event.event === "run_finished");
       assert.ok(finished?.output, stdout);
       const route = "src/routes/data/index.tsx";
@@ -200,7 +210,9 @@ for (const [reason, text] of [
     for (const kind of ["not-found", "loading", "error"])
       assert.ok(flagged.some(flag => flag.file === `app/data/${kind}.tsx` &&
         flag.why.includes(`kept Start's default ${kind} boundary because ${text === null ? "a root lockfile is missing" : "package-lock.json couldn't be read"}`)), JSON.stringify(flagged));
-    assert.match(summary.split("\n")[0]!, /1 safety check couldn't complete/);
+    const lines = summary.split("\n");
+    assert.match(lines[0]!, /^Report: /);
+    assert.match(lines.find(line => line.startsWith("Moved ")) ?? "", /1 safety check couldn't complete/);
   });
 }
 
