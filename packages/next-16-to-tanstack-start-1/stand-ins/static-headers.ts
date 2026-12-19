@@ -39,7 +39,7 @@ export default (
   app.fetch = (request) => {
     if ((request.method === "GET" || request.method === "HEAD") &&
         hiddenPublicFile(dir, base, new URL(request.url).pathname))
-      return Promise.resolve(hiddenPublicFileResponse());
+      return Promise.resolve(hiddenPublicFileResponse(isDev));
     return fetch(request);
   };
 });

@@ -113,7 +113,7 @@ export function viteConfigText({
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
     'import { runtimeEnvBuild } from "./src/start/runtime-env-build";',
-    ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : ['import { staticHeadersDev } from "./src/start/static-headers-dev";']),
+    ...(facts.proxyAssets ? ['import { staticProxyDev } from "./src/start/static-proxy-dev";'] : ['import { installDevPublicRange, staticHeadersDev } from "./src/start/static-headers-dev";']),
     'import { nextConfigAtBuild } from "./src/start/next-config-at-build";',
   ];
   const plugins = [
@@ -145,7 +145,7 @@ export function viteConfigText({
     ...(facts.workflow ? ["...workflowOnce()"] : []),
     "lazyRequireExternals()",
     "runtimeEnvBuild()",
-    `nitro({ wasm: false, ${facts.proxyAssets ? 'buildAssetsDir: "_next/static", ' : ""}traceDeps: workerPackageTraces, ${facts.runtimeFiles ? "hooks: { compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir) }, " : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
+    `nitro({ wasm: false, ${facts.proxyAssets ? 'buildAssetsDir: "_next/static", ' : ""}traceDeps: workerPackageTraces, ${!facts.proxyAssets || facts.runtimeFiles ? `hooks: { ${[!facts.proxyAssets && '"build:before": (nitro) => installDevPublicRange(nitro, fileURLToPath(new URL("./public", import.meta.url)), appConfig)', facts.runtimeFiles && "compiled: (nitro) => copyRuntimeFiles(nitro.options.output.dir)"].filter(Boolean).join(", ")} }, ` : ""}features: { fastResponse: false }, handlers: basePath ? [{ route: "", handler: "./${STAND_INS_DIR}/base-path-middleware.ts", middleware: true }] : []${facts.workflow ? ', workspaceDir: fileURLToPath(new URL(".", import.meta.url))' : ""}${nitroPlugins.length ? `, plugins: ${JSON.stringify(nitroPlugins.map((p) => `./${p}`))}` : ""} })`,
     "viteReact()",
     ...(usesBabel
       ? [

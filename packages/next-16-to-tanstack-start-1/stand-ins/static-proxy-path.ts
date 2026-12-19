@@ -62,8 +62,9 @@ export function hiddenPublicFile(dir: string, base: string, pathname: string): b
 
 /** Next.js 16.2's answer for a hidden public file (its error path): no bytes of the file. */
 export const hiddenPublicFileStatus = 500;
-export function hiddenPublicFileResponse(): Response {
-  return new Response(null, { status: hiddenPublicFileStatus, headers: { "cache-control": "no-store" } });
+export const devHiddenPublicFileStatus = 400;
+export function hiddenPublicFileResponse(dev = false): Response {
+  return new Response(null, { status: dev ? devHiddenPublicFileStatus : hiddenPublicFileStatus, headers: { "cache-control": "no-store" } });
 }
 
 /**

@@ -117,7 +117,7 @@ export default (
     const url = new URL(request.url);
     if (base && !url.pathname.startsWith(`${base}/`)) return;
     // A hidden file in public/ is never served, even as a rewrite destination: Next.js refuses it.
-    if (hiddenPublicFile(dir, base, url.pathname)) return hiddenPublicFileResponse();
+    if (hiddenPublicFile(dir, base, url.pathname)) return hiddenPublicFileResponse(isDev);
     if (isDev) {
       const asset = devAsset(url.pathname);
       if (asset === "noncanonical") return new Response(null, { status: 404 });
@@ -185,7 +185,7 @@ export default (
     const pathname = new URL(request.url).pathname;
     // A hidden public file goes through proxy.ts when the proxy covers it (as on Next.js); otherwise it
     // is refused here before either file server can answer with its bytes.
-    if (hiddenPublicFile(dir, base, pathname) && !needsProxy(pathname)) return hiddenPublicFileResponse();
+    if (hiddenPublicFile(dir, base, pathname) && !needsProxy(pathname)) return hiddenPublicFileResponse(isDev);
     const asset = isDev ? devAsset(pathname) : undefined;
     if (asset === "noncanonical") {
       // As below: a covered file's other spelling goes to its own (a disk-only difference such as case stays 404).
@@ -211,6 +211,6 @@ export default (
       needsProxy(new URL(next.url).pathname)
         ? new Response(null, { status: 404 })
         : continuePublicRequest(next, (continued) =>
-            hiddenPublicFile(dir, base, new URL(continued.url).pathname) ? hiddenPublicFileResponse() : fetch(continued)));
+            hiddenPublicFile(dir, base, new URL(continued.url).pathname) ? hiddenPublicFileResponse(isDev) : fetch(continued)));
   };
 });

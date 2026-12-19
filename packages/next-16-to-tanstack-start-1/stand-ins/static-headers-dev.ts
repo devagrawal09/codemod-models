@@ -9,7 +9,9 @@
 // headers() rules. Vite-served public files also use Next.js range handling.
 import { realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
-import { normalize, resolve, sep } from "node:path";
+import { extname, normalize, resolve, sep } from "node:path";
+import type { Nitro } from "nitro/types";
+import { staticMiddleware } from "srvx/static";
 import type { Plugin } from "vite";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as request from "./next/request.ts";
@@ -19,7 +21,7 @@ import * as publicPaths from "./static-proxy-path.ts";
 import * as staticRange from "./static-handler.ts";
 
 const { HeaderRuleError, mergeVary, reportHeaderRule, staticFileHeadersFrom, STATIC_FILE_HEADERS, STATIC_FILE_ONLY_HEADERS } = request;
-const { hiddenPublicFile, hiddenPublicFileStatus, hiddenPublicPath } = publicPaths;
+const { devPublicPath, hiddenPublicFile, devHiddenPublicFileStatus, hiddenPublicPath } = publicPaths;
 
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
 const contains = (dir: string, path: string) => path === dir || path.startsWith(dir.endsWith("/") ? dir : `${dir}/`);
@@ -216,7 +218,7 @@ export function staticHeadersDev(base: string): Plugin {
         if ((req.method === "GET" || req.method === "HEAD") && req.url) {
           const pathname = req.url.split(/[?#]/, 1)[0] ?? "";
           if (hiddenPublicFile(dir, base, pathname) || hiddenViaViteRoute(dir, base, pathname)) {
-            res.statusCode = hiddenPublicFileStatus;
+            res.statusCode = devHiddenPublicFileStatus;
             res.setHeader("cache-control", "no-store");
             res.end();
             return;
@@ -278,7 +280,7 @@ export function staticHeadersDev(base: string): Plugin {
           if (dir && (req.method === "GET" || req.method === "HEAD")) {
             const url = new URL((req as { originalUrl?: string }).originalUrl ?? req.url ?? "/", "http://localhost");
             if (hiddenPublicFile(dir, base, url.pathname)) {
-              res.statusCode = hiddenPublicFileStatus;
+              res.statusCode = devHiddenPublicFileStatus;
               res.setHeader("cache-control", "no-store");
               res.end();
               return;
@@ -289,4 +291,46 @@ export function staticHeadersDev(base: string): Plugin {
       };
     },
   };
+}
+
+
+// Nitro's Vite integration handles non-asset public URLs in its development
+// app, before they get to the Vite public middleware above. Add a range-only
+// handler immediately ahead of that public mount, after any existing dev
+// handlers. Leave any unproved precedence or app-level request rules alone.
+export function installDevPublicRange(nitro: Nitro, expectedDir: string, config: NextConfig) {
+  const options = nitro.options;
+  if (!options.dev || "headers" in config || "redirects" in config || "rewrites" in config ||
+      Object.keys(options.devProxy ?? {}).length || options.devHandlers.length ||
+      Object.keys(options.routeRules ?? {}).length || !options.publicAssets.length) return;
+  const mount = options.publicAssets[0]!;
+  if (mount.dir !== expectedDir || (mount.baseURL && mount.baseURL !== "/")) return;
+  const base = config.basePath ?? "";
+  if ((options.baseURL || "/").replace(/\/$/, "") !== base) return;
+  const serve = staticMiddleware({ dir: expectedDir, maxAge: 0, compress: false, encodings: false, ranges: false });
+  const missing = new Response(null, { status: 404 });
+  options.devHandlers.push({
+    middleware: true,
+    async handler(event) {
+      const original = event.req;
+      if ((original.method !== "GET" && original.method !== "HEAD") || !staticRange.isByteRangeRequest(original)) return;
+      const url = new URL(original.url);
+      if (url.search || hiddenPublicPath(url.pathname) || !extname(url.pathname)) return;
+      const candidate = devPublicPath(expectedDir, base, url.pathname);
+      if (!candidate || candidate === "noncanonical" || candidate.path !== candidate.file) return;
+      const local = url.pathname.slice(base.length);
+      // Do not run before Nitro/Vite internal underscore namespaces.
+      if (!/^\/(?:[A-Za-z0-9-][\w.-]*\/)*[A-Za-z0-9-][\w.-]*$/.test(local)) return;
+      const file = resolve(expectedDir, `.${local}`);
+      try {
+        if (realpathSync(file) !== file || !statSync(file).isFile()) return;
+      } catch { return; }
+      url.pathname = local;
+      const headers = new Headers(original.headers);
+      headers.delete("accept-encoding");
+      const identity = new Request(url, { method: original.method, headers, signal: original.signal });
+      const response = await serve(identity, () => missing);
+      if (response !== missing) return staticRange.withNextRange(original, response, "dev");
+    },
+  });
 }
