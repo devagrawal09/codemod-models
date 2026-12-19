@@ -160,6 +160,9 @@ async function withStubs<T>(dir: string, fn: () => Promise<T>): Promise<T> {
   const { fileURLToPath } = await import("node:url");
   const hooks = registerHooks({
     resolve(specifier, context, next) {
+      // Node's direct TS runner, unlike Vite, needs a file extension.
+      if (context.parentURL === pathToFileURL(join(dir, "src/start/instrumentation-entry.ts")).href &&
+          specifier === "../../instrumentation") return next(specifier + ".ts", context);
       if (/^[@a-z]/i.test(specifier) && !specifier.startsWith("node:") && context.parentURL?.startsWith("file:") && context.parentURL.includes(dir)) {
         const parent = readFileSync(fileURLToPath(context.parentURL), "utf8");
         const escaped = specifier.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");

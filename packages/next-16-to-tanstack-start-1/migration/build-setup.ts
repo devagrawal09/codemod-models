@@ -113,7 +113,7 @@ export function checkConventionFilesMoved(
     throw new Error("The migration planned a request boundary where Next.js runs none. Nothing was written");
   }
   if (hook) {
-    const source = relativePath(at(INSTRUMENTATION_ENTRY), hook);
+    const source = instrumentationSource(at(INSTRUMENTATION_ENTRY), hook);
     const callback = instrumentation?.find("export default definePlugin($CALLBACK);")?.getMatch("CALLBACK");
     const calls = callback?.findAll({ rule: { kind: "call_expression" } }) ?? [];
     const loadsSource = calls.some(call => call.field("function")?.text() === "import" &&
@@ -129,6 +129,12 @@ export function checkConventionFilesMoved(
     throw new Error("The migration planned instrumentation where Next.js runs none. Nothing was written");
   }
   return { checked: [proxy, hook].filter((file): file is string => file !== null) };
+}
+
+// Nitro bundles this entry through Vite. Use extensionless TypeScript specifiers
+// so the app's own Bundler tsconfig need not enable allowImportingTsExtensions.
+function instrumentationSource(entry: string, hook: string): string {
+  return relativePath(entry, hook).replace(/\.tsx?$/, "");
 }
 
 const INSTRUMENTATION_ENTRY = `${STAND_INS_DIR}/instrumentation-entry.ts`;
@@ -277,6 +283,15 @@ export function buildSetup(
   tsconfigPaths: Readonly<Record<string, readonly string[]>> = {},
 ): Written & BuildSetup {
   const { instrumentationFile } = inventory;
+  if (instrumentationFile && /\.tsx?$/.test(instrumentationFile)) {
+    const stem = instrumentationFile.replace(/\.tsx?$/, "");
+    const competitor = ["", ".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json", "/package.json",
+      ...[".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"].map(ext => "/index" + ext)]
+      .map(suffix => stem + suffix)
+      .find(path => path !== instrumentationFile && files.exists(path));
+    if (competitor)
+      throw new Error(`${instrumentationFile}: cannot emit an unambiguous instrumentation import (${competitor} also matches). Nothing was written`);
+  }
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const packageAliases = Object.fromEntries(
@@ -466,7 +481,7 @@ export function buildSetup(
     ] : [createFile(at(`${STAND_INS_DIR}/static-headers-entry.ts`), staticHeadersEntryText(NEXT_CONFIG_AT_BUILD))]),
     ...(instrumentationFile ? [createFile(
       at(INSTRUMENTATION_ENTRY),
-      instrumentationEntryText(relativePath(at(INSTRUMENTATION_ENTRY), instrumentationFile)),
+      instrumentationEntryText(instrumentationSource(at(INSTRUMENTATION_ENTRY), instrumentationFile)),
     )] : []),
     createFile(
       at(`${STAND_INS_DIR}/base-path-middleware.ts`),

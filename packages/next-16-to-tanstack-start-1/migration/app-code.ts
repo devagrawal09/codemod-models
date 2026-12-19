@@ -268,13 +268,13 @@ export function appCode(
       path,
       language: "tsx",
     }).root();
-    for (const tag of root.findAll({ rule: { kind: "jsx_opening_element" } })) {
+    for (const tag of root.findAll({ rule: { any: [{kind: "jsx_opening_element"}, {kind: "jsx_self_closing_element"}] } })) {
       if (tag.field("name")?.text() === "style" && tag.children().some(attribute =>
-        attribute.kind() === "jsx_attribute" && attribute.child(0)?.text() === "jsx"
+        attribute.kind() === "jsx_attribute" && ["jsx", "global"].includes(attribute.child(0)?.text() ?? "")
       )) flagged.push({
         file: path,
         line: tag.range().start.line + 1,
-        why: "styled-jsx style scoping is not converted; move these styles to a CSS Module or a stylesheet before removing the jsx attribute",
+        why: "styled-jsx style scoping/global styles are not converted; move the rules to a CSS Module or stylesheet before removing jsx/global (React types do not provide these attributes)",
       });
     }
     for (const literal of specifierStrings(root)) {
@@ -320,7 +320,13 @@ export function appCode(
       flagged.push({
         file: path,
         line: literal.range().start.line + 1,
-        why: `${specifier} has no Start stand-in and still resolves to Next.js; replace this import before removing Next.js`,
+        why: unqualified === "next/router"
+          ? (/^(?:import|export)\s+type\b/.test(statement?.text() ?? "")
+            ? "next/router is a type-only Pages Router dependency here; left unchanged. Replace this type before removing Next.js"
+            : "next/router imports the Pages Router runtime, whose context is not normally mounted by App Router. Left unchanged; review bindings and navigation behavior before removing Next.js (do not substitute next/navigation automatically)")
+          : unqualified.startsWith("next/dist/shared/lib/router/")
+            ? `${specifier} is a private Next.js router implementation; left unchanged. Port this call or test to a public routing contract before removing Next.js`
+            : `${specifier} has no Start stand-in and still resolves to Next.js; replace this import before removing Next.js`,
       });
     }
     const isInstrumentation = path === inventory.instrumentationFile;

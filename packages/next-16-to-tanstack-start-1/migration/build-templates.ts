@@ -1198,7 +1198,6 @@ export default definePlugin(async (nitroApp) => {
   try {
     // Next sets this before evaluating the hook, including any modules it re-exports.
     process.env.NEXT_RUNTIME = "nodejs";
-    // @ts-ignore Keep the exact filename Next selected.
     const hooks = await import(${JSON.stringify(source)}) as unknown as Instrumentation;
     await hooks.register?.();
     nitroApp.hooks.hook("error", (error, { event }) => {

@@ -351,6 +351,26 @@ export default function Page() { return <style jsx>{\`p { color: red; }\`}</styl
   assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 3 && flag.why.includes("styled-jsx")));
 });
 
+test("Pages Router hooks, private route matchers and styled-jsx attributes stay visible", async () => {
+  const source = {
+    "app/page.tsx": `import { useRouter } from "next/router";
+export const OldRouter = useRouter;
+export default function Page() { return <><style jsx global>{\`p {}\`}</style><style jsx /><style media="print" /></>; }`,
+    "app/router-types.ts": `import type { NextRouter } from "next/router";
+export type OldRouter = NextRouter;`,
+    "app/matcher.test.ts": `import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher.js";
+export const matcher = getRouteMatcher;`,
+  };
+  const output = await outputOf(source);
+  assert.equal(output.flagged.filter(flag => flag.file === "app/page.tsx" && flag.why.includes("styled-jsx")).length, 2);
+  assert.ok(output.flagged.some(flag => flag.file === "app/page.tsx" && flag.line === 1 && flag.why.includes("Pages Router runtime")));
+  assert.ok(output.flagged.some(flag => flag.file === "app/router-types.ts" && flag.line === 1 && flag.why.includes("type-only Pages Router")));
+  assert.ok(output.flagged.some(flag => flag.file === "app/matcher.test.ts" && flag.line === 1 && flag.why.includes("private Next.js router")));
+  const migrated = await migrate(source);
+  assert.equal(migrated["app/page.tsx"] ?? source["app/page.tsx"], source["app/page.tsx"]);
+  assert.equal(migrated["app/matcher.test.ts"] ?? source["app/matcher.test.ts"], source["app/matcher.test.ts"]);
+});
+
 test("static image property reads are flagged on the imported binding without a type import", async () => {
   const result = await outputOf({
     "app/logo.png": "fixture",

@@ -280,7 +280,7 @@ test("inherited Next config drives route and convention inventory but is never w
   assert.equal(run.changes["next.config.mjs"], undefined);
   assert.equal(run.files["next.config.mjs"], rootConfig);
   assert.match(run.changes["apps/web/src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/proxy\.page\.ts";/);
-  assert.match(run.changes["apps/web/src/start/instrumentation-entry.ts"]!, /"\.\.\/instrumentation\.page\.ts"/);
+  assert.match(run.changes["apps/web/src/start/instrumentation-entry.ts"]!, /"\.\.\/instrumentation\.page"/);
   assert.match(run.changes["apps/web/app.config.ts"]!, /"\.\.\/\.\.\/config\/env\.mjs"/);
   assert.match(run.changes["apps/web/src/routes/index.tsx"]!, /page\.page/);
   const flags = (run.output as { flagged: { file: string; why: string }[] }).flagged;
@@ -504,7 +504,7 @@ test("uncertain pageExtensions: proxy.ts and instrumentation.ts are moved and fl
   const register = `export async function register() {\n  console.log("registered");\n}\n`;
   const wired = await migrate({ ...unreadable, "proxy.ts": proxy, "instrumentation.ts": register });
   assert.match(wired["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.ts";/);
-  assert.match(wired["src/start/instrumentation-entry.ts"]!, /import\("\.\.\/\.\.\/instrumentation\.ts"\)/);
+  assert.match(wired["src/start/instrumentation-entry.ts"]!, /import\("\.\.\/\.\.\/instrumentation"\)/);
   const { flagged } = await outputOf({ ...unreadable, "proxy.ts": proxy, "instrumentation.ts": register });
   assert.ok(flagged.some((f) => /proxy\.ts is moved as the request boundary anyway/.test(f.why)), JSON.stringify(flagged));
   assert.ok(flagged.some((f) => /instrumentation\.ts is moved as the instrumentation file anyway/.test(f.why)), JSON.stringify(flagged));
@@ -670,7 +670,7 @@ test("the pre-write audit rejects wrong proxy imports and missing Nitro startup 
     ["vite.config.ts", '"./src/start/rsc-requests.ts"', '"./not-the-rsc-entry.ts"', /RSC request entry registration/],
     ["src/server.ts", "runNextPipeline(request, { ...pipeline, configPageRouter },", "runNextPipeline(request, {},", /proxy\.page\.ts: Next\.js runs this request boundary/],
     ["vite.config.ts", '"./src/start/instrumentation-entry.ts"', '"./instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
-    ["src/start/instrumentation-entry.ts", '"../../instrumentation.page.ts"', '"../../instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
+    ["src/start/instrumentation-entry.ts", '"../../instrumentation.page"', '"../../instrumentation"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
   ] as const) {
     const changes = setup.changes.map(change => change.path === file && change.text
       ? { ...change, text: change.text.replace(correct, wrong) }
