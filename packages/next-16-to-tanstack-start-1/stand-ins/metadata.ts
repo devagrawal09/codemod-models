@@ -246,7 +246,9 @@ export function routeHead(
     const resolved = format.replace("%s", title);
     // Empty is specified, not missing. Apply the inherited template before deciding
     // whether a title tag should exist (Next's Metadata renderer omits empty results).
-    return { meta: [...meta.filter((tag) => !("title" in tag)), ...(resolved ? [{ title: resolved }] : [])], links };
+    if (meta.some((tag) => "title" in tag))
+      return { meta: meta.flatMap((tag) => "title" in tag ? (resolved ? [{ title: resolved }] : []) : [tag]), links };
+    return { meta: resolved ? [...meta, { title: resolved }] : meta, links };
   };
   if (template) return withTemplate(template);
   const index = matches.findIndex((m) => m.id === match.id);
