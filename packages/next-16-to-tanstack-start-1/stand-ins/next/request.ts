@@ -57,6 +57,22 @@ export interface NextConfig {
 
 export type Proxy = (request: NextRequest, event: NextFetchEvent) => Response | undefined | void | Promise<Response | undefined | void>;
 
+/** End of a custom path-to-regexp pattern, including its balanced outer parentheses. */
+function sourceGroupEnd(source: string, start: number): number {
+  let depth = 0;
+  let inClass = false;
+  for (let end = start; end < source.length; end++) {
+    const char = source[end];
+    if (char === "\\") { end++; continue; }
+    if (char === "[") { inClass = true; continue; }
+    if (char === "]") { inClass = false; continue; }
+    if (inClass) continue;
+    if (char === "(") depth++;
+    else if (char === ")" && --depth === 0) return end + 1;
+  }
+  throw new SyntaxError(`Unbalanced Next.js source pattern at ${start}: ${source}`);
+}
+
 /** A Next.js `source` pattern (`/blog/:slug`, `/:path*`, `/(.*)`) as a RegExp with named groups. */
 export function compileSource(source: string): { regex: RegExp; names: string[] } {
   const names: string[] = [];
@@ -64,14 +80,15 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
   let i = 0;
   while (i < source.length) {
     const char = source.charAt(i);
-    const match = char === ":" ? /^:([A-Za-z_][\w]*)(\([^)]*\))?([*+?])?/.exec(source.slice(i)) : null;
+    const match = char === ":" ? /^:([A-Za-z_][\w]*)/.exec(source.slice(i)) : null;
     if (match) {
-      const all = match[0];
       const name = match[1] ?? "";
-      const custom = match[2];
-      const modifier = match[3];
+      i += match[0].length;
+      const end = source[i] === "(" ? sourceGroupEnd(source, i) : i;
+      const body = end > i ? source.slice(i + 1, end - 1) : "[^/]+?";
+      i = end;
+      const modifier = /[*+?]/.test(source.charAt(i)) ? source[i++] : "";
       names.push(name);
-      const body = custom ? custom.slice(1, -1) : "[^/]+?";
       if (modifier === "*" || modifier === "+") {
         // `/:path*` also matches nothing after the slash before it.
         const slash = pattern.endsWith("/") ? "/" : "";
@@ -85,19 +102,12 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
       } else {
         pattern += `(?<${name}>${body})`;
       }
-      i += all.length;
     } else if (char === "(") {
-      let depth = 0;
-      let j = i;
-      for (; j < source.length; j++) {
-        if (source[j] === "(") depth++;
-        else if (source[j] === ")" && --depth === 0) break;
-      }
-      const group = source.slice(i, j + 1);
-      const next = source.charAt(j + 1);
-      const modifier = /[*+?]/.test(next) ? next : "";
+      const end = sourceGroupEnd(source, i);
+      const group = source.slice(i, end);
+      const modifier = /[*+?]/.test(source.charAt(end)) ? source.charAt(end) : "";
       pattern += group.startsWith("(?") ? `${group}${modifier}` : `(?:${group.slice(1, -1)})${modifier}`;
-      i = j + 1 + modifier.length;
+      i = end + modifier.length;
     } else {
       pattern += char.replace(/[.\\^$|{}[\]]/g, "\\$&");
       i++;

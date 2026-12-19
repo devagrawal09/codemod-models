@@ -1,6 +1,6 @@
 // The stand-in modules the model writes into an app, run as the app runs them.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,7 +21,7 @@ registerHooks({
 
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
-const { basePathSlashLocation, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
+const { basePathSlashLocation, compileSource, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
 const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileStatus, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
@@ -3068,4 +3068,34 @@ test("a prefix is added only where the rewritten URL is a page, so another local
   assert.deepEqual(run("/fr/about"), ["/fr/about", "/fr/about"]);
   assert.deepEqual(run("/en/about"), ["/en/about", "/about"]);
   assert.deepEqual(run("/unknown"), ["/en/unknown", "/unknown"]);
+});
+
+test("nested custom source groups agree with Next and preserve rewrite exclusions", async () => {
+  const { pathToRegexp } = createRequire(import.meta.url)("next/dist/compiled/path-to-regexp") as {
+    pathToRegexp(source: string, keys: unknown[], options: { sensitive: boolean }): RegExp;
+  };
+  const source = "/:path((?!(?:en|ja)(?:/|$)|api/|internal/)[^.]+)";
+  const escaped = String.raw`/guide/:part((?:x\(y\)|z)[a-z]?)`;
+  for (const [pattern, cases] of [
+    [source, ["/docs", "/docs/a", "/apiname", "/api/health", "/en", "/en/a", "/ja", "/ja/docs", "/internal/key", "/docs.md", "/"]],
+    [escaped, ["/guide/x(y)", "/guide/x(y)z", "/guide/zx", "/guide/x", "/guide/X(y)"]],
+  ] as const) {
+    const stock = pathToRegexp(pattern, [], { sensitive: true });
+    const moved = compileSource(pattern).regex;
+    for (const path of cases) {
+      const a = stock.exec(path);
+      const b = moved.exec(path);
+      assert.deepEqual(b ? Array.from(b) : null, a ? Array.from(a) : null, `${pattern} ${path}`);
+    }
+  }
+  assert.throws(() => compileSource("/:section((?:broken)"), /Unbalanced Next.js source pattern/);
+  for (const [url, expected] of [
+    ["/docs/a", "/en/docs/a"], ["/api/health", "/api/health"], ["/en/docs", "/en/docs"],
+    ["/internal/key", "/internal/key"], ["/docs.md", "/docs.md"],
+  ]) {
+    const response = await runNextPipeline(new Request("https://example.invalid" + url), {
+      config: { rewrites: async () => ({ beforeFiles: [{ source, destination: "/en/:path" }] }) },
+    }, request => Promise.resolve(new Response(new URL(request.url).pathname)));
+    assert.equal(await response.text(), expected, url);
+  }
 });
