@@ -7,7 +7,7 @@
 // before Vite's middleware runs. It passes on everything that isn't a public file, import and ?url requests included,
 // so modules, /@fs/ and the app's own answers are never touched. Hidden public files are refused with or without
 // headers() rules. Vite-served public files also use Next.js range handling.
-import { realpathSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { extname, normalize, resolve, sep } from "node:path";
 import type { Nitro } from "nitro/types";
@@ -307,21 +307,31 @@ export function installDevPublicRange(nitro: Nitro, expectedDir: string, config:
   if (!mount || mount.dir !== expectedDir || (mount.baseURL && mount.baseURL !== "/")) return;
   const base = config.basePath ?? "";
   if ((options.baseURL || "/").replace(/\/$/, "") !== base) return;
-  const serve = staticMiddleware({ dir: expectedDir, maxAge: 0, compress: false, encodings: false, ranges: false });
+  // macOS commonly puts the app under /var (an alias for /private/var).
+  // Canonicalize the ancestors once, but don't follow a symlink at the public
+  // root itself or any path served below it.
+  let publicRoot: string;
+  try {
+    if (!lstatSync(expectedDir).isDirectory()) return;
+    publicRoot = realpathSync(expectedDir);
+  } catch { return; }
+  const serve = staticMiddleware({ dir: publicRoot, maxAge: 0, compress: false, encodings: false, ranges: false });
   const missing = new Response(null, { status: 404 });
   options.devHandlers.push({
+    // Nitro requires a route in its types; the empty route registers unscoped middleware.
+    route: "",
     middleware: true,
-    async handler(event) {
+    async handler(event: { req: Request }): Promise<Response | undefined> {
       const original = event.req;
       if ((original.method !== "GET" && original.method !== "HEAD") || !staticRange.isByteRangeRequest(original)) return;
       const url = new URL(original.url);
       if (url.search || hiddenPublicPath(url.pathname) || !extname(url.pathname)) return;
-      const candidate = devPublicPath(expectedDir, base, url.pathname);
+      const candidate = devPublicPath(publicRoot, base, url.pathname);
       if (!candidate || candidate === "noncanonical" || candidate.path !== candidate.file) return;
       const local = url.pathname.slice(base.length);
       // Do not run before Nitro/Vite internal underscore namespaces.
       if (!/^\/(?:[A-Za-z0-9-][\w.-]*\/)*[A-Za-z0-9-][\w.-]*$/.test(local)) return;
-      const file = resolve(expectedDir, `.${local}`);
+      const file = resolve(publicRoot, `.${local}`);
       try {
         if (realpathSync(file) !== file || !statSync(file).isFile()) return;
       } catch { return; }
@@ -330,7 +340,7 @@ export function installDevPublicRange(nitro: Nitro, expectedDir: string, config:
       headers.delete("accept-encoding");
       const identity = new Request(url, { method: original.method, headers, signal: original.signal });
       const response = await serve(identity, () => missing);
-      if (response !== missing) return staticRange.withNextRange(original, response, "dev");
+      return response === missing ? undefined : staticRange.withNextRange(original, response, "dev");
     },
   });
 }

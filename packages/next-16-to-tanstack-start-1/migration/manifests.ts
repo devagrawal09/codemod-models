@@ -392,8 +392,8 @@ const VERSIONS = {
   svgr: { "vite-plugin-svgr": "5.2.0" },
   mdx: { "@mdx-js/rollup": "^3.1.1" },
   webVitals: { "web-vitals": "^6.2.3" },
-  /** The pages API adapter's Node request and response: the srvx Nitro 3.0.261103-rc runs on. */
-  pagesApi: { srvx: "1.0.8" },
+  /** The generated dev public-file middleware and Node API adapters use Nitro's srvx version. */
+  srvx: { srvx: "1.0.8" },
   /** Only when the app has TypeScript but not Node's types, which the pages API adapter needs. */
   nodeTypes: { "@types/node": "^22.0.0" },
   lingui: {
@@ -608,8 +608,8 @@ function startDependencies(
   if (facts.runtimeFiles) add("devDependencies", { ignore: "^7.0.5", picomatch: "^4.0.4", tinyglobby: "^0.2.17" });
   if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
   if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
+  add("dependencies", VERSIONS.srvx);
   if (facts.proxyAssets || facts.pagesApi) {
-    add("dependencies", VERSIONS.pagesApi);
     const has = (name: string) =>
       Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
     if (has("typescript") && !has("@types/node"))

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { test } from "node:test";
-import { fixtureApp } from "./harness.ts";
+import { fixtureApp, migrate } from "./harness.ts";
 import { installDevPublicRange } from "../stand-ins/static-headers-dev.ts";
 import { hiddenPublicFileResponse } from "../stand-ins/static-proxy-path.ts";
 // @ts-expect-error Plain production fixture helper.
@@ -19,6 +19,13 @@ test("hidden-file refusal never sends content and distinguishes Next dev/product
     assert.equal(await response.text(), "");
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
+});
+
+test("stock generated config declares the server package imported by its dev range middleware", async () => {
+  const written = await migrate({});
+  assert.match(written["vite.config.ts"] ?? "", /installDevPublicRange\(nitro,/);
+  assert.match(written["src/start/static-headers-dev.ts"] ?? "", /from "srvx\/static"/);
+  assert.equal(JSON.parse(written["package.json"] ?? "{}").dependencies?.srvx, "1.0.8");
 });
 
 test("a dev range helper cannot overtake unknown request policy or custom public mounts", () => {
@@ -43,14 +50,19 @@ test("a dev range helper cannot overtake unknown request policy or custom public
 test("range middleware does not claim Nitro internal paths, hidden files or Vite queries", async () => {
   const dir = mkdtempSync(join(tmpdir(), "dev-range-path-"));
   try {
+    const publicDir = join(dir, "real", "public");
     for (const path of ["_nitro/tasks/fixture.txt", ".fixture.txt", "file.txt"]) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true });
-      writeFileSync(join(dir, path), "synthetic bytes");
+      mkdirSync(dirname(join(publicDir, path)), { recursive: true });
+      writeFileSync(join(publicDir, path), "synthetic bytes");
     }
-    const options = { dev: true, publicAssets: [{ dir, baseURL: "/" }], devHandlers: [] as { handler: (event: { req: Request }) => Promise<Response | undefined> }[], baseURL: "/" };
-    installDevPublicRange({ options } as never, dir, {});
+    symlinkSync(join(dir, "real"), join(dir, "alias"), "dir");
+    symlinkSync(join(publicDir, "file.txt"), join(publicDir, "link.txt"));
+    const mount = join(dir, "alias", "public");
+    const options = { dev: true, publicAssets: [{ dir: mount, baseURL: "/" }], devHandlers: [] as { route: string; handler: (event: { req: Request }) => Promise<Response | undefined> }[], baseURL: "/" };
+    installDevPublicRange({ options } as never, mount, {});
     assert.equal(options.devHandlers.length, 1);
-    for (const path of ["/_nitro/tasks/fixture.txt", "/.fixture.txt", "/file.txt?url"]) {
+    assert.equal(options.devHandlers[0]?.route, "");
+    for (const path of ["/_nitro/tasks/fixture.txt", "/.fixture.txt", "/file.txt?url", "/link.txt"]) {
       const result = await options.devHandlers[0]!.handler({
         req: new Request("http://127.0.0.1" + path, { headers: { range: "bytes=0-2" } }),
       });

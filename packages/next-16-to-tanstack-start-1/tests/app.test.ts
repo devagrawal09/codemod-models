@@ -1694,7 +1694,8 @@ test("Vite and Nitro both keep packages that need their on-disk resource files",
   });
   const vite = out["vite.config.ts"]!;
   assert.match(vite, /nextServerExternals = .*"jsdom"/);
-  assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.\(\(appConfig as \{ serverExternalPackages\?: string\[\] \}\)\.serverExternalPackages/);
+  assert.match(vite, /external: \[\.\.\.nextServerExternals, \.\.\.localPackageImportAssets\.map\(p => p\.name\), \.\.\.\(\(appConfig as \{ serverExternalPackages\?: string\[\] \}\)\.serverExternalPackages/);
+  assert.match(vite, /\.filter\(\(p\) => !transpilePackages\.includes\(p\) && resolvableFromApp\(p\)\)/);
   const traceList = /const serverFileAssets = new Set\((\[[^\n]+\])\);/.exec(vite)?.[1];
   assert.ok(traceList);
   const packages: string[] = JSON.parse(traceList);
