@@ -89,6 +89,7 @@ import { recordWrittenConfig, untouchedNextAssetUrls, writeMigration } from "./m
 // Read the formatter setup and check the package manager config during finalization.
 import { checkConfig, rootFormatter } from "./migration/finalize.ts";
 import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
+import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written.ts";
 import { createFile, files } from "codemod/files";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
 import { parse } from "codemod/ast-grep";
@@ -486,10 +487,9 @@ async function finalizeMigration(
     at = "Format the files the migration wrote";
     const formatted =
       formatter.bin && toFormat.length
-        ? await step(
-            at,
-            shell`${formatter.bin} ${[...formatter.args]} ${toFormat}`,
-          )
+        ? formatter.name === "prettier"
+          ? prettierFormatOutcome((await step(at, shell`node -e ${FORMAT_WRITTEN_PRETTIER} -- ${formatter.bin} ${toFormat}`)).stdout ?? "")
+          : await step(at, shell`${formatter.bin} ${[...formatter.args]} ${toFormat}`)
         : await step(at, () => ({
             formatter: formatter.name,
             formatted: false,

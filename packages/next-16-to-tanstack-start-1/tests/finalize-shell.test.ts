@@ -25,19 +25,39 @@ function fakeTools() {
     chmodSync(path, 0o755);
     return path;
   };
-  script("npm", `if [ "$1" = "--version" ]; then echo "\${FAKE_NPM_VERSION:-${NPM_VERSION}}"; exit 0; fi\nif [ -n "$FAKE_NPM_TOUCH_NPMRC" ] && [ "$1" = "install" ]; then echo "registry=https://example.com/" >> .npmrc; fi\nexit 0`);
+  script("npm", `if [ "$1" = "--version" ]; then echo "\${FAKE_NPM_VERSION:-${NPM_VERSION}}"; exit 0; fi\nif [ -n "$FAKE_NPM_TOUCH_NPMRC" ] && [ "$1" = "install" ]; then echo "registry=https://example.com/" >> .npmrc; fi\nif [ -n "$FAKE_NPM_FAIL_CI" ] && [ "$1" = "ci" ]; then echo "frozen check failed" >&2; exit 5; fi\nexit 0`);
   script("yarn", `if [ "$1" = "--version" ]; then echo "4.9.2"; exit 0; fi\nexit 0`);
   script("pnpm", `if [ "$1" = "--version" ]; then echo "9.15.0"; exit 0; fi\nexit 0`);
   const oxfmt = script("oxfmt", `if [ -f "$FAKE_OXFMT_FAIL" ]; then echo "oxfmt failed" >&2; exit 3; fi\nfor f in "$@"; do case "$f" in *.json) ;; *) printf '// formatted\\n' >> "$f" ;; esac; done\nexit 0`);
+  const prettier = script("prettier", `status=0
+for f in "$@"; do
+  case "$f" in
+  --write) ;;
+  */src/routes/__root.tsx)
+    printf "[error] %s: Error: Can't resolve '@workspace/ui/dist/styles.css' in '/fixture'\\n" "$f" >&2
+    printf '    at format (/fixture/node_modules/prettier-plugin-tailwindcss/dist/index.mjs:2:1)\\n' >&2
+    status=2 ;;
+  */vite.config.ts)
+    if [ -n "$FAKE_PRETTIER_SYNTAX" ]; then
+      printf '[error] %s: SyntaxError: Unexpected token\\n' "$f" >&2
+      status=2
+    else
+      printf '// formatted\\n' >> "$f"
+    fi ;;
+  *.json|*.css) ;;
+  *) printf '// formatted\\n' >> "$f";;
+  esac
+done
+exit "$status"`);
   const calls = () =>
     existsSync(log)
       ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => line.split("\t"))
       : [];
-  return { dir, log, oxfmt, calls, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, log, oxfmt, prettier, calls, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** Writes `tree` to a new directory, with node_modules/.bin/oxfmt linked to the fake one. */
-function onDisk(tree: FileTree, oxfmt: string): string {
+/** Writes `tree` to a new directory, with its fake formatter installed. */
+function onDisk(tree: FileTree, formatter: string, name = "oxfmt"): string {
   const dir = mkdtempSync(join(tmpdir(), "next-to-start-target-"));
   for (const [path, text] of Object.entries(tree)) {
     if (typeof text !== "string") continue;
@@ -45,7 +65,7 @@ function onDisk(tree: FileTree, oxfmt: string): string {
     writeFileSync(join(dir, path), text);
   }
   mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
-  symlinkSync(oxfmt, join(dir, "node_modules/.bin/oxfmt"));
+  symlinkSync(formatter, join(dir, "node_modules/.bin", name));
   return dir;
 }
 
@@ -226,6 +246,46 @@ test("a child package of a workspace rooted outside the target stops before any 
   } finally {
     tools.cleanup();
     rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("missing Tailwind stylesheet skips only affected Prettier files and still finalizes", async () => {
+  const tools = fakeTools();
+  const tree = workspace({ ".prettierrc": '{"plugins":["prettier-plugin-tailwindcss"]}',
+    "package.json": JSON.stringify({name:"root",private:true,workspaces:["apps/*"],
+      devDependencies:{prettier:"3.8.1","prettier-plugin-tailwindcss":"0.7.2"}}),
+  });
+  const target = onDisk(tree, tools.prettier, "prettier");
+  const dirs = [target];
+  try {
+    const r = await run(target, {}, { TOOLS: tools.dir });
+    dirs.push(r.dir);
+    assert.equal(r.status, "succeeded", errorOf(r));
+    const output = (r.output as { finalize: { formatted: { formatter: string; formatted: boolean;
+      skipped: { path: string; reason: string }[] } } }).finalize.formatted;
+    assert.equal(output.formatter, "prettier");
+    assert.equal(output.formatted, true);
+    assert.deepEqual(output.skipped.map(x=>x.path), ["apps/my app/src/routes/__root.tsx"]);
+    assert.match(output.skipped[0]!.reason, /@workspace\/ui\/dist\/styles\.css/);
+    assert.doesNotMatch(readFileSync(join(r.dir,"apps/my app/src/routes/__root.tsx"),"utf8"), /\/\/ formatted/);
+    assert.match(readFileSync(join(r.dir,"apps/my app/vite.config.ts"),"utf8"), /\/\/ formatted/);
+    assert.equal(marker(r.dir).finalized, true);
+    assert.equal(tools.calls().filter(([name,,arg])=>name==="npm"&&arg==="ci").length,2);
+
+    const mixed = await run(target, {}, { TOOLS: tools.dir, FAKE_PRETTIER_SYNTAX:"yes" });
+    dirs.push(mixed.dir);
+    assert.notEqual(mixed.status,"succeeded");
+    assert.match(errorOf(mixed), /Format the files the migration wrote/);
+    assert.equal(marker(mixed.dir).finalized, false);
+
+    const frozen = await run(target, { install: false }, { TOOLS: tools.dir, FAKE_NPM_FAIL_CI:"yes" });
+    dirs.push(frozen.dir);
+    assert.notEqual(frozen.status,"succeeded");
+    assert.match(errorOf(frozen), /Check the refreshed lockfile passes a frozen install/);
+    assert.equal(marker(frozen.dir).finalized, false);
+  } finally {
+    tools.cleanup();
+    for(const dir of dirs) rmSync(dir,{recursive:true,force:true});
   }
 });
 

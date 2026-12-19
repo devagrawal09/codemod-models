@@ -11,6 +11,7 @@
     "jest-plain-plan.ts",
     "tsconfig-paths.ts",
     "sort-imports.ts",
+    "format-written.ts",
     "stand-ins.generated.ts",
     "stand-ins",
     "codemod.yaml",
