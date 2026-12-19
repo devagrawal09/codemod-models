@@ -104,6 +104,38 @@ behavior before stacking the port.
    change, build and boot stock and migrated fixtures and compare exact
    Content-Type in both servers. An app name or workspace path is not a fact.
 
+## Proof checklist
+
+**Positive fixture:** observe the expected behavior on both the original
+framework and exact emitted target with the same inputs. Assert the expected
+source outcome before comparing; two matching failures are not parity.
+Emitted-text assertions and typechecks are secondary gates.
+
+**Runtime harness.** Use `tests/tools/built-fixture.mjs`:
+`buildNext` and `buildMigrated` on separate copies of the synthetic fixture,
+then `withBuiltServer` and `request` for the same assertion on both.
+`tests/tools/streaming-parity.mjs` shows that pattern. In this package,
+run `npm run test:built` and, for browser behavior, `npm run test:built:browser`.
+For config evaluation, use the installed stock Next config loader or build
+and assert the initializer's observable effect, not the emitted config text.
+
+**Mandatory negative controls for each proof category the patch touches.**
+Start from the passing fixture, change one fact at a time, and assert the
+finding stays. For a blocking finding, assert no app files are written.
+
+- **Config and values:** duplicate keys and spread overrides, plus evaluated
+  or side-effecting values, even when the return value looks harmless.
+- **Execution and bindings:** a candidate behind `if (false)`; a same-named
+  or hook-like function that is not the real binding.
+- **Render ownership:** wrappers that drop or don't forward children;
+  a callback never invoked; a callback invoked but its result discarded.
+- **Deletions:** non-stock inline initialization in an otherwise stock
+  `entry.client` or other file slated for deletion. Keep it or keep the finding.
+
+**If you can't prove it exactly, keep the finding.** Dropping a series is a
+valid outcome. Record the positive observations and negative controls
+in the handoff, not just the test names.
+
 ## Regenerate and gate
 
 The Next 16 model exports checked-in TypeScript; it has no generated model
