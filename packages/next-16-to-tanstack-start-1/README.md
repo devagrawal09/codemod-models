@@ -130,7 +130,7 @@ A marker that is missing (with the stand-ins still there), corrupt, of another v
 
 A formatter that stopped partway leaves its edits; running again formats again.
 
-**Prepare the source checkout separately when a proof needs installed packages.** Planning reads available app dependencies without running an install. If a report identifies an unverified package-backed fact, prepare the source checkout from its workspace-root lockfile and build any required workspace dependency before rerunning. See [App dependency preparation](EXTENDING.md#app-dependency-preparation). Missing imports used by tests are not evidence that the tested modules are safe to move off the stand-ins.
+**Prepare the source checkout separately when a proof needs installed packages.** Planning reads available app dependencies without running an install. If a report identifies an unverified package-backed fact, prepare the exact checkout passed to `-t` from its workspace-root lockfile and build any required workspace dependency before rerunning. Wait for its own `node_modules` or package-manager links to be ready; the workflow checkout’s dependencies are separate, and there is no source-install parameter. See [App dependency preparation](EXTENDING.md#app-dependency-preparation). Missing imports used by tests are not evidence that the tested modules are safe to move off the stand-ins.
 
 **Finalize** (`--param finalize=false` skips it):
 

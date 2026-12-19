@@ -26,9 +26,14 @@ if possible so its own files are not scanned as app source.
 ### App dependency preparation
 
 No planning step installs the source app's dependencies. If a proof depends on
-an installed package, prepare a disposable checkout at the original revision:
-use the app's pinned package manager and workspace-root lockfile (for an npm
-lockfile: `npm ci --ignore-scripts`). Build the workspace dependencies required
+an installed package, run the app's pinned package manager **inside the exact
+checkout passed to `-t`**, at its workspace root, before invoking Codemod.
+For npm, `npm ci --ignore-scripts` populates its local `node_modules`; use the
+source's locked equivalent for pnpm, Yarn or Bun. Wait for installation to
+finish. There is no separate source-dependencies parameter, and installing in
+the workflow checkout does not prepare the target. Hoisted workspace packages
+must be resolvable from the chosen app. If a frozen source install rejects
+the lockfile, diagnose that mismatch as a source setup problem first. Build the workspace dependencies required
 by the relevant library, using the app's documented build command. Review any
 generator or build script before running it. An installed Next bundle can prove
 the static MIME profile; an installed and built compiler can prove a Vite entry.
@@ -51,6 +56,25 @@ Keep version-specific source facts in the Next model, target-framework facts in
 the corresponding TanStack model, and source-to-target decisions in the
 migration. Use stable reason IDs; findings state observed effects, options with
 tradeoffs, and exact rerun behavior without ranking options.
+
+### Find the fixture and edit point
+
+Most regressions begin with an inline synthetic app in `tests/app.test.ts`.
+Use `tests/harness.ts`: `fixtureApp(...)` supplies a root page and layout,
+`outputOf(...)` returns findings, `migrate(...)` returns emitted files, and
+`runFixture(...)` can assert refusal and empty changes. From the package
+directory, run `node --test --test-name-pattern='your exact case' tests/app.test.ts`
+and keep an adjacent supported or refused control. Use a built fixture if
+bytes, request behavior, or render timing are the acceptance criteria.
+
+The entry-point header comes from `tests/tools/split-workflow.mjs` at the
+monolith cutover. On this split tree, edit the owning `migration/` module
+directly; ordinary changes do not rerun the splitter. Named callback
+orchestration still lives in `workflow.ts`. Maintain the header's one-way
+layers and run `node --test tests/workflow-layers.test.ts` from the package.
+For an actual monolithic port, use the
+[split/port instructions](README.md#developing), then compare old and new
+behavior before stacking the port.
 
 ## Worked example: `public-static-mime-proof`
 
@@ -112,6 +136,37 @@ and paired loopback checks for the affected behavior. Run
 `test:built:browser` on navigation, action or streaming changes. These checks
 are separate from `npm test`; see [Developing](README.md#developing) for
 dependencies and logs.
+
+## Verify a streaming not-found finding
+
+`build-and-http: unavailable` means the workflow did not run a paired
+application build. It is not an HTTP result. For the package's existing
+synthetic early/late fixture, use:
+
+```sh
+node packages/next-16-to-tanstack-start-1/tests/tools/streaming-parity.mjs both
+```
+
+That suite distinguishes status committed before a late signal from UI
+emitted afterward; it is not proof for every app layout. On the actual app,
+build and boot separate original Next and migrated Start copies on different
+loopback ports, with the same test data, dummy services and request session.
+Choose one early missing URL and a concrete missing URL for the route named
+in the issue (substitute dynamic route segments). For each URL, run:
+
+```sh
+# NEXT_ORIGIN and START_ORIGIN are your loopback URLs; PATH_TO_CHECK begins with /.
+curl --no-buffer -sS -D next.headers -o next.html "$NEXT_ORIGIN$PATH_TO_CHECK"
+curl --no-buffer -sS -D start.headers -o start.html "$START_ORIGIN$PATH_TO_CHECK"
+head -n 1 next.headers start.headers
+grep -iE '^(location|content-type):' next.headers start.headers || :
+```
+
+Compare the initial status, redirect presence, the custom not-found UI and
+its layout; preserve document streaming or note the difference. Check the
+finished DOM in a browser if the UI is not visible in raw HTML. A late 200
+and an early 404 are distinct outcomes even if the final UI looks identical.
+These manual checks do not change what the migration report has verified.
 
 ## Reruns and sidecars
 
