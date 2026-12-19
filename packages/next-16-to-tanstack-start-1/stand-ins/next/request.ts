@@ -303,6 +303,28 @@ function stripTrailingSlashes(path: string): string {
   return path.slice(0, end);
 }
 
+/** Next merges query objects in request-first order. Overriding an existing key
+ * replaces its values without moving it; repeated values stay together. Keep the
+ * destination URL's escaped tokens rather than putting untrusted decoded text in
+ * Location, while encoding forwarded request parameters like Next's querystring. */
+function redirectSearch(incoming: URLSearchParams, destinationSearch: string): string {
+  const fields: Record<string, string[]> = Object.create(null);
+  for (const [key, value] of incoming) {
+    (fields[key] ??= []).push(encodeURIComponent(key) + "=" + encodeURIComponent(value));
+  }
+  const destination: Record<string, string[]> = Object.create(null);
+  for (const segment of destinationSearch.slice(1).split("&")) {
+    if (!segment) continue;
+    // URLSearchParams strips a leading "?" when given a whole query. Add
+    // the query separator ourselves because it is data in this one field.
+    const keys = new URLSearchParams("?" + segment).keys();
+    const key = keys.next().value;
+    if (key !== undefined) (destination[key] ??= []).push(segment.includes("=") ? segment : segment + "=");
+  }
+  const query = Object.values({ ...fields, ...destination }).flat().join("&");
+  return query ? "?" + query : "";
+}
+
 /**
  * The response for a next.config redirect that matches, as Next.js sends it. A destination that
  * starts with "/" stays a path on the same origin (`Location: /login?next=1`), not an absolute URL
@@ -330,14 +352,16 @@ function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", p
   const filled = fill(authority + pathnameTemplate, params) + fill(rest, params);
   // An internal destination is resolved on a fixed origin: only its path, query and hash are used.
   const target = new URL(internal ? `/${filled.replace(/^[\\/]+/, "")}` : filled, internal ? "http://n" : url);
-  const own = new Set(target.searchParams.keys());
-  for (const [key, value] of url.searchParams) if (!own.has(key)) target.searchParams.append(key, value);
+  const suffix = redirectSearch(url.searchParams, target.search) + target.hash;
   // URL serializes a bare HTTP origin with "/", even though Next's
   // destination compiler removed the whole path rather than leaving "/".
   const noAbsolutePath = Boolean(authority && path !== authority && !pathnameTemplate && target.pathname === "/");
-  const suffix = target.search + target.hash;
-  const absolute = noAbsolutePath ? target.href.slice(0, target.href.length - suffix.length - 1) + suffix : target.href;
-  const location = internal ? `${target.pathname.replace(/[\\/]{2,}/g, "/")}${suffix}` : absolute;
+  const absolutePath = target.href.split(/[?#]/, 1)[0] ?? target.href;
+  const absolute = (noAbsolutePath ? absolutePath.slice(0, -1) : absolutePath) + suffix;
+  // The fallback "/" used to parse an internal URL is not a literal slash
+  // in the destination when an optional splat removed the entire path.
+  const internalPath = pathnameTemplate ? target.pathname.replace(/[\\/]{2,}/g, "/") : "";
+  const location = internal ? internalPath + suffix : absolute;
   const status = rule.statusCode ?? (rule.permanent ? 308 : 307);
   const headers = new Headers({ location });
   if (status === 308) headers.set("refresh", `0;url=${location}`);

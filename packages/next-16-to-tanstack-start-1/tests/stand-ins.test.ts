@@ -1465,6 +1465,28 @@ test("config redirects omit an absent splat separator and do not infer a Content
   }
 });
 
+test("config redirects keep existing query positions and an empty optional-splat destination", async () => {
+  const config = { skipTrailingSlashRedirect: true, redirects: () => [
+    { source: "/query/:rest*", destination: "/other/:rest*?key=first&key=second&extra=yes#anchor", permanent: true },
+    { source: "/external/:rest*", destination: "https://example.invalid/:rest*?key=fixed", permanent: false },
+    { source: "/optional/:rest*", destination: "/:rest*", permanent: false },
+    { source: "/literal", destination: "/", permanent: false },
+  ] };
+  for (const [path, status, location] of [
+    ["/query?page=2&key=old&page=3&filter=a+b", 308, "/other?page=2&page=3&key=first&key=second&filter=a%20b&extra=yes#anchor"],
+    ["/query?z=0&2=b&1=a", 308, "/other?1=a&2=b&z=0&key=first&key=second&extra=yes#anchor"],
+    ["/external?page=2", 307, "https://example.invalid?page=2&key=fixed"],
+    ["/optional", 307, ""],
+    ["/optional?q=1", 307, "?q=1"],
+    ["/optional/a/b", 307, "/a/b"],
+    ["/literal", 307, "/"],
+  ] as const) {
+    const response = await runNextPipeline(new Request("https://example.com" + path), { config }, () => assert.fail("redirect fell through"));
+    assert.deepEqual([response.status, response.headers.get("location"), response.headers.get("refresh"), await response.text()],
+      [status, location, status === 308 ? "0;url=" + location : null, location], path);
+  }
+});
+
 test("a path Location can't become a scheme-relative URL through what a param matched", async () => {
   const redirects = () => [{ source: "/go/:rest(.*)", destination: "/:rest", permanent: false }];
   assert.deepEqual(await redirected("/go//evil.example/x", { redirects }), [307, "/evil.example/x", null]);
