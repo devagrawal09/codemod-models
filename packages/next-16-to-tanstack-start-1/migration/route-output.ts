@@ -1609,10 +1609,18 @@ interface RootFonts {
   google: string | null;
 }
 
-/**
- * The root layout as Start's root route: its `<html>` and `<body>` become the document shell, and the
- * rest stays a server component the root route renders around its children.
- */
+/** Only the boundary's direct, title-only metadata export; never evaluate the module. */
+function literalRootNotFoundTitle(route: PlannedRoute): string | null {
+  if (!route.notFound || route.document || route.nestedRoot) return null;
+  const tree = parse({ text: files.read(route.notFound), path: route.notFound }).root();
+  const exports = tree.children().filter((node) => node.kind() === "export_statement");
+  const named = exports.filter((node) => !/^export\s+default\b/.test(node.text()));
+  if (named.length !== 1) return null;
+  const declaration = /^export\s+const\s+metadata(?:\s*:\s*Metadata)?\s*=\s*\{\s*title\s*:\s*(["'])([^"'\\\r\n]+)\1\s*,?\s*\}(?:\s+(?:as const|satisfies Metadata))?\s*;?$/.exec(named[0]!.text());
+  return declaration?.[2] ?? null;
+}
+
+/** The root layout as Start’s root route, with its document shell and server-rendered layout content. */
 function migrateRoot(
   layout: SgNode,
   route: PlannedRoute,
@@ -1822,6 +1830,7 @@ function migrateRoot(
   const returned = [
     `head: metadataToHead(${metadata}, ${viewport}${fileImages ? `, ${fileImages}` : ""})`,
   ];
+  const notFoundTitle = literalRootNotFoundTitle(route);
   const notFound = route.notFound
     ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n`
     : "";
@@ -1847,7 +1856,13 @@ ${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumen
   staleTime: Infinity,
   head: ({ loaderData, matches, match }) => {
     // routeHead adds a layout guard's metadata when its notFound() shows here.
-    const head = routeHead(loaderData?.head, { matches, match });
+    const head = routeHead(loaderData?.head, { matches, match });${notFoundTitle === null ? "" : `
+    // Only an unmatched URL at this root. Don't override an explicit guard's or nested boundary's metadata.
+    if (match._notFound && !match.error) {
+      const title = ${JSON.stringify(notFoundTitle)};
+      const template = loaderData?.head?.titleTemplate;
+      head.meta = [...head.meta.filter((tag) => !("title" in tag)), { title: template ? template.replace(/%s/g, title) : title }];
+    }`}
     // The root shows a 404 as _notFound (status stays "success"): an unmatched URL, or a notFound() for the root.
     const notFound = matches.some((entry) => entry.status === "notFound" || entry._notFound);
     return {

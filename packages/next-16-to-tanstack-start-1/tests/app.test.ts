@@ -2181,3 +2181,24 @@ export default withStories(withDocs({ redirects: async () => [] }));`,
   assert.ok((await outputOf(unknown)).dropped.some(flag=>flag.why.includes("could not verify the installed Vite entry")));
 
 });
+
+test("an unmatched root uses its direct not-found title through the root layout template", async () => {
+  const layout = `export const metadata = { title: { default: "App", template: "%s · App" } };
+export default function RootLayout({children}) { return <html><body>{children}</body></html>; }`;
+  const boundary = `export const metadata = { title: "Unavailable" };
+export default function Missing() { return <h1>Missing</h1>; }`;
+  const files = { "app/layout.tsx": layout, "app/not-found.tsx": boundary };
+  const root = (await migrate(files))["src/routes/__root.tsx"]!;
+  const body = root.match(/head: \((\{ loaderData, matches, match \})\) => \{([\s\S]*?)\n  \},\n  shellComponent/)?.slice(1);
+  assert.ok(body, root);
+  const head = new Function(body[0]!, "routeHead", "DEFAULT_VIEWPORT", body[1]!);
+  const routeHead = () => ({ meta: [{ title: "App" }, { name: "description", content: "keep" }], links: [] });
+  const read = (match: { _notFound?: boolean; error?: object }, matches = [match]) =>
+    head({ loaderData: { head: { titleTemplate: "%s · App" } }, match, matches }, routeHead, { name: "viewport" }).meta;
+  assert.deepEqual(read({ _notFound: true }).filter((tag: object) => "title" in tag), [{ title: "Unavailable · App" }]);
+  for (const [match, matches] of [[{}, [{}]], [{ _notFound: true, error: {} }, [{ _notFound: true }]], [{}, [{}, { _notFound: true }]]] as const) {
+    assert.deepEqual(read(match, [...matches]).filter((tag: object) => "title" in tag), [{ title: "App" }]);
+  }
+  const opaque = (await migrate({ ...files, "app/not-found.tsx": boundary.replace('{ title: "Unavailable" }', '{ ...unknown }') }))["src/routes/__root.tsx"]!;
+  assert.doesNotMatch(opaque, /const title = "Unavailable"/);
+});
