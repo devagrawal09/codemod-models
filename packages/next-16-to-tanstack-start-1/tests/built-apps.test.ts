@@ -1786,7 +1786,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
 test("the build preserves >5000 authored trace assets and resolves a declaration-mapped runtime import", options, async () => {
   await builtApp({
     "package.json": manifest("next-authored-runtime-traces"),
-    "next.config.mjs": "export default { outputFileTracingIncludes: { '/': ['./traced/*.txt'] } };",
+    "next.config.mjs": "export default { outputFileTracingIncludes: { '/': ['./traced/*'] } };",
     "tsconfig.json": JSON.stringify({ compilerOptions: {
       baseUrl: ".", jsx: "react-jsx", module: "esnext", moduleResolution: "bundler",
       paths: { react: ["./node_modules/@types/react"] },
@@ -1808,7 +1808,7 @@ export default function Page() { return <p>Runtime React {React.version}</p>; }`
   }, dir => {
     for (let i = 0; i < 5000; i++) writeFileSync(join(dir, "traced", `f${i}.txt`), "line " + i);
     writeFileSync(join(dir, "traced", ".hidden.txt"), "must not ship");
-    writeFileSync(join(dir, "traced", "service-account.txt"), "must not ship");
+    writeFileSync(join(dir, "traced", "service-account.json"), "must not ship");
   });
 });
 
