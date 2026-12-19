@@ -10,6 +10,7 @@
 //   migration/stand-ins.ts — Map retained Next imports and emit only the support modules they need.
 //   migration/navigation.ts — Prove native link and navigation rewrites; count the cases that stay on stand-ins.
 //   migration/module-rewrites.ts — Rewrite module imports, actions, instrumentation and worker URLs.
+//   migration/content-entry.ts — Read installed content compiler entry signatures without loading them.
 //   migration/config.ts — Translate supported Next config values and report what can't be carried across.
 //   migration/route-output.ts — Generate the route files and track which source layouts the route writer owns.
 //   migration/tests.ts — Plan router test edits and trace test imports and mocks.
@@ -91,6 +92,7 @@ import { checkConfig, rootFormatter } from "./migration/finalize.ts";
 import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
 import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written.ts";
 import { createFile, files } from "codemod/files";
+import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
 import { parse } from "codemod/ast-grep";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/config-names";
@@ -296,11 +298,19 @@ export default async function nextToTanStackStart({
       }),
   );
 
+  const fumadocsEntry = inventory.config && await step("Check for a Fumadocs MDX config import", () =>
+    files.read(inventory.config!.file).includes("fumadocs-mdx/next")) ? await step(
+      "Inspect the installed Fumadocs Vite entry without running it",
+      shell({ cwd: app.dir })`node --input-type=module -e ${FUMADOCS_VITE_ENTRY}`,
+    ) : null;
+  const observed = fumadocsEntry?.stdout?.trim();
+  const fumadocsVite = observed === "named" || observed === "legacy-default" ? observed : "unverified";
+
   // BuildSetup describes the converted build and retains unsupported settings as flags.
   const setup: FromStep<Written & BuildSetup> = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
-        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}),
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite),
   );
   if (setup.facts.staticExportLine !== undefined) {
     await step("Reject an unproved static-export deployment before writing", () => {

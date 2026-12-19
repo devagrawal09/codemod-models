@@ -2144,6 +2144,8 @@ import { createNextStory as compileStories } from "@fumadocs/story/next";
 const withDocs = compileDocs({ outDir: ".compiled", configPath: "./docs.config.ts", macro: { include: ["lib/*.ts"] } });
 const withStories = compileStories({ tsconfigPath: "./tsconfig.json" });
 export default withStories(withDocs({ redirects: async () => [] }));`,
+    "node_modules/fumadocs-mdx/package.json": '{"name":"fumadocs-mdx","version":"16.1.5","type":"module","exports":{"./vite":"./vite.js"}}',
+    "node_modules/fumadocs-mdx/vite.js": 'function fumadocsMdx(options) { throw Error("must not execute"); }\nexport { fumadocsMdx };',
     "docs.config.ts": 'export default { compiler: "fixture" };',
   };
   const out = await migrate(migration);
@@ -2163,4 +2165,19 @@ export default withStories(withDocs({ redirects: async () => [] }));`,
     assert.doesNotMatch(refused["vite.config.ts"] ?? refused["vite.config.mts"] ?? "", /fumadocs-mdx\/vite/);
     assert.ok((await outputOf(changed)).dropped.some(flag => flag.key === "withDocs"));
   }
+  const legacy = { ...migration,
+    "next.config.mts": migration["next.config.mts"].replace(', macro: { include: ["lib/*.ts"] }', ""),
+    "node_modules/fumadocs-mdx/package.json": migration["node_modules/fumadocs-mdx/package.json"].replace("16.1.5", "15.0.0"),
+    "node_modules/fumadocs-mdx/vite.js": 'async function mdx(config, pluginOptions = {}) { throw Error("must not execute"); }\nexport { mdx as default };',
+  };
+  const old = await migrate(legacy);
+  const oldVite = old["vite.config.ts"] ?? old["vite.config.mts"] ?? "";
+  assert.match(oldVite, /import contentCompiler0 from "fumadocs-mdx\/vite"/);
+  assert.match(oldVite, /import \* as contentCompiler0Config from "\.\/docs.config.ts"/);
+  assert.match(oldVite, /contentCompiler0\(contentCompiler0Config, \{"outDir":"\.compiled","configPath":"\.\/docs.config.ts"\}\)/);
+  const legacyMacro = {...legacy, "next.config.mts": migration["next.config.mts"]};
+  assert.ok((await outputOf(legacyMacro)).dropped.some(flag=>flag.why.includes("does not support the macro option")));
+  const unknown = {...migration, "node_modules/fumadocs-mdx/vite.js": 'throw Error("must not execute"); export default () => null;'};
+  assert.ok((await outputOf(unknown)).dropped.some(flag=>flag.why.includes("could not verify the installed Vite entry")));
+
 });
