@@ -213,9 +213,9 @@ function notFoundHead(error: unknown): RouteHead | undefined {
 function overlayHead(base: RouteHead, top: RouteHead): RouteHead {
   const key = (tag: Meta) => ("title" in tag ? "title" : tag["name"] ?? tag["property"] ?? tag["httpEquiv"] ?? JSON.stringify(tag));
   const replaced = new Set(top.meta.map(key));
-  const topTitle = top.meta.some((tag) => "title" in tag);
+  const topTitle = top.title !== undefined || top.meta.some((tag) => "title" in tag);
   return {
-    meta: [...base.meta.filter((tag) => !replaced.has(key(tag))), ...top.meta],
+    meta: [...base.meta.filter((tag) => !replaced.has(key(tag)) && !(topTitle && "title" in tag)), ...top.meta],
     links: [...base.links, ...top.links],
     ...(topTitle ? (top.title === undefined ? {} : { title: top.title }) : base.title === undefined ? {} : { title: base.title }),
     ...(base.titleTemplate === undefined ? {} : { titleTemplate: base.titleTemplate }),
@@ -242,12 +242,18 @@ export function routeHead(
   if (!head) return { meta: [], links: [] };
   const { meta, links, title } = head;
   if (title === undefined) return { meta, links };
-  if (template) return { meta: meta.map((tag) => ("title" in tag ? { title: template.replace("%s", title) } : tag)), links };
+  const withTemplate = (format: string) => {
+    const resolved = format.replace("%s", title);
+    // Empty is specified, not missing. Apply the inherited template before deciding
+    // whether a title tag should exist (Next's Metadata renderer omits empty results).
+    return { meta: [...meta.filter((tag) => !("title" in tag)), ...(resolved ? [{ title: resolved }] : [])], links };
+  };
+  if (template) return withTemplate(template);
   const index = matches.findIndex((m) => m.id === match.id);
   for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
     const loader = matches[i]?.loaderData as { head?: RouteHead; value?: { head?: RouteHead }; ok?: boolean } | undefined;
     const template = (loader?.ok ? loader.value?.head : loader?.head)?.titleTemplate;
-    if (template) return { meta: meta.map((tag) => ("title" in tag ? { title: template.replace("%s", title) } : tag)), links };
+    if (template) return withTemplate(template);
   }
   return { meta, links };
 }

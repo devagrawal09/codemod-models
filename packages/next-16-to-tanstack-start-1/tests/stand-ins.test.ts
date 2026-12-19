@@ -1601,6 +1601,15 @@ test("a layout's title template applies to the titles below it, as in Next.js, a
   assert.equal(titleOf(routeHead(about, { matches: matches(root, about), match: { id: "1" } })), "About | Site");
   const absolute = metadataToHead({ title: { absolute: "Home page" } });
   assert.equal(titleOf(routeHead(absolute, { matches: matches(root, absolute), match: { id: "1" } })), "Home page");
+  // An explicitly empty default is distinct from absent metadata, including on a layout guard.
+  const blank = metadataToHead({ title: { default: "", template: "%s - Group" } });
+  assert.equal(titleOf(routeHead(blank, { matches: matches(root, blank), match: { id: "1" } })), " | Site");
+  assert.equal(titleOf(routeHead(root, {
+    matches: matches(root),
+    match: { id: "0", error: { isNotFound: true, data: { notFoundHead: blank } } },
+  })), " | Site");
+  const noTitle = metadataToHead({});
+  assert.equal(titleOf(routeHead(noTitle, { matches: matches(root, noTitle), match: { id: "1" } })), undefined);
   // The nearest template wins.
   const blog = metadataToHead({ title: { default: "Blog", template: "%s - Blog" } });
   const post = metadataToHead({ title: "Hello" });
