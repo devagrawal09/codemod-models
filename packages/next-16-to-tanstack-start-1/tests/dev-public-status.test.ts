@@ -30,6 +30,8 @@ test("a dev range helper cannot overtake unknown request policy or custom public
     [{ ...stock(), devProxy: { "/": "http://127.0.0.1:1" } }, {}],
     [{ ...stock(), routeRules: { "/x": { redirect: "/y" } } }, {}],
     [{ ...stock(), publicAssets: [{ dir: "/another/public", baseURL: "/" }] }, {}],
+    [{ ...stock(), publicAssets: [] }, {}],
+    [{ ...stock(), publicAssets: Array(1) }, {}],
     [{ ...stock(), dev: false }, {}],
   ] as const;
   for (const [options, config] of cases) {

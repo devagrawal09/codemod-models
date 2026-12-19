@@ -302,9 +302,9 @@ export function installDevPublicRange(nitro: Nitro, expectedDir: string, config:
   const options = nitro.options;
   if (!options.dev || "headers" in config || "redirects" in config || "rewrites" in config ||
       Object.keys(options.devProxy ?? {}).length || options.devHandlers.length ||
-      Object.keys(options.routeRules ?? {}).length || !options.publicAssets.length) return;
-  const mount = options.publicAssets[0]!;
-  if (mount.dir !== expectedDir || (mount.baseURL && mount.baseURL !== "/")) return;
+      Object.keys(options.routeRules ?? {}).length) return;
+  const [mount] = options.publicAssets;
+  if (!mount || mount.dir !== expectedDir || (mount.baseURL && mount.baseURL !== "/")) return;
   const base = config.basePath ?? "";
   if ((options.baseURL || "/").replace(/\/$/, "") !== base) return;
   const serve = staticMiddleware({ dir: expectedDir, maxAge: 0, compress: false, encodings: false, ranges: false });

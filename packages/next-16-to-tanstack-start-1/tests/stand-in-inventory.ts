@@ -63,11 +63,11 @@ export const infrastructure = {
   "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
   "shallow-history.ts": ["browser", "shallowBrowserHistory shallowPageAnchor refreshVisiblePage"],
-  "static-headers-dev.ts": ["config", "applyToHead withPublicHeaders staticHeadersDev"],
+  "static-headers-dev.ts": ["config", "applyToHead installDevPublicRange withPublicHeaders staticHeadersDev"],
   "static-handler.ts": ["config/nitro", "isByteRangeRequest nextRangePlan rangeNotSatisfiableAnswer rangeNotSatisfiable withNextRange wrapStaticHandler installStaticHeaders"],
   "static-headers.ts": ["nitro", "default"],
   "static-proxy-dev.ts": ["config", "staticProxyDev"],
-  "static-proxy-path.ts": ["config/nitro", "devPublicPath assetIdentity canonicalSpelling canonicalPathOf hiddenPublicPath hiddenPublicFile hiddenPublicFileStatus hiddenPublicFileResponse"],
+  "static-proxy-path.ts": ["config/nitro", "devPublicPath devHiddenPublicFileStatus assetIdentity canonicalSpelling canonicalPathOf hiddenPublicPath hiddenPublicFile hiddenPublicFileStatus hiddenPublicFileResponse"],
   "static-proxy.ts": ["nitro", "default"],
   "vite-env.d.ts": ["types", ""],
 } as const;
