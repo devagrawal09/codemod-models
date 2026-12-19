@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runWorkflow } from "codemod/testing";
 
-import { manifest, migrate, outputOf } from "./harness.ts";
+import { fixtureApp, manifest, migrate, outputOf, runFixture } from "./harness.ts";
 
 test("client hooks are flagged only from the server side of the app's client boundaries", async () => {
   const files = {
@@ -686,16 +686,15 @@ export default { ...local, ...platform, reactStrictMode: true };`,
   assert.doesNotMatch(spread.why, /reactStrictMode/);
 });
 
-test("literal and conditional static exports are reported as a server deployment change", async () => {
+test("literal, conditional and opaque static exports stop before dropping generated routes", async () => {
   for (const value of [`"export"`, `process.env.STATIC ? "export" : undefined`, "process.env.BUILD_OUTPUT"]) {
-    const output = await outputOf({
+    const result = await runFixture(fixtureApp({
       "next.config.mjs": `const base = {\n  output: ${value},\n};\nexport default { ...base };\n`,
       "app/[slug]/page.tsx": `export function generateStaticParams() { return [{ slug: "docs" }]; }\nexport default function Page() { return <p>Docs</p>; }\n`,
-    });
-    assert.ok(output.flagged.some(flag => flag.file === "next.config.mjs" && flag.line === 2 &&
-      /output.*export.*Nitro server.*prerender/i.test(flag.why)));
-    assert.ok(output.flagged.some(flag => flag.file === "app/[slug]/page.tsx" &&
-      /generateStaticParams.*prerender/i.test(flag.why)));
+    }));
+    assert.notEqual(result.status, "succeeded");
+    assert.match(JSON.stringify(result.steps), /next\.config\.mjs:2: output may be.*Static parameter routes to verify: app\/\[slug\]\/page\.tsx/);
+    assert.deepEqual(result.changes, {});
   }
   const standalone = await outputOf({ "next.config.mjs": `export default { output: process.env.SELF_HOSTED ? 'standalone' : undefined };` });
   assert.ok(!standalone.flagged.some(flag => /static export/.test(flag.why)));

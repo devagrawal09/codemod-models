@@ -456,6 +456,32 @@ export function fileRoutes(
   // The <html>/<body> attributes the document layout computes as it renders: its route's beforeLoad gives them to the document.
   const planRoot = plan.routes.find((route) => route.kind === "root");
   const shellSource = planRoot ? planRoot.document ?? planRoot.source : null;
+  // An asynchronous root provider can flush a Next shell before the leaf's
+  // not-found signal. Start's blocking route loader can still choose a 404
+  // before writing its head. Do not guess whether a particular request suspends.
+  const rootSuspender = [planRoot?.source, planRoot?.document].find(file => file &&
+    (facts(file).component.async || facts(file).component.asyncJsxDescendant || hasLocalAsyncOutletProvider(file)));
+  if (rootSuspender) for (const route of plan.routes) {
+    if (route.kind !== "page" || route.id === "/" || route.pending || route.outletSuspenseAncestor ||
+        !/\.[cm]?[jt]sx?$/.test(route.source)) continue;
+    const text = files.read(route.source);
+    if (!text.includes("notFound")) continue;
+    const root = parse({ path: route.source, text }).root();
+    for (const imported of importedFrom(root, "next/navigation")) {
+      const binding = imported.names.get("notFound");
+      if (!imported.plain || !binding) continue;
+      const call = usesOf(binding).find(use => {
+        const parent = use.parent();
+        return parent?.kind() === "call_expression" && parent.field("function")?.id() === use.id();
+      });
+      if (call) flags.push({
+        file: route.source,
+        line: call.range().start.line + 1,
+        why: `streaming notFound() status is not proven for ${route.id}: the asynchronous root provider in ${rootSuspender} can let Next.js flush 200 before the nested result, while Start's blocking loader may return 404. The not-found signal is retained; compare document status on this route`,
+      });
+    }
+  }
+
   const resolveBody = (source: string, name: string) => aliasedBodyExport(app, appPaths, source, name);
   const documentAttributes = (() => {
     if (!planRoot || !shellSource) return undefined;
@@ -672,6 +698,32 @@ ${cases}
     rootLayout,
     documentLayout,
   };
+}
+
+/** A directly returned children slot under a unique local async JSX provider. */
+function hasLocalAsyncOutletProvider(file: string): boolean {
+  if (!/\.[cm]?[jt]sx?$/.test(file)) return false;
+  const text = files.read(file);
+  if (!/\basync\s+function\b/.test(text)) return false;
+  const root = parse({ path: file, text }).root();
+  const exported = root.children().find(node => node.kind() === "export_statement" && /^export\s+default\b/.test(node.text()));
+  const layout = exported?.field("declaration");
+  const body = layout?.field("body");
+  const returns = body?.children().filter(node => node.kind() === "return_statement") ?? [];
+  const returned = returns.length === 1 ? returns[0] : undefined;
+  if (!returned || layout?.kind() !== "function_declaration" ||
+      !layout.field("parameters")?.find({ rule: { kind: "shorthand_property_identifier_pattern", regex: "^children$" } })) return false;
+  for (const declaration of root.children()) {
+    const name = declaration.field("name")?.text();
+    if (!name || !/^[A-Z][\w$]*$/.test(name) || declaration.kind() !== "function_declaration" || !/^async\b/.test(declaration.text())) continue;
+    // A shadow, destructure or further value use is outside this cheap proof.
+    const references = root.findAll({ rule: { kind: "identifier" } }).filter(node => node.text() === name);
+    if (references.length !== 3) continue;
+    const elements = returned.findAll({ rule: { kind: "jsx_element" } });
+    if (elements.some(node => node.field("open_tag")?.field("name")?.text() === name &&
+      node.children().some(child => child.kind() === "jsx_expression" && /^\{\s*children\s*\}$/.test(child.text())))) return true;
+  }
+  return false;
 }
 
 /**

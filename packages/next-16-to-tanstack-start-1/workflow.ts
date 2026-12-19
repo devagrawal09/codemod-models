@@ -298,10 +298,12 @@ export default async function nextToTanStackStart({
         tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}),
   );
   if (setup.facts.staticExportLine !== undefined) {
-    await step("Static export is not migrated: this run writes a Nitro server; configure Start prerendering before deploying", () => ({
-      file: app.configFile,
-      line: setup.facts.staticExportLine,
-    }));
+    await step("Reject an unproved static-export deployment before writing", () => {
+      const generators = Object.entries(inventory.routeModules)
+        .filter(([, fact]) => fact.generateStaticParams).map(([file]) => file).sort();
+      const affected = generators.length ? ` Static parameter routes to verify: ${generators.join(", ")}.` : "";
+      throw new Error(`${app.configFile}:${setup.facts.staticExportLine}: output may be "export". This migration would produce a Nitro server, not a static deployment. Verify a Start prerender artifact, including all generated routes, before migrating this configuration.${affected} No migration files were written.`);
+    });
   }
   if (inventory.assetReads.runtimeFlags.length) {
     await step("Review runtime file and package reads before shipping .output", () => inventory.assetReads.runtimeFlags);
