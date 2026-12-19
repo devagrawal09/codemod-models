@@ -432,7 +432,21 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
   const content = contentCompilerLocations(config, proofs.contentPlugins ?? []);
   const configIssue = (key: string) => {
     const result = issue("next-config-option", [{ file: config }], migrated, status, marker);
-    if (PUBLIC_NEXT_CONFIG_KEYS.has(key)) result.done += ` Unmapped Next config key: ${key}.`;
+    if (PUBLIC_NEXT_CONFIG_KEYS.has(key)) {
+      result.done += ` Unmapped Next config key: ${key}.`;
+      result.options.push(workflowOption({
+        step: "Read Next.js config and plan the Start build",
+        file: "migration/config.ts",
+        extensionPoint: "migrateNextConfig",
+        model: "@codemod-models/next-16",
+        fact: `next().nextConfig(app).members: effective ${key} member`,
+        recognize: `The effective ${key} member from a proved config; only independently understood keys and expressions.`,
+        emit: "A target configuration or stand-in only if the source effect and its target equivalent are both proved.",
+        parity: "The finding remains if a member has unresolved input, or a behaviorful effect lacks an exact target equivalent.",
+        fixture: `One supported literal ${key} case, plus dependent or unsupported members with the finding retained.`,
+        gates: ["Compare production build and HTTP behavior on both frameworks", "Assert the unresolved control remains reported"],
+      }));
+    }
     return result;
   };
   const unresolvedTsPaths = legacy.flagged.some(({ why }) => reportKind(why) === "typescript-paths-proof");

@@ -72,6 +72,11 @@ export default function Page() { async function save() { "use server"; } return 
   const byId = new Map(report.issues.map(issue => [issue.id, issue]));
   assert.match(summary, /^Report: src\/start\/report\.json and src\/start\/REPORT\.md\./);
   assert.match(byId.get("next-config-option")?.done ?? "", /key: images/);
+  const imageOptions = byId.get("next-config-option")?.options ?? [];
+  assert.ok(imageOptions.some(option => option.kind === "workflow" &&
+    /migrateNextConfig.*effective images member/.test(option.where) &&
+    option.tradeoffs.some(value => value.includes("behaviorful effect lacks an exact"))));
+
   assert.doesNotMatch(JSON.stringify(report), /do-not-copy|also-not-in-report|sfo1/);
   assert.equal(byId.get("text-route-response")?.locations[0]?.route, "/llms.txt");
   assert.ok(!byId.has("markdown-response"));
