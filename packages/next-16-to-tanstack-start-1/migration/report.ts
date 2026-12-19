@@ -14,7 +14,8 @@ import { pathExists } from "./model-helpers.ts";
 import { fingerprint, inApp, markerPath, STAND_INS_DIR } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
-import { couldExport, decodedKey } from "./config.ts";
+import { couldExport, decodedKey, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY } from "./config.ts";
+import type { ConfigFacts } from "./config.ts";
 
 const workflow = "next-16-to-tanstack-start-1";
 interface Details {
@@ -201,6 +202,26 @@ const details = {
     bucket: "not-yet-supported", severity: "breaks-build",
     verify: "Build each checkout first; compare the stock standalone launcher and migrated npm start on loopback, from their intended artifact and app directories.",
   },
+  "public-static-mime-proof": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "In a fresh original Next checkout, install its locked dependencies using the repository's package manager, then rerun the migration. The installed Next 16 static adapter and compiled send bytes, not a manifest version, allow this proof. If the probe still cannot verify the adapter, compare MIME on the two builds; a migrated tree does not gain the profile during finalization.",
+    verify: "Compare exact Content-Type for the listed public files on stock Next and the migrated production build, including HEAD and a supported Range request.",
+  },
+  "content-compiler-vite-proof": {
+    bucket: "verify", severity: "breaks-build",
+    appChange: "Install the source's locked dependencies in an original checkout. If fumadocs-mdx is a workspace package, build it and its workspace dependencies before rerunning. In a pnpm workspace, run pnpm --filter 'fumadocs-mdx...' run build from the root, or use the repository's documented workspace build command. A dependency that is installed but not built can still lack its exported Vite file.",
+    verify: "Confirm the source checkout resolves a built fumadocs-mdx/vite ESM entry; after a fresh migration confirm vite.config uses the proved export and check Markdown routes on both production builds.",
+  },
+  "page-extensions-proof": {
+    bucket: "verify", severity: "review",
+    appChange: "Install and, for local workspace wrappers, build dependencies in the original checkout. Verify the wrapper's effective pageExtensions before rerunning; if the package remains unreadable through a workspace link, compare the original route and request-entry inventory explicitly.",
+    verify: "Check Next's effective pageExtensions and compare its routes, proxy and instrumentation files to the migration inventory.",
+  },
+  "typescript-paths-proof": {
+    bucket: "verify", severity: "breaks-build",
+    appChange: "In the original source, install the locked config packages or restore readable workspace config links before rerunning. Check the effective TypeScript config and do not infer absent aliases from an unresolved extends chain.",
+    verify: "Compare the effective source and target TypeScript paths, then typecheck and build the migrated app.",
+  },
   "source-dependencies": {
     bucket: "verify", severity: "review",
     appChange: "A separately prepared original checkout with dependencies present lets the planner inspect currently unresolved imports. The workflow itself performs no pre-write install.",
@@ -235,6 +256,10 @@ const observed: Record<Kind, string> = {
   "route-skipped": "The source route convention was not carried in the plan.",
   "next-config-option": "A source config value or wrapper was left unmapped or unverified.",
   "standalone-launcher": "A launcher may reference Next's generated standalone entry.",
+  "public-static-mime-proof": "The source static MIME contract was not established for these public HTML/JavaScript files. An applied migration without this proof uses the target's default MIME behavior here.",
+  "content-compiler-vite-proof": "The config's Fumadocs MDX wrapper needs a proved Vite counterpart. An applied migration without this proof does not emit the Fumadocs Vite plugin; the build or MDX macros may fail.",
+  "page-extensions-proof": "A config wrapper could not be inspected; default convention extensions were assumed and its full route inventory is not proved.",
+  "typescript-paths-proof": "The app's TypeScript config extends could not all be read; inherited aliases are not established.",
   "source-dependencies": "One or more source imports were unresolved, so the plan retained conservative stand-ins.",
   "source-review": "A retained source diagnostic needs independent verification.",
   "migration-stopped": "The run stopped and no specific report classification was established.",
@@ -285,6 +310,9 @@ function reportKind(text: string): Kind {
   if (/static.export|output may be/.test(text)) return "static-export";
   if (/multiple root layouts|renders outside/.test(text)) return "multiple-documents";
   if (/next\/root-params/.test(text)) return "root-params";
+  if (text.includes(UNVERIFIED_FUMADOCS_ENTRY)) return "content-compiler-vite-proof";
+  if (/tsconfig extends could not be resolved/.test(text)) return "typescript-paths-proof";
+  if (/default pageExtensions were assumed/.test(text)) return "page-extensions-proof";
   if (/what tests load is unknown/.test(text)) return "source-dependencies";
   if (/next\/dist\//.test(text)) return "private-next-import";
   if (/streaming notFound\(\)/.test(text)) return "streaming-not-found";
@@ -304,7 +332,24 @@ interface LegacyFlags {
   routes: number;
 }
 
-export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRouterFile[]>, legacy: LegacyFlags, dryRun: boolean) {
+/** Limit the proof to source-owned public file kinds the runtime profile actually handles. */
+export function publicMimeLocations(app: AppRouterApp): Location[] {
+  const prefix = inApp(app, "public") + "/";
+  return (files.list as (glob: string, options: { includeIgnored: true }) => string[])(prefix + "**/*", { includeIgnored: true })
+    .filter(path => path.startsWith(prefix) && /\.(?:html|js)$/i.test(path) && !path.slice(prefix.length).startsWith("_next/static/"))
+    .map(file => ({ file }));
+}
+
+function contentCompilerLocations(config: string, plugins: readonly NonNullable<ConfigFacts["contentPlugins"]>[number][]): Location[] {
+  return plugins.filter(plugin => plugin.source === "fumadocs-mdx" && plugin.why === UNVERIFIED_FUMADOCS_ENTRY)
+    .map(plugin => ({ file: config, line: plugin.line }));
+}
+
+export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRouterFile[]>, legacy: LegacyFlags, dryRun: boolean, proofs: {
+  publicMime: boolean;
+  publicMimeFiles: readonly Location[];
+  contentPlugins?: readonly NonNullable<ConfigFacts["contentPlugins"]>[number][];
+}) {
   const status = dryRun ? "planned" : "migrated";
   const marker = dryRun ? undefined : markerPath(app.dir);
   const attachRoute = ({ file, line }: { readonly file: string; readonly line?: number }) => {
@@ -312,20 +357,34 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
     return { file, line, ...(route ? { route } : {}) };
   };
   const migrated = `The workflow ${dryRun ? "planned" : "wrote"} ${legacy.routes} routes; the listed scope still needs verification.`;
+  const config = app.configFile ?? app.inheritedConfigFile ?? app.manifest;
+  const mime = proofs.publicMimeFiles;
+  const content = contentCompilerLocations(config, proofs.contentPlugins ?? []);
+  const unresolvedTsPaths = legacy.flagged.some(({ why }) => reportKind(why) === "typescript-paths-proof");
+  const contentProved = proofs.contentPlugins?.some(plugin => plugin.source === "fumadocs-mdx" && plugin.expression);
+
   return buildReport({
     workflow, status, ...(marker ? { source: { marker } } : {}),
     checks: [
       { id: "route-inventory", status: "passed" },
       dryRun ? { id: "migration-write", status: "unavailable", reason: "Dry run; no edits were applied to disk." } : { id: "migration-write", status: "passed" },
       { id: "source-install", status: "unavailable", reason: "Only already-present dependencies were read during planning; installations occur only during post-write finalization." },
+      ...(mime.length ? proofs.publicMime ? [{ id: "public-static-mime", status: "passed" as const }] :
+        [{ id: "public-static-mime", status: "unavailable" as const, reason: "The app-resolved installed Next static adapter and send bytes could not be verified." }] : []),
+      ...(content.length ? [{ id: "content-compiler-vite", status: "unavailable" as const, reason: "The required Fumadocs Vite export could not be verified without a resolvable built package entry." }] :
+        contentProved ? [{ id: "content-compiler-vite", status: "passed" as const }] : []),
+      ...(unresolvedTsPaths ? [{ id: "typescript-paths", status: "unavailable" as const, reason: "One or more source TypeScript extends could not be read; inherited aliases are not established." }] : []),
       { id: "build-and-http", status: "unavailable", reason: "Stock and migrated builds and HTTP were not executed by this report." },
     ],
     issues: [
+      ...(!proofs.publicMime && mime.length ? [issue("public-static-mime-proof", mime, migrated, status, marker)] : []),
+      ...(content.length ? [issue("content-compiler-vite-proof", content, migrated, status, marker)] : []),
       ...routeFiles.filter(route => route.kind === "route" && /\.(mdx?|txt)$/.test(route.path)).map(route =>
         issue("markdown-response", [{ file: route.file, route: route.path }], migrated, status, marker)),
       ...legacy.flagged.map(({ file, line, why }) => issue(reportKind(why) === "migration-stopped" ? "source-review" : reportKind(why), [attachRoute({ file, line })], migrated, status, marker)),
       ...legacy.skipped.map(({ file, line }) => issue("route-skipped", [attachRoute({ file, line })], migrated, status, marker)),
-      ...legacy.dropped.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
+      ...legacy.dropped.filter(({ why }) => !content.length || !why.includes(UNVERIFIED_FUMADOCS_ENTRY))
+        .map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
       ...legacy.unknown.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
     ],
   });
@@ -359,9 +418,21 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
       checks.push({ id: "output-paths", status: "failed", reason: "The app already owns one or more migration output paths." });
     } else checks.push(blockedOutputs ? { id: "output-paths", status: "passed" } : { id: "output-paths", status: "unavailable", reason: "Output inventory failed." });
     checked("workspace-root", () => { if (workspaceChildWhy(app)) throw Error(); }, "workspace-root", [{ file: app.manifest }]);
-    checked("typescript-paths", () => {
+    const assumed = app.pageExtensionsAssumed;
+    if (assumed) add("page-extensions-proof", [{ file: assumed.file, line: assumed.line }]);
+    const mime = publicMimeLocations(app);
+    if (mime.length) {
+      add("public-static-mime-proof", mime);
+      checks.push({ id: "public-static-mime", status: "unavailable", reason: "Read-only report does not probe installed source packages; verify the app-resolved static adapter during a migration of prepared source." });
+    }
+    const typeConfigFile = ["tsconfig.json", "jsconfig.json"].map(file => inApp(app, file)).find(pathExists);
+    try {
       if (readAppTsconfig(app)?.unresolved.length) throw Error();
-    }, "source-review", [{ file: inApp(app, "tsconfig.json") }]);
+      checks.push({ id: "typescript-paths", status: "passed" });
+    } catch {
+      checks.push({ id: "typescript-paths", status: "unavailable", reason: "One or more source TypeScript extends could not be read; inherited aliases are not established." });
+      add("typescript-paths-proof", [{ file: typeConfigFile ?? inApp(app, "tsconfig.json") }]);
+    }
 
     let basePath = "";
     checked("config-inventory", () => {
@@ -379,6 +450,13 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
       if (sentry) add("sentry-request-integration", [{ file: config, line: sentry.range().start.line + 1 }]);
       const model = next().nextConfig(app);
       if (model?.kind !== "object") return;
+      // Reuse the same wrapper binding and option proof as actual migration.
+      // Report-only deliberately never starts the installed Vite entry probe.
+      const content = contentCompilerLocations(config, readContentPlugins(root, model.wrappers, "unverified", config));
+      if (content.length) {
+        add("content-compiler-vite-proof", content);
+        checks.push({ id: "content-compiler-vite", status: "unavailable", reason: "Read-only report does not probe installed source packages; the Fumadocs Vite entry has not been checked." });
+      }
       const members = new Set(model.members.map(({ start, end }) => `${start}:${end}`));
       for (const pair of root.findAll({ rule: { kind: "pair" } })) {
         const { start, end } = pair.range();

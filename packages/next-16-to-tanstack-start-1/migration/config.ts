@@ -407,7 +407,9 @@ const CONTENT_PLUGINS = [
   { pkg: "@fumadocs/story", factory: "createNextStory", vite: "default", paths: ["tsconfigPath"], macro: false },
 ] as const;
 
-function readContentPlugins(root: SgNode, wrappers: readonly string[], fumadocsVite: FumadocsViteEntry, configFile: string | undefined): ContentPlugin[] {
+export const UNVERIFIED_FUMADOCS_ENTRY = "could not verify the installed Vite entry; install the source dependencies and build its workspace dependency packages before migrating";
+
+export function readContentPlugins(root: SgNode, wrappers: readonly string[], fumadocsVite: FumadocsViteEntry, configFile: string | undefined): ContentPlugin[] {
   const found: ContentPlugin[] = [];
   let ids: SgNode[] | undefined;
   for (const [ordinal, contract] of CONTENT_PLUGINS.entries()) {
@@ -461,7 +463,7 @@ function readContentPlugins(root: SgNode, wrappers: readonly string[], fumadocsV
       const specifier = JSON.stringify(contract.pkg + "/vite");
       if (contract.pkg === "fumadocs-mdx") {
         if (fumadocsVite === "unverified") {
-          result.why = "could not verify the installed Vite entry; install a supported version or wire its plugin before building";
+          result.why = UNVERIFIED_FUMADOCS_ENTRY;
           continue;
         }
         if (fumadocsVite === "legacy-default") {

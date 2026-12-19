@@ -97,7 +97,7 @@ import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written
 import { createFile, files } from "codemod/files";
 import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
-import { checkReportDestination, existingNextReport, inspectNextReport, migratedNextReport, saveExplicitReport, writeNextReport } from "./migration/report.ts";
+import { checkReportDestination, existingNextReport, inspectNextReport, migratedNextReport, publicMimeLocations, saveExplicitReport, writeNextReport } from "./migration/report.ts";
 import type { MigrationReport } from "@codemod-models/migration-report";
 
 import { parse } from "codemod/ast-grep";
@@ -342,6 +342,7 @@ async function migrateNextApp(
   const observed = fumadocsEntry?.stdout?.trim();
   const fumadocsVite = observed === "named" || observed === "legacy-default" ? observed : "unverified";
 
+  const publicMimeFiles = await step("List source public HTML and JavaScript paths for MIME verification", () => publicMimeLocations(app));
   const appDepth = app.dir === "." ? 0 : app.dir.split("/").filter(Boolean).length;
   const publicMimeProbe = await step(
     "Read the selected app's installed Next public-file MIME profile",
@@ -466,7 +467,11 @@ async function migrateNextApp(
   );
 
   const report = await step("Prepare the structured report from verified migration plans", () =>
-    migratedNextReport(app, inventory.routeFiles, migrated, dryRun));
+    migratedNextReport(app, inventory.routeFiles, migrated, dryRun, {
+      publicMime: publicMime !== null,
+      publicMimeFiles,
+      contentPlugins: setup.facts.contentPlugins,
+    }));
   state.report = report;
   // An old inverse run owns a sealed list of files. Do not alter that list:
   // the structured report still appears in its run output.
