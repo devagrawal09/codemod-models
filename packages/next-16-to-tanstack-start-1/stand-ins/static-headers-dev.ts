@@ -304,7 +304,7 @@ export function installDevPublicRange(nitro: Nitro, expectedDir: string, config:
       Object.keys(options.devProxy ?? {}).length || options.devHandlers.length ||
       Object.keys(options.routeRules ?? {}).length) return;
   const [mount] = options.publicAssets;
-  if (!mount || mount.dir !== expectedDir || (mount.baseURL && mount.baseURL !== "/")) return;
+  if (!mount || (mount.baseURL && mount.baseURL !== "/")) return;
   const base = config.basePath ?? "";
   if ((options.baseURL || "/").replace(/\/$/, "") !== base) return;
   // macOS commonly puts the app under /var (an alias for /private/var).
@@ -312,8 +312,9 @@ export function installDevPublicRange(nitro: Nitro, expectedDir: string, config:
   // root itself or any path served below it.
   let publicRoot: string;
   try {
-    if (!lstatSync(expectedDir).isDirectory()) return;
+    if (!lstatSync(expectedDir).isDirectory() || !lstatSync(mount.dir).isDirectory()) return;
     publicRoot = realpathSync(expectedDir);
+    if (realpathSync(mount.dir) !== publicRoot) return;
   } catch { return; }
   const serve = staticMiddleware({ dir: publicRoot, maxAge: 0, compress: false, encodings: false, ranges: false });
   const missing = new Response(null, { status: 404 });

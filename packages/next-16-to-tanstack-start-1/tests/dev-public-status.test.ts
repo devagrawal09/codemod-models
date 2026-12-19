@@ -58,7 +58,7 @@ test("range middleware does not claim Nitro internal paths, hidden files or Vite
     symlinkSync(join(dir, "real"), join(dir, "alias"), "dir");
     symlinkSync(join(publicDir, "file.txt"), join(publicDir, "link.txt"));
     const mount = join(dir, "alias", "public");
-    const options = { dev: true, publicAssets: [{ dir: mount, baseURL: "/" }], devHandlers: [] as { route: string; handler: (event: { req: Request }) => Promise<Response | undefined> }[], baseURL: "/" };
+    const options = { dev: true, publicAssets: [{ dir: publicDir, baseURL: "/" }], devHandlers: [] as { route: string; handler: (event: { req: Request }) => Promise<Response | undefined> }[], baseURL: "/" };
     installDevPublicRange({ options } as never, mount, {});
     assert.equal(options.devHandlers.length, 1);
     assert.equal(options.devHandlers[0]?.route, "");
