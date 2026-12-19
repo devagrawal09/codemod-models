@@ -321,7 +321,13 @@ function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", p
   const destination = internal && base ? `${base}${rule.destination === "/" ? "" : rule.destination}` : rule.destination;
   // Next.js parses the destination as a URL first, so the "?" in `/post/:slug?tab=a` starts its query.
   const [, path = "", rest = ""] = /^([^?#]*)([\s\S]*)$/.exec(destination) ?? [];
-  const filled = fill(path, params) + fill(rest, params);
+  // Next's destination compiler treats the preceding slash as part of
+  // an optional repeat parameter. Do not strip a literal trailing slash
+  // or a separator in the destination's authority, query, or fragment.
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(path)?.[0] ?? "";
+  const pathnameTemplate = path.slice(authority.length).replace(/\/:([A-Za-z_]\w*)\*/g,
+    (token, key: string) => params[key] === undefined ? "" : token);
+  const filled = fill(authority + pathnameTemplate, params) + fill(rest, params);
   // An internal destination is resolved on a fixed origin: only its path, query and hash are used.
   const target = new URL(internal ? `/${filled.replace(/^[\\/]+/, "")}` : filled, internal ? "http://n" : url);
   const own = new Set(target.searchParams.keys());
@@ -330,7 +336,8 @@ function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", p
   const status = rule.statusCode ?? (rule.permanent ? 308 : 307);
   const headers = new Headers({ location });
   if (status === 308) headers.set("refresh", `0;url=${location}`);
-  return new Response(location, { status, headers });
+  // Next ends the response with the destination without inferring Content-Type.
+  return new Response(new TextEncoder().encode(location), { status, headers });
 }
 
 function rewriteList(rewrites: Rewrites | undefined, phase: "beforeFiles" | "afterFiles"): Rewrite[] {

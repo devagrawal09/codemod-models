@@ -1444,6 +1444,25 @@ test("a redirect to another origin keeps its absolute URL", async () => {
   assert.deepEqual(await redirected("/docs/a/b?q=1", { redirects }), [307, "https://docs.example.org/a/b?q=1", null]);
 });
 
+test("config redirects omit an absent splat separator and do not infer a Content-Type", async () => {
+  const config = { skipTrailingSlashRedirect: true, redirects: () => [
+    { source: "/:locale(en|fr|)?/learn/:path*", destination: "https://docs.example.org/learn/:path*", permanent: false },
+    { source: "/internal/:path*", destination: "/other/:path*/done", permanent: true },
+    { source: "/fixed", destination: "/other/", permanent: false },
+  ], headers: () => [{ source: "/fixed", headers: [{ key: "Content-Type", value: "application/x-example" }] }] };
+  for (const [path, status, location, type] of [
+    ["/en/learn", 307, "https://docs.example.org/learn", null],
+    ["/en/learn/", 307, "https://docs.example.org/learn", null],
+    ["/en/learn/a/b?q=1", 307, "https://docs.example.org/learn/a/b?q=1", null],
+    ["/internal?q=1", 308, "/other/done?q=1", null],
+    ["/fixed", 307, "/other/", "application/x-example"],
+  ] as const) {
+    const response = await runNextPipeline(new Request("http://app.internal" + path), { config }, () => assert.fail("redirect fell through"));
+    assert.deepEqual([response.status, response.headers.get("location"), response.headers.get("content-type"), await response.text()],
+      [status, location, type, location], path);
+  }
+});
+
 test("a path Location can't become a scheme-relative URL through what a param matched", async () => {
   const redirects = () => [{ source: "/go/:rest(.*)", destination: "/:rest", permanent: false }];
   assert.deepEqual(await redirected("/go//evil.example/x", { redirects }), [307, "/evil.example/x", null]);
