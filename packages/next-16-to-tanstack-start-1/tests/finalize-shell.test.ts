@@ -123,7 +123,7 @@ test("a late default-mode blocker and independent source findings produce no ins
 
 test("installs run at the workspace root with lifecycle scripts skipped, the format step gets each written file, and the marker records the finish", async () => {
   const tools = fakeTools();
-  const target = onDisk(workspace(), tools.oxfmt);
+  const target = onDisk(workspace({ "apps/my app/public/offline.html": "<p>Offline</p>" }), tools.oxfmt);
   try {
     const r = await run(target, {}, { TOOLS: tools.dir });
     assert.equal(r.status, "succeeded", errorOf(r));
@@ -139,6 +139,13 @@ test("installs run at the workspace root with lifecycle scripts skipped, the for
     assert.ok(files.includes("apps/my app/vite.config.ts"), files.join(" | "));
     assert.ok(files.every((file) => existsSync(join(r.dir, file))), "each path is one argument, spaces and all");
     assert.equal(marker(r.dir).finalized, true);
+    const report = JSON.parse(readFileSync(join(r.dir, "apps/my app/src/start/report.json"), "utf8")) as {
+      checks: { id: string; status: string }[];
+      issues: { id: string; locations: { file: string }[] }[];
+    };
+    assert.equal(report.checks.find(check => check.id === "public-static-mime")?.status, "unavailable");
+    assert.deepEqual(report.issues.find(issue => issue.id === "public-static-mime-proof")?.locations,
+      [{ file: "apps/my app/public/offline.html" }]);
     assert.deepEqual((r.output as { lifecycleScriptsSkipped: string[] }).lifecycleScriptsSkipped, [
       "package.json: postinstall (node scripts/setup.js)",
       "apps/my app/package.json: prepare (prisma generate)",
