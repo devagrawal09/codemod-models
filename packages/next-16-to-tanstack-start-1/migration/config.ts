@@ -1065,7 +1065,7 @@ export function migrateNextConfig(
   ].some(([, source]) => !source!.startsWith("node:"));
   if (plugins)
     appConfig = `import ${JSON.stringify(supportImport.replace(/\/request$/, "/turbopack-env"))};\n${appConfig}`;
-  const finalConfig = withoutCommonJsGlobals(appConfig);
+  const finalConfig = addConfigJsonAttributes(withoutCommonJsGlobals(appConfig));
   return {
     appConfig: finalConfig.replace(/\n{3,}/g, "\n\n"),
     hasBuildWrapper: keptPlugins.length > 0,
@@ -1340,6 +1340,34 @@ function jsConfigParameterEdits(root: SgNode): TextEdit[] {
     }
   }
   return edits;
+}
+
+/** Vite may load the emitted build/runtime config natively instead of bundling it. */
+function addConfigJsonAttributes(text: string): string {
+  const root = parse({ path: "app.config.ts", text }).root();
+  const jsonSource = (node: SgNode | null | undefined): node is SgNode => {
+    const value = stringValue(node);
+    return value !== null && /^\.\.?\/[^?\\#]+\.json$/.test(value);
+  };
+  const edits: TextEdit[] = [];
+  for (const statement of root.children()) {
+    if (statement.kind() !== "import_statement" || /^import\s+type\b/.test(statement.text())) continue;
+    const source = statement.field("source");
+    // Existing attributes and their syntax are application-owned.
+    if (!jsonSource(source) || statement.children().some(child =>
+      child.range().start.index >= source.range().end.index && child.isNamed() && child.kind() !== "comment")) continue;
+    const end = range(source).end;
+    edits.push({ start: end, end, text: ' with { type: "json" }' });
+  }
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    if (call.field("function")?.kind() !== "import") continue;
+    const args = call.field("arguments")?.children() ?? [];
+    const values = args.filter(child => child.isNamed() && child.kind() !== "comment");
+    if (values.length !== 1 || !jsonSource(values[0]) || args.some(child => child.kind() === ",")) continue;
+    const end = range(values[0]).end;
+    edits.push({ start: end, end, text: ', { with: { type: "json" } }' });
+  }
+  return applyText(text, edits);
 }
 
 function topLevelRequires(root: SgNode): { statement: SgNode; name: SgNode; source: string }[] {
