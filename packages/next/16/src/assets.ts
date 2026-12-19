@@ -275,7 +275,7 @@ function readPath(arg: SgNode | undefined, constants: ReturnType<typeof localCon
 }
 
 const PORTABLE_CONTENT = /\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml)$/i;
-const CONTENT_PATH = /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/;
+const CONTENT_PATH = /^(?:[\w(\[)-][\w.()\[\]-]*\/)*[\w(\[)-][\w.()\[\]-]*$/;
 
 function packageRead(
   appDir: string, module: string, call: SgNode, arg: SgNode, path: ReadPath, candidates: Map<string, string[]>,
@@ -301,13 +301,17 @@ function packageRead(
 }
 
 function eligibleFiles(target: string, candidates: Map<string, string[]>, ignored: (file: string) => boolean): string[] {
-  if (!candidates.has(target)) {
+  // Routing groups and segment names such as `(docs)/[lang]` are physical paths, not glob syntax.
+  // Enumerate only their safe common ancestor, then enforce the exact literal directory boundary.
+  const firstMeta = target.split("/").findIndex(segment => /[()\[\]]/.test(segment));
+  const ancestor = firstMeta < 0 ? target : target.split("/").slice(0, firstMeta).join("/");
+  if (!candidates.has(ancestor)) {
     const physical = files.list as (glob: string, options: { includeIgnored: boolean }) => string[];
-    candidates.set(target, physical(`${target}/**/*`, { includeIgnored: true }).filter(file =>
-      file.startsWith(`${target}/`) && CONTENT_PATH.test(file) && !SKIP.test(file) && !FORBIDDEN_RUNTIME_PATH.test(file) && !ignored(file),
+    candidates.set(ancestor, physical(ancestor ? `${ancestor}/**/*` : "**/*", { includeIgnored: true }).filter(file =>
+      CONTENT_PATH.test(file) && !SKIP.test(file) && !FORBIDDEN_RUNTIME_PATH.test(file) && !ignored(file),
     ).sort());
   }
-  return candidates.get(target)!;
+  return candidates.get(ancestor)!.filter(file => file.startsWith(`${target}/`));
 }
 
 function readerCallers(call: SgNode): string[] {

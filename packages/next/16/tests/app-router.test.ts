@@ -334,3 +334,23 @@ export default function Page(name: string) {
   assert.equal(got.runtimeFlags.filter(flag => flag.why.includes("hidden path was not copied")).length, 1);
   assert.ok(!got.runtimeFlags.some(flag => /ship \.|generated.txt/.test(flag.why)));
 });
+
+test("filesystem reads trace literal route-group/bracket paths without matching look-alikes", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    "content/docs/(group)/[language]/index.mdx": "# Hello",
+    "content/docs/(group)/[language]/.env": "fixture-secret",
+    "content/docs/(group)/l/wrong.mdx": "# Wrong",
+    "content/docs/(group)/[language]/unsafe.sh": "exit 77",
+    "app/page.tsx": `import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+const dir = path.resolve("content/docs/(group)/[language]");
+export default function Page() { return [readdirSync(dir), readFileSync("content/docs/(group)/[language]/index.mdx", "utf8")]; }`,
+  }));
+  assert.deepEqual(got.runtimeAssets.map(({ directory, file, files }) => [directory ?? file, files]), [
+    ["content/docs/(group)/[language]", ["content/docs/(group)/[language]/index.mdx"]],
+    ["content/docs/(group)/[language]/index.mdx", ["content/docs/(group)/[language]/index.mdx"]],
+  ]);
+});

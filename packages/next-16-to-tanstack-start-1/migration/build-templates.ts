@@ -84,7 +84,7 @@ export function viteConfigText({
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
     ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
     ...(facts.runtimeFiles ? ['import { createRequire as buildRequire } from "node:module";'] : []),
-    ...(facts.runtimeFiles ? ['import { globSync } from "tinyglobby";'] : []),
+    ...(facts.runtimeFiles ? ['import { escapePath, globSync } from "tinyglobby";'] : []),
     'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
     `import { defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
@@ -97,6 +97,7 @@ export function viteConfigText({
     ...(facts.tailwind ? ['import tailwindcss from "@tailwindcss/vite";'] : []),
     ...(facts.svgr ? ['import svgr from "vite-plugin-svgr";'] : []),
     ...(facts.mdx?.options ? ['import mdx from "@mdx-js/rollup";', ...facts.mdx.imports] : []),
+    ...(facts.contentPlugins ?? []).flatMap(plugin => plugin.import ? [plugin.import] : []),
     ...(facts.workflow ? ['import { workflow } from "workflow/vite";'] : []),
     ...buildImports.filter(
       (i) =>
@@ -128,6 +129,7 @@ export function viteConfigText({
     `nextConfigAtBuild(() => import(${JSON.stringify(runtimeConfig)}))`,
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
     ...(facts.mdx ? [mdxPlugin(facts.mdx)] : []),
+    ...(facts.contentPlugins ?? []).flatMap(plugin => plugin.expression ? [plugin.expression] : []),
     "sourceModuleUrls()",
     "clientStylesheetNames()",
     ...(inlinedReads.length ? ["inlineAssetReads()"] : []),
@@ -619,7 +621,7 @@ function planRuntimeFiles() {
     const absolute = nodePath.join(root, path);
     if (!withinRuntimeRoot(root, absolute) || !existsSync(absolute) || realpathSync(absolute) !== absolute ||
         !statSync(absolute).isDirectory()) return [];
-    return globSync(path + "/**/*", {
+    return globSync(escapePath(path) + "/**/*", {
       cwd: root,
       followSymbolicLinks: false,
       ignore: ["**/node_modules/**", "**/.git/**", "**/.next/**", "**/.output/**", "**/dist/**", "**/build/**", "**/coverage/**"],

@@ -2117,3 +2117,31 @@ export default async function P({ params }) { return <p>{(await params).slug}</p
   assert.match(home, /<NextLink href="\/one\/\+">/);
   assert.match(home, /<Link to="\/one\/\$slug" params=\{\{ slug: "plain" \}\}>/);
 });
+
+test("a proved third-party content compiler wrapper becomes its Vite plugin, with literal options", async () => {
+  const migration = {
+    "next.config.mts": `import { createMDX as compileDocs } from "fumadocs-mdx/next";
+import { createNextStory as compileStories } from "@fumadocs/story/next";
+const withDocs = compileDocs({ outDir: ".compiled", configPath: "./docs.config.ts", macro: { include: ["lib/*.ts"] } });
+const withStories = compileStories({ tsconfigPath: "./tsconfig.json" });
+export default withStories(withDocs({ redirects: async () => [] }));`,
+    "docs.config.ts": 'export default { compiler: "fixture" };',
+  };
+  const out = await migrate(migration);
+  const vite = out["vite.config.ts"] ?? out["vite.config.mts"] ?? "";
+  assert.match(vite, /import \{ fumadocsMdx as contentCompiler0 \} from "fumadocs-mdx\/vite"/);
+  assert.match(vite, /contentCompiler0\(\{"outDir":"\.compiled","configPath":"\.\/docs.config.ts","macro":\{"include":\["lib\/\*.ts"\]\}\}\)/);
+  assert.match(vite, /contentCompiler1\(\{"tsconfigPath":"\.\/tsconfig.json"\}\)/);
+  assert.ok(vite.indexOf("contentCompiler0(") < vite.indexOf("contentCompiler1("));
+  assert.equal(Object.hasOwn(out, "docs.config.ts"), false, "existing source configuration is not recreated or rewritten");
+  assert.doesNotMatch(out["app.config.ts"] ?? "", /fumadocs-mdx\/next|@fumadocs\/story\/next/);
+  for (const unproved of [
+    migration["next.config.mts"].replace('macro: { include: ["lib/*.ts"] }', "macro: makeOptions()"),
+    migration["next.config.mts"].replace('fumadocs-mdx/next', 'another-package/next'),
+  ]) {
+    const changed = { ...migration, "next.config.mts": unproved };
+    const refused = await migrate(changed);
+    assert.doesNotMatch(refused["vite.config.ts"] ?? refused["vite.config.mts"] ?? "", /fumadocs-mdx\/vite/);
+    assert.ok((await outputOf(changed)).dropped.some(flag => flag.key === "withDocs"));
+  }
+});

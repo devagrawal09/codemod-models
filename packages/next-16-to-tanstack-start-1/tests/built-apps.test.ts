@@ -1213,6 +1213,16 @@ export async function GET() {
   return Response.json({ entries, globbed, pattern, relative, size: (await stat(join(tree, "one.txt"))).size,
     exists: existsSync(tree), marker: readFileSync(join(here, "near.txt"), "utf8") });
 }`,
+  "docs/(group)/[language]/index.mdx": "literal route segments",
+  "docs/(group)/[language]/.env": "must not ship",
+  "docs/(group)/l/mismatch.mdx": "must not substitute",
+  "src/app/api/runtime-brackets/route.ts": `import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+const dir = path.resolve("docs/(group)/[language]");
+export function GET() {
+  return Response.json({ entries: readdirSync(dir).filter(name => !name.startsWith(".")),
+    content: readFileSync("docs/(group)/[language]/index.mdx", "utf8") });
+}`,
   "data-tree/one.txt": "one",
   "data-tree/remove.txt": "remove after migration",
   "data-tree/ignored.txt": "ignore me",
@@ -1644,6 +1654,9 @@ async function comboProbes(origin: string) {
           missing.push(`${path}: ${result.status} ${result.body.slice(0, 300)}`);
       }
       assert.deepEqual(missing, [], "each runtime file must resolve");
+      const brackets = await get("/api/runtime-brackets");
+      assert.equal(brackets.status, 200, brackets.body);
+      assert.deepEqual(JSON.parse(brackets.body), { entries: ["index.mdx"], content: "literal route segments" });
       assert.deepEqual(JSON.parse((await get("/api/runtime-tree")).body), {
         entries: ["one.txt", "two.txt"], globbed: ["one.txt", "two.txt"], pattern: ["data-tree/one.txt", "data-tree/two.txt"],
         relative: ["near.txt"], size: 3, exists: true, marker: "module directory marker",

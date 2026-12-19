@@ -271,6 +271,9 @@ export interface ConfigFacts {
   webVitals?: boolean;
   /** next.config wraps itself with @next/mdx: .mdx modules compile with @mdx-js/rollup. */
   mdx?: MdxFacts | null;
+  /** Next config wrappers with a documented plain-options Vite counterpart. */
+  contentPlugins?: ContentPlugin[];
+
   /** Pages API routes became server routes: src/start/pages-api.ts imports srvx and Node's types. */
   pagesApi?: boolean;
   /** Keep the app's request proxy in front of public and generated assets. */
@@ -369,6 +372,81 @@ interface MdxFacts {
   why?: string;
   /** `mdx-components.tsx` (Next.js's providerImportSource), relative to vite.config, when the app has one. */
   provider?: string | null;
+}
+
+interface ContentPlugin {
+  wrapper: string;
+  line: number;
+  source: string;
+  import?: string;
+  expression?: string;
+}
+
+/** Peer entry points are contracts, not a convention: `/vite` existing does not prove equivalent semantics. */
+const CONTENT_PLUGINS = [
+  { pkg: "fumadocs-mdx", factory: "createMDX", vite: "fumadocsMdx", paths: ["configPath", "outDir"], macro: true },
+  { pkg: "@fumadocs/story", factory: "createNextStory", vite: "default", paths: ["tsconfigPath"], macro: false },
+] as const;
+
+function readContentPlugins(root: SgNode, wrappers: readonly string[]): ContentPlugin[] {
+  const found: ContentPlugin[] = [];
+  let ids: SgNode[] | undefined;
+  for (const [ordinal, contract] of CONTENT_PLUGINS.entries()) {
+    const statement = root.children().find(node => node.kind() === "import_statement" &&
+      stringValue(node.field("source")) === contract.pkg + "/next" && !/^import\s+type\b/.test(node.text()));
+    const factory = statement?.findAll({ rule: { kind: "import_specifier" } }).find(node =>
+      node.field("name")?.text() === contract.factory && !/^type\s/.test(node.text()));
+    const local = (factory?.field("alias") ?? factory?.field("name"))?.text();
+    if (!local) continue;
+    const counterparts: ContentPlugin[] = [];
+    for (const wrapper of new Set(wrappers)) {
+      const call = topLevelValue(root, wrapper);
+      if (call?.kind() !== "call_expression" || identifierName(call.field("function")) !== local) continue;
+      const result: ContentPlugin = { wrapper, line: call.range().start.line + 1, source: contract.pkg };
+      counterparts.push(result);
+      if (!/^const\s/.test(call.parent()?.parent()?.text() ?? "")) continue;
+      const argumentsOf = (node: SgNode) => node.field("arguments")?.children().filter(arg => arg.isNamed() && arg.kind() !== "comment") ?? [];
+      ids ??= root.findAll({ rule: { kind: "identifier" } });
+      const uses = ids.filter(node => node.text() === wrapper);
+      const applications = uses.filter(node => node.parent()?.kind() === "call_expression" &&
+        node.parent()?.field("function")?.range().start.index === node.range().start.index);
+      if (uses.length !== 2 || applications.length !== 1 || argumentsOf(applications[0]!.parent()!).length !== 1) continue;
+      const args = argumentsOf(call);
+      if (args.length > 1 || args[0] && args[0].kind() !== "object") continue;
+      const options: Record<string, unknown> = {};
+      let valid = true;
+      for (const part of args[0]?.children().filter(node => node.isNamed() && node.kind() !== "comment") ?? []) {
+        const key = keyOf(part);
+        const value = part.field("value");
+        if (part.kind() !== "pair" || !value || Object.hasOwn(options, key)) { valid = false; break; }
+        if (contract.paths.some(path => path === key)) {
+          const literal = stringValue(value);
+          if (literal === null) { valid = false; break; }
+          options[key] = literal;
+        } else if (contract.macro && key === "macro") {
+          const [include, ...extra] = value.children().filter(node => node.isNamed() && node.kind() !== "comment");
+          const array = include?.field("value");
+          if (value.kind() === "false") options[key] = false;
+          else if (value.kind() === "object" && include?.kind() === "pair" && keyOf(include) === "include" && !extra.length && array?.kind() === "array") {
+            const globs = array.children().filter(node => node.isNamed() && node.kind() !== "comment").map(stringValue);
+            const holes = array.children().filter(node => node.kind() !== "comment")
+              .some((node, i, all) => node.kind() === "," && ["[", ","].includes(all[i - 1]?.kind() ?? ""));
+            if (globs.some(glob => glob === null) || holes) { valid = false; break; }
+            options[key] = { include: globs };
+          } else { valid = false; break; }
+        } else { valid = false; break; }
+      }
+      if (!valid) continue;
+      let binding = `contentCompiler${ordinal}`;
+      while (ids.some(node => node.text() === binding)) binding += "_";
+      const specifier = JSON.stringify(contract.pkg + "/vite");
+      result.import = contract.vite === "default" ? `import ${binding} from ${specifier};` : `import { ${contract.vite} as ${binding} } from ${specifier};`;
+      result.expression = `${binding}(${Object.keys(options).length ? JSON.stringify(options) : ""})`;
+    }
+    found.push(...(counterparts.length > 1 ? counterparts.map(({ wrapper, line, source }) => ({ wrapper, line, source })) : counterparts));
+  }
+  // Next installs the innermost wrapper first; keep that order for transforms of the same file.
+  return found.sort((a, b) => wrappers.lastIndexOf(b.wrapper) - wrappers.lastIndexOf(a.wrapper));
 }
 
 /** An identifier for the default import of a plugin package: "remark-gfm" -> mdxRemarkGfm. */
@@ -640,6 +718,7 @@ export function migrateNextConfig(
     dropped: [],
     unknown: [],
     mdx: readMdx(root),
+    contentPlugins: readContentPlugins(root, wrappers),
   };
 
   const membersByOffset = new Map(root.findAll({
@@ -870,12 +949,15 @@ export function migrateNextConfig(
   for (const wrapper of wrappers) {
     if (wrapper === "withWorkflow" || keptPlugins.includes(wrapper)) continue;
     const mdx = facts.mdx?.wrapper === wrapper ? facts.mdx : null;
+    const content = facts.contentPlugins?.find(plugin => plugin.wrapper === wrapper);
+    if (content?.expression) continue;
     facts.dropped.push({
       key: wrapper,
       why: mdx?.options
         ? "@next/mdx: converted, @mdx-js/rollup compiles .mdx in vite.config.ts with the same options"
         : mdx
           ? `${PLUGIN_NOTES[wrapper] ?? "@next/mdx compiled .mdx"}; its options weren't converted (${mdx.why}): vite.config.ts has a commented stub`
+          : content ? `${content.source} has a Vite counterpart, but its Next options cannot be mapped safely; configure it before building`
           : PLUGIN_NOTES[wrapper] ??
             "a Next.js config plugin; whatever it added to the build (a build step, generated files, aliases) needs a Vite plugin or script",
     });
