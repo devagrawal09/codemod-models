@@ -1178,7 +1178,12 @@ function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string
   return out;
 }
 
-export const staticProxyEntryText = `import inventory from "#nitro/virtual/public-assets-data";
+type PublicMimeProfile = "next-send-html-js";
+
+export const staticProxyCallText = (publicMime?: PublicMimeProfile) =>
+  `export default staticProxy(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere${publicMime ? ", " + JSON.stringify(publicMime) : ""});`;
+
+export const staticProxyEntryText = (publicMime?: PublicMimeProfile) => `import inventory from "#nitro/virtual/public-assets-data";
 // @ts-ignore Nitro's registered global middleware, where its static handler is.
 import { globalMiddleware } from "#nitro/virtual/routing";
 import staticHandler from "virtual:next-to-start/nitro-static";
@@ -1192,11 +1197,11 @@ import staticProxy from "./static-proxy";
 // proxy.ts, whatever this says.
 const filesServedElsewhere = false;
 
-export default staticProxy(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere);
+${staticProxyCallText(publicMime)}
 `;
 
 /** The headers-only public-file plugin for an app without proxy.ts (static-headers.ts). */
-export const staticHeadersEntryText = (configImport: string) => `// @ts-ignore Nitro's registered global middleware, where its static handler is.
+export const staticHeadersEntryText = (configImport: string, publicMime?: PublicMimeProfile) => `// @ts-ignore Nitro's registered global middleware, where its static handler is.
 import { globalMiddleware } from "#nitro/virtual/routing";
 import staticHandler from "virtual:next-to-start/nitro-static";
 import config, { headerRules } from ${JSON.stringify(configImport)};
@@ -1207,7 +1212,7 @@ import staticHeaders from "./static-headers";
 // next.config's headers() there: the server then starts without them on files (README).
 const filesServedElsewhere = false;
 
-export default staticHeaders(staticHandler, globalMiddleware, headerRules, config, request, filesServedElsewhere);
+export default staticHeaders(staticHandler, globalMiddleware, headerRules, config, request, filesServedElsewhere${publicMime ? ", " + JSON.stringify(publicMime) : ""});
 `;
 
 export const RSC_PROXY = "virtual:next-to-start/rsc-proxy";

@@ -4,6 +4,18 @@
 import type * as RequestPipeline from "./next/request.ts";
 
 type Rules = RequestPipeline.HeaderRules;
+export type PublicMimeProfile = "next-send-html-js";
+
+/** Restore the proven send defaults on an owned static file, not a response from app code or a rewrite rule. */
+export function applyNextStaticMime(headers: Headers, profile?: PublicMimeProfile): void {
+  if (profile !== "next-send-html-js") return;
+  const value = headers.get("content-type");
+  if (value === null) return;
+  if (/^text\/html(?:;\s*charset=utf-8)?$/i.test(value))
+    headers.set("content-type", "text/html; charset=UTF-8");
+  else if (/^(?:text|application)\/javascript(?:;\s*charset=utf-8)?$/i.test(value))
+    headers.set("content-type", "application/javascript; charset=UTF-8");
+}
 type Middleware = (this: unknown, event: StaticEvent, ...rest: unknown[]) => unknown;
 /** What the wrapper reads of an H3 event: the request, and the response H3 will send. */
 interface StaticEvent {
@@ -254,13 +266,16 @@ export function wrapStaticHandler(
   apply: (target: Headers, add: Headers) => unknown,
   onError: (error: unknown) => void = () => {},
   failed?: () => Response,
+  publicMime?: PublicMimeProfile,
 ): Middleware {
   return function nextToStartStaticHeaders(this: unknown, event: StaticEvent, ...rest: unknown[]) {
+    const explicitContentType = event.res.headers.has("content-type");
     const settle = (result: unknown): unknown => {
       if (result === undefined) return result;
       const status = event.res.status ?? 200;
       const headers = event.res.headers;
       let body = result;
+      if (!explicitContentType && (status === 200 || status === 206)) applyNextStaticMime(headers, publicMime);
       if (status === 200 || status === 304) headers.set("accept-ranges", "bytes");
       if (status === 200 && isByteRangeRequest(event.req)) {
         const bytes = bytesOf(result);
@@ -325,6 +340,7 @@ export function installStaticHeaders(
   { staticFileHeadersFrom, applyStaticHeaders, reportHeaderRule, HeaderRuleError, ruleErrorResponse }: Pick<typeof RequestPipeline, "staticFileHeadersFrom" | "applyStaticHeaders" | "reportHeaderRule" | "HeaderRuleError" | "ruleErrorResponse">,
   filesServedElsewhere = false,
   entry = "src/start/static-headers-entry.ts",
+  publicMime?: PublicMimeProfile,
 ): StaticHeadersInstall {
   // vite dev serves public files itself (static-headers-dev.ts).
   if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV === true) return "dev";
@@ -346,6 +362,6 @@ export function installStaticHeaders(
   const report = (error: unknown) => {
     if (error instanceof HeaderRuleError) reportHeaderRule(error);
   };
-  middleware[index] = wrapStaticHandler(staticHandler as Middleware, (request) => (rules.length === 0 ? new Headers() : staticFileHeadersFrom(rules, request, config)), applyStaticHeaders, report, ruleErrorResponse);
+  middleware[index] = wrapStaticHandler(staticHandler as Middleware, (request) => (rules.length === 0 ? new Headers() : staticFileHeadersFrom(rules, request, config)), applyStaticHeaders, report, ruleErrorResponse, publicMime);
   return "wrapped";
 }

@@ -25,8 +25,9 @@ export default (
   config: RequestPipeline.NextConfig,
   request: Pick<typeof RequestPipeline, "staticFileHeadersFrom" | "applyStaticHeaders" | "reportHeaderRule" | "HeaderRuleError" | "ruleErrorResponse">,
   filesServedElsewhere = false,
+  publicMime?: staticHandlers.PublicMimeProfile,
 ) => definePlugin((nitroApp) => {
-  installStaticHeaders(nitroApp, staticHandler, globalMiddleware, rules, config, request, filesServedElsewhere);
+  installStaticHeaders(nitroApp, staticHandler, globalMiddleware, rules, config, request, filesServedElsewhere, undefined, publicMime);
   // Nitro's own dev and built static serving answers public files before the page handler; refuse hidden
   // files from public/ (Next.js never serves them), including when this app has no headers() rules.
   const isDev = import.meta.env.DEV;

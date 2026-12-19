@@ -64,7 +64,7 @@ export const infrastructure = {
   "settle.ts": ["rsc", "settle"],
   "shallow-history.ts": ["browser", "shallowBrowserHistory shallowPageAnchor refreshVisiblePage"],
   "static-headers-dev.ts": ["config", "applyToHead installDevPublicRange withPublicHeaders staticHeadersDev"],
-  "static-handler.ts": ["config/nitro", "isByteRangeRequest nextRangePlan rangeNotSatisfiableAnswer rangeNotSatisfiable withNextRange wrapStaticHandler installStaticHeaders"],
+  "static-handler.ts": ["config/nitro", "isByteRangeRequest nextRangePlan rangeNotSatisfiableAnswer rangeNotSatisfiable withNextRange wrapStaticHandler installStaticHeaders applyNextStaticMime"],
   "static-headers.ts": ["nitro", "default"],
   "static-proxy-dev.ts": ["config", "staticProxyDev"],
   "static-proxy-path.ts": ["config/nitro", "devPublicPath devHiddenPublicFileStatus assetIdentity canonicalSpelling canonicalPathOf hiddenPublicPath hiddenPublicFile hiddenPublicFileStatus hiddenPublicFileResponse"],

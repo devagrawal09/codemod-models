@@ -19,7 +19,7 @@ const {
   assetIdentity, canonicalPathOf, canonicalSpelling, devPublicPath,
   hiddenPublicFile, hiddenPublicFileResponse,
 } = publicPaths;
-const { installStaticHeaders, isByteRangeRequest, withNextRange } = staticHandlers;
+const { applyNextStaticMime, installStaticHeaders, isByteRangeRequest, withNextRange } = staticHandlers;
 
 const isAssetMethod = (method: string) => method === "GET" || method === "HEAD";
 
@@ -41,6 +41,7 @@ export default (
   >,
   // Another layer serves the public files proxy.ts doesn't cover (static-proxy-entry.ts says how to opt in).
   filesServedElsewhere = false,
+  publicMime?: staticHandlers.PublicMimeProfile,
 ) => definePlugin((nitro) => {
   const startup = nitro as { ready?: Promise<unknown> };
   // The server takes nitro.fetch once the plugins that run synchronously are done. If an earlier plugin
@@ -57,7 +58,7 @@ export default (
   }
   const { bindPublicAssets, continuePublicRequest, HeaderRuleError, proxyCoversPath, reportHeaderRule, ruleErrorResponse, runNextPipeline, staticFileHeadersFrom, withStaticHeaders } = request;
   // Nitro's own answers for files that don't need the proxy: its static handler, wrapped in place.
-  installStaticHeaders(nitro, staticHandler, globalMiddleware, rules, policy.config, request, filesServedElsewhere, "src/start/static-proxy-entry.ts");
+  installStaticHeaders(nitro, staticHandler, globalMiddleware, rules, policy.config, request, filesServedElsewhere, "src/start/static-proxy-entry.ts", publicMime);
   const base = policy.config.basePath ?? "";
   const exact = new Set<string>();
   const guarded = new Set<string>();
@@ -146,6 +147,7 @@ export default (
     const missing = new Response(null, { status: 404 });
     const served = await (buildAsset ? serveBuildAsset : serveFile)(request, () => missing);
     if (served === missing) return undefined;
+    if (!isDev && (served.status === 200 || served.status === 206)) applyNextStaticMime(served.headers, publicMime);
     // srvx sets the right age but omits the public directive Next writes for static files.
     const cacheControl = served.headers.get("Cache-Control");
     if (cacheControl === "max-age=0" || cacheControl === "max-age=31536000, immutable")
