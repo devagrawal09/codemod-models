@@ -161,6 +161,45 @@ const details = {
     bucket: "verify", severity: "review",
     verify: "Check that generated links, async component sections, and code blocks match; a 200 alone does not prove content parity.",
   },
+  "text-route-response": {
+    bucket: "verify", severity: "review",
+    verify: "Compare status, Content-Type and raw text bytes for representative requests, including request variations that affect a dynamic handler.",
+  },
+  "metadata-flush-timing": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Source can isolate non-blocking metadata or body work behind an explicit async boundary when that preserves guard behavior.",
+    verify: "Compare when response headers and the first HTML arrive, recovered metadata errors and the final body under the same suspended dependency.",
+  },
+  "server-action-boundary": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "A handler exported from a module-level use server boundary can be mapped with its checks inside the handler. Any captured input made explicit still needs its original validation and authorization.",
+    verify: "Check authenticated and unauthenticated calls, stale or tampered inputs, and forms with and without JavaScript. Compare action results and redirects.",
+  },
+  "server-action-proxy-scope": {
+    bucket: "verify", severity: "review",
+    appChange: "Authorization inside the source action can make caller-independent protections explicit without assuming that every page has the same proxy rule.",
+    verify: "Exercise the action from each relevant page, with the same signed-in and signed-out sessions; compare each page's request policy.",
+  },
+  "runtime-file-input": {
+    bucket: "verify", severity: "review",
+    appChange: "An explicit bounded set of non-secret build assets or a deployment-provided input can make file availability independent of the source checkout.",
+    verify: "Boot a copy of only .output and exercise the reader, including inputs selected at runtime. For MDX, compare generated response bytes as well as boot and status.",
+  },
+  "docker-deployment-input": {
+    bucket: "verify", severity: "review",
+    appChange: "The source Docker context and launch script can express which runtime artifact and files are copied without relying on an inferred shell chain.",
+    verify: "Build the container, verify copied context files and runtime working directory, then check its configured command starts the built app.",
+  },
+  "retained-next-asset-url": {
+    bucket: "verify", severity: "review",
+    appChange: "Source references can describe the intended policy without assuming Next's built asset prefix when that does not change policy.",
+    verify: "Compare the affected URL, cache or crawler rule on both deployed builds. For /robots.txt, compare its response bytes and the actual URLs the rule matches.",
+  },
+  "preferred-region": {
+    bucket: "verify", severity: "review",
+    appChange: "An explicit deployment-level region policy is an alternative when the platform can express the app's routing requirements.",
+    verify: "Compare configured deployment placement and actual request execution on the intended target. A local 200 does not verify placement.",
+  },
   "route-skipped": {
     workflowChange: {
       step: "Map each app router file to a TanStack Router route file",
@@ -252,7 +291,16 @@ const observed: Record<Kind, string> = {
   "private-next-import": "A source import refers to Next private internals.",
   "styled-jsx": "Scoped style transformation and head insertion were not verified.",
   "streaming-not-found": "A suspended document can commit its status before a not-found boundary resolves.",
-  "markdown-response": "A text or Markdown route is present; the workflow did not compare the response body.",
+  "markdown-response": "A Markdown-suffixed handler is present; Markdown expansion and body bytes were not compared.",
+  "text-route-response": "A .txt route handler is present; its response bytes were not compared. The suffix does not prove Markdown rendering.",
+  "metadata-flush-timing": "Dynamic metadata or layout guards can delay the first HTML flush relative to Next.",
+  "server-action-boundary": "The source action shape requires verification; not all action invocations were translated.",
+  "server-action-proxy-scope": "This action is shared by pages whose own request rules apply before the action.",
+  "runtime-file-input": "A source module reads a file at runtime; its presence and content in a copied build were not established.",
+  "docker-deployment-input": "A Docker context input or startup path may still refer to the source framework.",
+  "retained-next-asset-url": "An untouched file retains a /_next/ URL or rule. Its effect on deployed Start assets is not verified.",
+  "preferred-region": "The Next preferredRegion declaration has no proved equivalent in this Start route.",
+
   "route-skipped": "The source route convention was not carried in the plan.",
   "next-config-option": "A source config value or wrapper was left unmapped or unverified.",
   "standalone-launcher": "A launcher may reference Next's generated standalone entry.",
@@ -303,7 +351,15 @@ function issue(id: Kind, locations: readonly Location[], done: string, status: "
   };
 }
 
-function reportKind(text: string): Kind {
+function reportKind(text: string, file = ""): Kind {
+  if (text.startsWith("Start can await dynamic head or layout guards")) return "metadata-flush-timing";
+  if (text.startsWith("server actions here are part of ")) return "server-action-proxy-scope";
+  if (text.startsWith("inline server action") || /only async functions can be server actions/.test(text)) return "server-action-boundary";
+  if (text.startsWith("still refers to /_next/; review URLs and cache rules")) return "retained-next-asset-url";
+  if (text.startsWith("runtime file read:")) return "runtime-file-input";
+  if (/^export const preferredRegion(?:[: ]|$)/.test(text)) return "preferred-region";
+  if (/(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/.test(file)) return "docker-deployment-input";
+  if (/^(?:[^\n]+ launches this script; it still starts Next's standalone server|copies [^\n]+, which the migration removed; update the Docker build context inputs)/.test(text)) return "docker-deployment-input";
   if (/The report path must be/.test(text)) return "report-path";
   if (/botid/i.test(text)) return "botid";
   if (/withSentryConfig|Sentry/i.test(text)) return "sentry-request-integration";
@@ -345,6 +401,19 @@ function contentCompilerLocations(config: string, plugins: readonly NonNullable<
     .map(plugin => ({ file: config, line: plugin.line }));
 }
 
+const PUBLIC_NEXT_CONFIG_KEYS = new Set([
+  "amp", "assetPrefix", "basePath", "cacheComponents", "compress", "crossOrigin", "devIndicators",
+  "distDir", "env", "eslint", "experimental", "generateBuildId", "headers", "htmlLimitedBots", "images",
+  "logging", "onDemandEntries", "output", "outputFileTracingExcludes", "outputFileTracingIncludes",
+  "outputFileTracingRoot", "pageExtensions", "poweredByHeader", "productionBrowserSourceMaps",
+  "reactCompiler", "reactStrictMode", "redirects", "rewrites", "sassOptions", "serverExternalPackages",
+  "trailingSlash", "transpilePackages", "turbopack", "typescript", "webpack",
+]);
+
+export function nextReportPaths(app: Pick<AppRouterApp, "dir">): [string, string] {
+  return [inApp(app, STAND_INS_DIR + "/report.json"), inApp(app, STAND_INS_DIR + "/REPORT.md")];
+}
+
 export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRouterFile[]>, legacy: LegacyFlags, dryRun: boolean, proofs: {
   publicMime: boolean;
   publicMimeFiles: readonly Location[];
@@ -353,13 +422,19 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
   const status = dryRun ? "planned" : "migrated";
   const marker = dryRun ? undefined : markerPath(app.dir);
   const attachRoute = ({ file, line }: { readonly file: string; readonly line?: number }) => {
-    const route = routeFiles.find(candidate => candidate.file === file)?.path;
+    const route = routeFiles.find(candidate => candidate.file === file)?.path ??
+      (file === inApp(app, "public/robots.txt") ? "/robots.txt" : undefined);
     return { file, line, ...(route ? { route } : {}) };
   };
   const migrated = `The workflow ${dryRun ? "planned" : "wrote"} ${legacy.routes} routes; the listed scope still needs verification.`;
   const config = app.configFile ?? app.inheritedConfigFile ?? app.manifest;
   const mime = proofs.publicMimeFiles;
   const content = contentCompilerLocations(config, proofs.contentPlugins ?? []);
+  const configIssue = (key: string) => {
+    const result = issue("next-config-option", [{ file: config }], migrated, status, marker);
+    if (PUBLIC_NEXT_CONFIG_KEYS.has(key)) result.done += ` Unmapped Next config key: ${key}.`;
+    return result;
+  };
   const unresolvedTsPaths = legacy.flagged.some(({ why }) => reportKind(why) === "typescript-paths-proof");
   const contentProved = proofs.contentPlugins?.some(plugin => plugin.source === "fumadocs-mdx" && plugin.expression);
 
@@ -380,12 +455,16 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
       ...(!proofs.publicMime && mime.length ? [issue("public-static-mime-proof", mime, migrated, status, marker)] : []),
       ...(content.length ? [issue("content-compiler-vite-proof", content, migrated, status, marker)] : []),
       ...routeFiles.filter(route => route.kind === "route" && /\.(mdx?|txt)$/.test(route.path)).map(route =>
-        issue("markdown-response", [{ file: route.file, route: route.path }], migrated, status, marker)),
-      ...legacy.flagged.map(({ file, line, why }) => issue(reportKind(why) === "migration-stopped" ? "source-review" : reportKind(why), [attachRoute({ file, line })], migrated, status, marker)),
+        issue(route.path.endsWith(".txt") ? "text-route-response" : "markdown-response",
+          [{ file: route.file, route: route.path }], migrated, status, marker)),
+      ...legacy.flagged.map(({ file, line, why }) => {
+        const kind = reportKind(why, file);
+        return issue(kind === "migration-stopped" ? "source-review" : kind, [attachRoute({ file, line })], migrated, status, marker);
+      }),
       ...legacy.skipped.map(({ file, line }) => issue("route-skipped", [attachRoute({ file, line })], migrated, status, marker)),
       ...legacy.dropped.filter(({ why }) => !content.length || !why.includes(UNVERIFIED_FUMADOCS_ENTRY))
-        .map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
-      ...legacy.unknown.map(() => issue("next-config-option", [{ file: app.configFile ?? app.manifest }], migrated, status, marker)),
+        .map(({ key }) => configIssue(key)),
+      ...legacy.unknown.map(configIssue),
     ],
   });
 }
@@ -536,7 +615,7 @@ export function saveExplicitReport(path: string, report: FromStep<MigrationRepor
 }
 
 export function writeNextReport(app: AppRouterApp, report: FromStep<MigrationReport>, explicit: string | null) {
-  const target = [inApp(app, STAND_INS_DIR + "/report.json"), inApp(app, STAND_INS_DIR + "/REPORT.md")];
+  const target = nextReportPaths(app);
   const json = JSON.stringify(report, null, 2) + "\n";
   const sidecars = [json, renderReport(report as MigrationReport)];
   const extra = explicit && explicit !== target[0] ? checkReportDestination(explicit) : null;

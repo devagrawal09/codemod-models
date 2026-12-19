@@ -56,6 +56,52 @@ test("migration writes neutral options and affected route locations beside the m
   assert.ok(marker.created.includes("src/start/report.json"));
 });
 
+test("the pilot report names bounded findings without leaking config values or calling .txt Markdown", async () => {
+  const run = await runFixture(fixtureApp({
+    ".gitignore": "/_next/\n",
+    "public/robots.txt": "User-agent: *\nDisallow: /_next/\n",
+    "next.config.mjs": 'export default { images: { remotePatterns: [{ hostname: "do-not-copy-config-value.invalid" }] }, "do-not-copy-custom-key": "also-not-in-report" }',
+    "app/llms.txt/route.ts": 'import { readFile } from "node:fs/promises"; export async function GET(req: Request) { return new Response(await readFile(process.cwd() + "/content/" + new URL(req.url).searchParams.get("id") + ".mdx", "utf8")); }',
+    "app/page.tsx": `export const preferredRegion = "sfo1";
+export async function generateMetadata() { await Promise.resolve(); return { title: "Fixture" }; }
+export default function Page() { async function save() { "use server"; } return <form action={save}><button>Save</button></form>; }`,
+    "Dockerfile": "FROM node:22\nWORKDIR /app\nCOPY next.config.mjs ./\nRUN npm run build\nCMD [\"node\", \".next/standalone/server.js\"]\n",
+  }));
+  assert.equal(run.status, "succeeded", String(run.error));
+  const { report, summary } = run.output as Output & { summary: string };
+  const byId = new Map(report.issues.map(issue => [issue.id, issue]));
+  assert.match(summary, /^Report: src\/start\/report\.json and src\/start\/REPORT\.md\./);
+  assert.match(byId.get("next-config-option")?.done ?? "", /key: images/);
+  assert.doesNotMatch(JSON.stringify(report), /do-not-copy|also-not-in-report|sfo1/);
+  assert.equal(byId.get("text-route-response")?.locations[0]?.route, "/llms.txt");
+  assert.ok(!byId.has("markdown-response"));
+  const expected = [
+    ["metadata-flush-timing", "app/page.tsx"], ["server-action-boundary", "app/page.tsx"],
+    ["preferred-region", "app/page.tsx"], ["runtime-file-input", "app/llms.txt/route.ts"],
+    ["docker-deployment-input", "Dockerfile"], ["retained-next-asset-url", "public/robots.txt"],
+    ["retained-next-asset-url", ".gitignore"],
+  ];
+  for (const [id, file] of expected) {
+    const issue = byId.get(id!);
+    assert.ok(issue?.locations.some(location => location.file === file), JSON.stringify(report.issues));
+    assert.ok(issue.options.some(option => option.kind === "app"));
+  }
+});
+
+test("the CLI summary points to both report files relative to the selected workspace root", async () => {
+  const project = fixtureApp({ "package-lock.json": null });
+  const run = await runFixture({
+    "package.json": JSON.stringify({ name: "fixture-workspace", private: true, workspaces: ["apps/*"] }),
+    "package-lock.json": '{"name":"fixture-workspace","lockfileVersion":3,"packages":{}}',
+    ...Object.fromEntries(Object.entries(project).map(([file, text]) => ["apps/site/" + file, text])),
+  }, { params: { app: "apps/site", install: false, finalize: false } });
+  assert.equal(run.status, "succeeded", String(run.error));
+  const { summary } = run.output as { summary: string };
+  assert.match(summary, /^Report: apps\/site\/src\/start\/report\.json and apps\/site\/src\/start\/REPORT\.md\./);
+  assert.ok(run.changes["apps/site/src/start/report.json"]);
+  assert.ok(run.changes["apps/site/src/start/REPORT.md"]);
+});
+
 test("an authored output conflict can be fixed entirely in the original source, then rerun", async () => {
   const content = "export const authored = true;";
   const blocked = await runFixture(fixtureApp({ "src/router.tsx": content }));

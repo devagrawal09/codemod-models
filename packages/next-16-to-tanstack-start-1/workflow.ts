@@ -475,9 +475,9 @@ async function migrateNextApp(
   state.report = report;
   // An old inverse run owns a sealed list of files. Do not alter that list:
   // the structured report still appears in its run output.
-  if (!original) await step("Write report.json and REPORT.md beside the migration marker", () =>
-    writeNextReport(app, report, reportPath));
-  else if (reportPath) await step("Write only the explicitly requested JSON report", () =>
+  const reportWritten = !original ? await step("Write report.json and REPORT.md beside the migration marker", () =>
+    writeNextReport(app, report, reportPath)) : null;
+  if (original && reportPath) await step("Write only the explicitly requested JSON report", () =>
     saveExplicitReport(reportPath, report));
 
   if (original) {
@@ -505,7 +505,9 @@ async function migrateNextApp(
     params,
     installer,
   );
-  return { ...finishMigrationReport(migrated, app, testLoadsFlag, inventory, finalize), report };
+  const finished = finishMigrationReport(migrated, app, testLoadsFlag, inventory, finalize);
+  const summary = !dryRun && reportWritten ? `Report: ${reportWritten.join(" and ")}.\n${finished.summary}` : finished.summary;
+  return { ...finished, summary, report };
 }
 
 /**

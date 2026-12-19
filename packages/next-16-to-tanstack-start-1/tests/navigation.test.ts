@@ -537,7 +537,7 @@ export function Nav({ href }: { href: string }) {
   })) as unknown as { navigation: unknown; summary: string };
   // The headline first (the CLI prints only the start of the output), then the table.
   const [headline, ...table] = out.summary.split("\n\n");
-  assert.match(headline!, /^Moved the target to TanStack Start \(\d+ routes?\): \d+ flags? to review\.\nThe whole output \(flagged, skipped, lifecycleScriptsSkipped, unknown\) is in `codemod workflow status --id <run id> --format json`/);
+  assert.match(headline!, /^Report: src\/start\/report\.json and src\/start\/REPORT\.md\.\nMoved the target to TanStack Start \(\d+ routes?\): \d+ flags? to review\.\nThe whole output \(flagged, skipped, lifecycleScriptsSkipped, unknown\) is in `codemod workflow status --id <run id> --format json`/);
   assert.equal(
     table.join("\n\n"),
     [
