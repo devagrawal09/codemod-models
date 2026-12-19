@@ -2234,6 +2234,47 @@ test("shipped externals keep the name the caller requires and the version it res
   assert.throws(() => shipRequiredExternals([{ id: "conflict", importer }], server, () => {}), /requires conflict \(conflict@2\.0\.0 here\), but \.output\/server\/node_modules\/conflict is already conflict@1\.0\.0/);
 });
 
+test("Nitro ships only literal Node createRequire calls to installed optional native packages", async () => {
+  const { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { parseSync } = await import("vite");
+  const { lazyRequireExternals } = await import("../stand-ins/server-externals.ts");
+  const root = mkdtempSync(join(tmpdir(), "native-optional-"));
+  const ship = (dir: string, manifest: object, file: string) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
+    writeFileSync(join(dir, file), "");
+  };
+  try {
+    const mods = join(root, "node_modules", ".pnpm", "wrapper", "node_modules");
+    ship(join(mods, "wrapper"), { name: "wrapper", optionalDependencies: { installed: "*", absent: "*", unrelated: "*", plain: "*", shadow: "*" } }, "index.mjs");
+    for (const name of ["installed", "unrelated", "plain", "shadow"]) {
+      const main = name === "plain" ? "index.cjs" : "binding.node";
+      ship(join(mods, name), { name, main }, main);
+    }
+    const importer = join(mods, "wrapper", "index.mjs");
+    const output = join(root, "deploy");
+    const [, write, native] = lazyRequireExternals(() => {});
+    assert.equal(typeof native!.transform, "function");
+    const transform = native!.transform as (this: { parse: Function }, code: string, id: string) => unknown;
+    const ctx = { parse: (text: string) => parseSync("index.mjs", text).program };
+    transform.call(ctx, `import { createRequire as create } from "module";
+const use = create(import.meta.url);
+use("installed"); use("absent"); use("plain");
+const dynamic = "unrelated"; use(dynamic); use("./binding.node");
+const renamed = create(import.meta.url);
+function collision({ renamed }) { renamed("shadow"); }
+renamed("shadow");`, importer);
+    const hook = write!.writeBundle as { handler(output: { dir: string }): void };
+    hook.handler({ dir: output });
+    assert.equal(existsSync(join(output, "node_modules", "installed", "binding.node")), true);
+    for (const name of ["unrelated", "plain", "absent", "shadow"]) assert.equal(existsSync(join(output, "node_modules", name)), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("in vite dev's dependency optimizer, only a package's optionalDependencies are left unbundled, and it says so", async () => {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");

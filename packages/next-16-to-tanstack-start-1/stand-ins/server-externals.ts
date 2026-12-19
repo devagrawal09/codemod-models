@@ -13,12 +13,12 @@
 import { cpSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
 import * as nodePath from "node:path";
-import type { Plugin } from "vite";
+import type { ESTree, Plugin } from "vite";
 
 const NITRO_FACADE = "\0nitro-require-external:";
 
 export function lazyRequireExternals(log: (line: string) => void = (line) => console.info(line)): Plugin[] {
-  const required = new Map<string, { id: string; importer: string }>();
+  const required = new Map<string, RequiredExternal>();
   const lazy: Plugin = {
     name: "next-to-start:lazy-require-externals",
     apply: "build",
@@ -35,6 +35,32 @@ export function lazyRequireExternals(log: (line: string) => void = (line) => con
       },
     },
   };
+  const native: Plugin = {
+    // A locally bound createRequire is just an ordinary function to Rolldown's resolver,
+    // so its calls never reach resolveId; Nitro bundles that loader but doesn't trace the
+    // platform package. Observe the source module, without rewriting or running it.
+    name: "next-to-start:node-native-optionals",
+    apply: "build",
+    applyToEnvironment: (environment) => environment.name === "nitro",
+    transform(code, importer) {
+      if (!nodePath.isAbsolute(importer) || !importer.split(nodePath.sep).includes("node_modules")
+        || !/\.[cm]?js$/.test(importer) || !code.includes("createRequire")) return null;
+      const ownerDir = packageDir(importer);
+      if (!ownerDir || !ownerDir.split(nodePath.sep).includes("node_modules")) return null;
+      const optional = readManifest(ownerDir)?.optionalDependencies;
+      if (!optional) return null;
+      let program: ESTree.Program;
+      try {
+        program = this.parse(code) as ESTree.Program;
+      } catch {
+        return null; // leave parse/transform diagnostics to the build
+      }
+      for (const [id, source] of nodeNativeOptionals(program, importer, ownerDir, optional)) {
+        required.set(`${id}\0${importer}`, { id, importer, source });
+      }
+      return null;
+    },
+  };
   const ship: Plugin = {
     name: "next-to-start:ship-required-externals",
     apply: "build",
@@ -46,7 +72,105 @@ export function lazyRequireExternals(log: (line: string) => void = (line) => con
       },
     },
   };
-  return [lazy, ship];
+  return [lazy, ship, native];
+}
+
+// A literal optional dependency, using a top-level const made by Node's actual
+// createRequire(import.meta.url). Never evaluate the wrapper or invent a package
+// from a dynamic selector; an absent platform package remains absent.
+function nodeNativeOptionals(program: ESTree.Program, importer: string, ownerDir: string, optional: Record<string, string>): Map<string, string> {
+  const matches = new Map<string, string>();
+  const factories = new Set<string>();
+  const loaders = new Map<string, ESTree.Node>();
+  for (const stmt of program.body) {
+    if (stmt.type !== "ImportDeclaration" || !["module", "node:module"].includes(String(stmt.source.value))) continue;
+    for (const spec of stmt.specifiers) {
+      if (spec.type === "ImportSpecifier" && spec.imported.type === "Identifier" && spec.imported.name === "createRequire") {
+        factories.add(spec.local.name);
+      }
+    }
+  }
+  for (const stmt of program.body) {
+    if (stmt.type !== "VariableDeclaration" || stmt.kind !== "const") continue;
+    for (const { id, init } of stmt.declarations) {
+      if (id.type !== "Identifier" || init?.type !== "CallExpression" ||
+          init.callee.type !== "Identifier" || !factories.has(init.callee.name) ||
+          init.arguments.length !== 1) continue;
+      const [arg] = init.arguments;
+      if (arg?.type === "MemberExpression" && !arg.computed &&
+          arg.object.type === "MetaProperty" && arg.object.meta.name === "import" && arg.object.property.name === "meta" &&
+          arg.property.type === "Identifier" && arg.property.name === "url") loaders.set(id.name, id);
+    }
+  }
+  if (!loaders.size) return matches;
+  const shadowed = new Set<string>();
+  const candidates: { local: string; id: string }[] = [];
+  // Do not infer reachability or shadow resolution. If the name is rebound
+  // anywhere, leave it unproved rather than ship what a different call names.
+  const binding = (node: ESTree.Node | null | undefined): void => {
+    if (!node) return;
+    switch (node.type) {
+      case "Identifier":
+        if (loaders.has(node.name) && loaders.get(node.name) !== node) shadowed.add(node.name);
+        break;
+      case "ObjectPattern":
+        for (const prop of node.properties) {
+          if (prop.type === "Property") binding(prop.value);
+          else binding(prop.argument);
+        }
+        break;
+      case "ArrayPattern":
+        for (const element of node.elements) binding(element);
+        break;
+      case "AssignmentPattern": binding(node.left); break;
+      case "RestElement": binding(node.argument); break;
+    }
+  };
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const node of value) visit(node);
+      return;
+    }
+    const node = value as ESTree.Node;
+    switch (node.type) {
+      case "VariableDeclarator": binding(node.id); break;
+      case "FunctionDeclaration":
+      case "FunctionExpression":
+      case "ArrowFunctionExpression":
+        if (node.type !== "ArrowFunctionExpression") binding(node.id);
+        for (const param of node.params) binding(param);
+        break;
+      case "ClassDeclaration":
+      case "ClassExpression": binding(node.id); break;
+      case "CatchClause": binding(node.param); break;
+      case "CallExpression":
+        if (node.callee.type === "Identifier" && loaders.has(node.callee.name) &&
+            node.arguments.length === 1 && node.arguments[0]?.type === "Literal") {
+          const id = node.arguments[0].value;
+          if (typeof id === "string" && /^(?:@[a-zA-Z0-9_-][\w.-]*\/)?[a-zA-Z0-9_-][\w.-]*$/.test(id) &&
+              Object.hasOwn(optional, id)) candidates.push({ local: node.callee.name, id });
+        }
+        break;
+    }
+    for (const child of Object.values(value)) visit(child);
+  };
+  visit(program);
+  const from = createRequire(importer);
+  for (const { local, id } of candidates) {
+    if (shadowed.has(local) || matches.has(id)) continue;
+    try {
+      const source = installedFrom(ownerDir, id);
+      if (!source) continue; // never ship NODE_PATH or a Node global search result
+      const entry = realpathSync(from.resolve(id));
+      const relative = nodePath.relative(source, entry);
+      if (entry.endsWith(".node") && relative && !nodePath.isAbsolute(relative) &&
+          relative !== ".." && !relative.startsWith(`..${nodePath.sep}`)) matches.set(id, source);
+    } catch {
+      // Foreign platform packages and intentionally skipped optionals are absent.
+    }
+  }
+  return matches;
 }
 
 type Manifest = { name?: string; version?: string; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
@@ -81,7 +205,9 @@ function installedFrom(from: string, name: string): string | null {
  * beside what Nitro traced. Files Nitro already wrote are kept; a dependency whose version differs from
  * the one already at the top goes under its dependent's node_modules, where Node looks first.
  */
-export function shipRequiredExternals(required: readonly { id: string; importer: string }[], serverDir: string, log: (line: string) => void): void {
+type RequiredExternal = { id: string; importer: string; source?: string };
+
+export function shipRequiredExternals(required: readonly RequiredExternal[], serverDir: string, log: (line: string) => void): void {
   const top = nodePath.join(serverDir, "node_modules");
   const placed = new Map<string, string>();
   /**
@@ -119,14 +245,15 @@ export function shipRequiredExternals(required: readonly { id: string; importer:
     }
     return target;
   };
-  for (const { id, importer } of required) {
-    let entry: string;
-    try {
-      entry = realpathSync(createRequire(importer).resolve(id));
-    } catch {
-      continue; // not installed: the require() throws at the call, as it would have in Next.js
+  for (const { id, importer, source } of required) {
+    let dir = source;
+    if (!dir) {
+      try {
+        dir = packageDir(realpathSync(createRequire(importer).resolve(id))) ?? undefined;
+      } catch {
+        continue; // not installed: the require() throws at the call, as it would have in Next.js
+      }
     }
-    const dir = packageDir(entry);
     const name = id.startsWith("@") ? id.split("/").slice(0, 2).join("/") : (id.split("/")[0] ?? id);
     if (dir) copy(dir, name, null, false, nodePath.relative(process.cwd(), importer));
   }
