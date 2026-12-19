@@ -311,12 +311,19 @@ test("a Next config outside the migration target stops before install", async ()
     writeFileSync(join(target, "app", "page.tsx"), PAGE);
     const workflow = fileURLToPath(new URL("../", import.meta.url));
     const cli = fileURLToPath(new URL("../../../node_modules/.bin/codemod", import.meta.url));
+    const home = join(root, "home");
+    mkdirSync(home);
     const run = spawnSync(cli, ["workflow", "run", "-w", workflow, "-t", target, "--param", "finalize=false",
-      "--allow-dirty", "--no-interactive", "--disable-analytics"], { cwd: target, encoding: "utf8" });
+      "--allow-dirty", "--no-interactive", "--disable-analytics"], {
+      cwd: target, encoding: "utf8",
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config"),
+        XDG_DATA_HOME: join(home, "data"), XDG_CACHE_HOME: join(home, "cache") },
+    });
     const output = run.stdout + run.stderr;
-    assert.equal(run.status, 1, output);
+    assert.equal(run.status, 2, output);
     assert.match(output, /\.\.\/next\.config\.js: Next\.js reads this config outside the migration target[^]*Nothing was written/);
-    assert.doesNotMatch(output, /Install dependencies from the lockfile/);
+    assert.doesNotMatch(output, /Install dependencies to refresh the lockfile|Check the refreshed lockfile passes a frozen install/);
+    assert.equal(existsSync(join(target, "src/start/migration.json")), false);
     assert.equal(existsSync(join(target, "node_modules")), false);
     assert.equal(readFileSync(join(target, "app", "page.tsx"), "utf8"), PAGE);
   } finally {
