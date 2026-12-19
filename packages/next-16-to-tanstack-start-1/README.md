@@ -433,3 +433,10 @@ and public CJS data entries with a bounded literal same-package CJS closure
 normal tracing. Other conditional or remote targets, links/private workspace
 packages, dynamic modules, transpiled dependencies, and ambiguous scopes are
 not guessed. Verify copied-output behavior for the latter cases.
+
+**Declaration-only TypeScript aliases.** An exact alias whose only target is a
+declaration file or a package under `node_modules/@types` stays available to
+TypeScript. For runtime requests from the app's own config scope, Vite uses
+its current environment's package resolver without that type alias. Other
+module aliases, alternative targets and nested TypeScript configs stay on the
+usual resolution path.

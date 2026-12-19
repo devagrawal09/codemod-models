@@ -81,6 +81,8 @@ export function viteConfigText({
   // Own files keep Next's semantics regardless of suffix; still use exact
   // paths rather than weakening Start's defaults for files added later.
   const startVite = start().vitePlugins({ rsc: true, serverFileExclusions: clientReferenceFiles, startEntry: "start/next-page-request", clientEntry: "start/client" });
+  const declarationAliases = Object.entries(tsconfigPaths).flatMap(([name, targets]) =>
+    targets.length === 1 && targets.some(isDeclarationTarget) && /^[\w@./-]+$/.test(name) ? [name] : []);
   const imports = [
     `import { existsSync${inlinedReads.length || facts.runtimeFiles ? ", readFileSync" : ""}${facts.runtimeFiles ? ", constants as fsConstants, copyFileSync, mkdirSync, realpathSync, statSync, writeFileSync" : ""} } from "node:fs";`,
     ...(facts.runtimeFiles ? ['import { spawnSync } from "node:child_process";'] : []),
@@ -89,7 +91,7 @@ export function viteConfigText({
     'import * as packageFs from "node:fs";',
     'import * as nodePath from "node:path";',
     'import { fileURLToPath, pathToFileURL } from "node:url";',
-    `import { defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
+    `import { ${declarationAliases.length ? "createIdResolver, " : ""}defineConfig, ${facts.jsxInJs ? "transformWithOxc, " : ""}type Plugin, type PluginOption } from "vite";`,
     startVite.imports[0]!,
     `import viteReact${facts.reactCompiler ? ", { reactCompilerPreset }" : ""} from "@vitejs/plugin-react";`,
     startVite.imports[1]!,
@@ -127,6 +129,7 @@ export function viteConfigText({
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",
+    ...(declarationAliases.length ? ["typeOnlyRuntimeAliases()"] : []),
     // next.config's runtime options, evaluated once as the app builds, as Next.js does (src/start/next-config-at-build.ts).
     `nextConfigAtBuild(() => import(${JSON.stringify(runtimeConfig)}))`,
     ...(facts.svgr ? ['svgr({ include: "**/*.svg" })'] : []),
@@ -261,7 +264,7 @@ function sourceModuleUrls(): Plugin {
   };
 }
 
-// Next.js keeps these packages external on the server by default (native addons, packages that read
+${declarationAliases.length ? typeOnlyRuntimeAliases(declarationAliases) : ""}// Next.js keeps these packages external on the server by default (native addons, packages that read
 // their own files at runtime), plus the app's serverExternalPackages; transpilePackages are bundled.
 // @vercel/og replaces next/og and reads its own font/wasm.
 const nextServerExternals = ${JSON.stringify([...serverExternals, "@vercel/og"]).replace(/","/g, '", "')};
@@ -1105,6 +1108,46 @@ function workflowOnce(): Plugin[] {
 
 `;
 
+function isDeclarationTarget(target: string): boolean {
+  return /(?:^|\/)node_modules\/@types(?:\/|$)/.test(target) || /\.d\.(?:ts|mts|cts)$/.test(target);
+}
+
+/** Leave TS's type path intact, but suppress it only while resolving that exact runtime import in the app. */
+function typeOnlyRuntimeAliases(names: readonly string[]): string {
+  return `// These aliases point only at declarations. Leave TypeScript's paths alone,
+  // and resolve just these runtime requests using the active environment's
+  // Vite conditions, with tsconfig paths disabled for that lookup.
+  function typeOnlyRuntimeAliases(): Plugin {
+    const names = new Set(${JSON.stringify(names)});
+    const app = fileURLToPath(new URL(".", import.meta.url));
+    let resolveImport: ReturnType<typeof createIdResolver>;
+    let resolveRequire: ReturnType<typeof createIdResolver>;
+    return {
+      name: "next-to-start:type-only-runtime-aliases",
+      enforce: "pre",
+      configResolved(config) {
+        resolveImport = createIdResolver(config, { tsconfigPaths: false });
+        resolveRequire = createIdResolver(config, { tsconfigPaths: false, isRequire: true });
+      },
+      async resolveId(source, importer, options) {
+        if (!names.has(source) || !importer) return null;
+        const relative = nodePath.relative(app, importer);
+        if (relative === ".." || relative.startsWith(".." + nodePath.sep) ||
+            nodePath.isAbsolute(relative) || relative.split(nodePath.sep).includes("node_modules")) return null;
+        // A nested tsconfig is independent of the app configuration the
+        // migration read. Leave those importers to ordinary resolution.
+        for (let dir = nodePath.dirname(relative); dir !== "."; dir = nodePath.dirname(dir)) {
+          if (existsSync(nodePath.join(app, dir, "tsconfig.json")) ||
+              existsSync(nodePath.join(app, dir, "jsconfig.json"))) return null;
+        }
+        const resolve = options.kind === "require-call" ? resolveRequire : resolveImport;
+        return await resolve(this.environment, source, importer) ?? null;
+      },
+    };
+  }
+`;
+}
+
 /** resolve.alias entries for tsconfig paths (the first target of each), wildcard or exact. */
 function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string[] {
   const escape = (text: string) => text.replace(/[/.$^+?()[\]{}|\\]/g, "\\$&");
@@ -1119,9 +1162,7 @@ function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string
     // would hide the later alternatives.
     if (!target || targets.length !== 1 || /^(?:\/|[a-z]:)/i.test(target)) continue;
     // A declaration mapping belongs to TypeScript, not runtime resolve.alias.
-    // Vite's tsconfigPaths resolver still sees the source map and can resolve
-    // actual JS normally when the type-only target supplies no runtime module.
-    if (/(?:^|\/)node_modules\/@types(?:\/|$)/.test(target) || /\.d\.(?:ts|mts|cts)$/.test(target)) continue;
+    if (isDeclarationTarget(target)) continue;
     if (pattern.endsWith("/*") && target.endsWith("/*")) {
       const url = JSON.stringify(target.slice(0, -1).replace(/^(?!\.)/, "./"));
       out.push(

@@ -1238,6 +1238,9 @@ test("declaration-only tsconfig aliases are not emitted as runtime Vite aliases"
   const out = await migrate({ "tsconfig.json": JSON.stringify({ compilerOptions: { paths } }) });
   const config = out["vite.config.ts"]!;
   assert.match(config, /tsconfigPaths: true/);
+  assert.match(config, /typeOnlyRuntimeAliases\(\)/);
+  assert.match(config, /new Set\(\["react","declared-lib"\]\)/);
+  assert.match(config, /createIdResolver\(config, \{ tsconfigPaths: false \}\)/);
   assert.match(config, /find: \/\^runtime-lib\$\//);
   assert.doesNotMatch(config, /find: \/\^(?:react|declared-lib)\$\//);
   const retained = JSON.parse(out["tsconfig.json"]!).compilerOptions.paths;
