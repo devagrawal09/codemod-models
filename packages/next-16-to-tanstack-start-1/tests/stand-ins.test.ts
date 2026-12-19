@@ -3178,4 +3178,7 @@ test("default page redirect MIME preserves the Location and explicit headers", a
   const permanent = new Headers();
   defaultPageRedirectType(permanent, 308);
   assert.equal(permanent.get("content-type"), null);
+  const immutable = Response.redirect("https://example.invalid/learn", 307);
+  assert.doesNotThrow(() => defaultPageRedirectType(immutable.headers, immutable.status));
+  assert.equal(immutable.headers.get("location"), "https://example.invalid/learn");
 });
