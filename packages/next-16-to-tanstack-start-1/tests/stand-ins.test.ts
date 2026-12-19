@@ -22,7 +22,7 @@ registerHooks({
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
 const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { basePathSlashLocation, compileSource, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
-const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileStatus, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
+const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
 test("NextRequest retains the removed page and ua getters as runtime errors", () => {
@@ -512,7 +512,7 @@ test("hidden public files are identified and refused, in Vite dev's public middl
       ["/base", "/base/.secret", true], ["/base", "/.secret", false],
     ] as const) assert.equal(hiddenPublicFile(dir, base, path), hidden, `${base} ${path}`);
     const refusal = hiddenPublicFileResponse();
-    assert.deepEqual([refusal.status, refusal.body, refusal.headers.get("cache-control")], [hiddenPublicFileStatus, null, "no-store"]);
+    assert.deepEqual([refusal.status, refusal.body, refusal.headers.get("cache-control")], [500, null, "no-store"]);
 
     const { staticHeadersDev } = await import("../stand-ins/static-headers-dev.ts");
     const seen: string[] = [];
@@ -562,7 +562,7 @@ test("hidden public files are identified and refused, in Vite dev's public middl
     ] as const) {
       seen.length = 0;
       const result = await get(path);
-      if (expected === "refused") assert.deepEqual([result.status, result.body, result.headers["cache-control"], seen], [hiddenPublicFileStatus, "", "no-store", []], path);
+      if (expected === "refused") assert.deepEqual([result.status, result.body, result.headers["cache-control"], seen], [400, "", "no-store", []], path);
       else assert.deepEqual([result.status, result.body, seen], [200, "FILE", [path]], path);
     }
     for (const [path, refused] of [
@@ -571,7 +571,7 @@ test("hidden public files are identified and refused, in Vite dev's public middl
       ["/.well-known/security.txt", false], [`/public/.well-known/security.txt`, false], [`/@fs${dir}/.well-known/security.txt`, false],
     ] as const) {
       const result = await getEarly(path);
-      if (refused) assert.deepEqual([result.status, result.body, result.passed], [hiddenPublicFileStatus, "", false], path);
+      if (refused) assert.deepEqual([result.status, result.body, result.passed], [400, "", false], path);
       else assert.deepEqual([result.status, result.body, result.passed], [0, "", true], path);
     }
   } finally {
