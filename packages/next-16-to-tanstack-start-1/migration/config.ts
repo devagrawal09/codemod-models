@@ -473,8 +473,14 @@ function readContentPlugins(root: SgNode, wrappers: readonly string[], fumadocsV
             result.why = "this legacy Vite default factory needs one local source config and does not support the macro option";
             continue;
           }
-          result.import = `import ${binding} from ${specifier};\nimport * as ${binding}Config from ${JSON.stringify("./" + configPath)};`;
-          result.expression = `${binding}(${binding}Config, ${JSON.stringify(options)})`;
+          // Vite loads its own config before applying resolve.alias. Resolve the
+          // source config as an app module, with its nearest TS paths active.
+          let runner = `${binding}RunnerImport`;
+          while (ids.some(node => node.text() === runner)) runner += "_";
+          const root = 'fileURLToPath(new URL(".", import.meta.url))';
+          const entry = `fileURLToPath(new URL(${JSON.stringify("./" + configPath)}, import.meta.url))`;
+          result.import = `import ${binding} from ${specifier};\nimport { runnerImport as ${runner} } from "vite";`;
+          result.expression = `${binding}((await ${runner}<Record<string, unknown>>(${entry}, { root: ${root}, resolve: { tsconfigPaths: true } })).module, ${JSON.stringify(options)})`;
           continue;
         }
       }

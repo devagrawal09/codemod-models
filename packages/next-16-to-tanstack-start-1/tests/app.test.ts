@@ -2239,8 +2239,10 @@ export default withStories(withDocs({ redirects: async () => [] }));`,
   const old = await migrate(legacy);
   const oldVite = old["vite.config.ts"] ?? old["vite.config.mts"] ?? "";
   assert.match(oldVite, /import contentCompiler0 from "fumadocs-mdx\/vite"/);
-  assert.match(oldVite, /import \* as contentCompiler0Config from "\.\/docs.config.ts"/);
-  assert.match(oldVite, /contentCompiler0\(contentCompiler0Config, \{"outDir":"\.compiled","configPath":"\.\/docs.config.ts"\}\)/);
+  assert.match(oldVite, /runnerImport as contentCompiler0RunnerImport/);
+  assert.match(oldVite, /new URL\("\.\/docs.config.ts", import.meta.url\)/);
+  assert.match(oldVite, /resolve: \{ tsconfigPaths: true \}/);
+  assert.match(oldVite, /\.module, \{"outDir":"\.compiled","configPath":"\.\/docs.config.ts"\}\)/);
   const legacyMacro = {...legacy, "next.config.mts": migration["next.config.mts"]};
   assert.ok((await outputOf(legacyMacro)).dropped.some(flag=>flag.why.includes("does not support the macro option")));
   const unknown = {...migration, "node_modules/fumadocs-mdx/vite.js": 'throw Error("must not execute"); export default () => null;'};
