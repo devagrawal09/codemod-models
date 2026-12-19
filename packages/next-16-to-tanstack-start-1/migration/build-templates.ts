@@ -416,7 +416,7 @@ const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _previe
 const traceRoutes: string[] = ${JSON.stringify([...new Set(traceRoutes)])};
 type RuntimeCopy = { from: string; to: string; bytes: number };
 const runtimeBudget = { files: 5000, bytes: 50_000_000 };
-const inferContentExtension = /\\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml)$/i;
+const inferContentExtension = /\\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml|graphql)$/i;
 const withinRuntimeRoot = (root: string, path: string) => {
   const rel = nodePath.relative(root, path);
   return rel !== ".." && !rel.startsWith(".." + nodePath.sep) && !nodePath.isAbsolute(rel);
@@ -1237,11 +1237,15 @@ ${
 ${actionModules.map((m) => `import ${JSON.stringify(m)};`).join("\n")}
 `
     : ""
-}import { runNextPipeline${hasProxy ? ", isPublicContinuation" : ""} } from "./start/next/request";
+}import { runNextPipeline${hasProxy ? ", isPublicContinuation" : ""}, type RouteMatcher } from "./start/next/request";
+let pageRouter: Promise<RouteMatcher | null> | undefined;
+function configPageRouter() {
+  return pageRouter ??= import("./router").then(module => module.getRouter() as unknown as RouteMatcher).catch(() => null);
+}
 const fetch = createStartHandler(streamWithNavigation);
 export default createServerEntry({
   fetch(request, opts) {
-    ${hasProxy ? "if (isPublicContinuation(request)) return fetch(request, opts);\n    " : ""}return runNextPipeline(request, ${hasProxy ? "pipeline" : "{ config: appConfig }"}, (next) => fetch(next, opts));
+    ${hasProxy ? "if (isPublicContinuation(request)) return fetch(request, opts);\n    " : ""}return runNextPipeline(request, ${hasProxy ? "{ ...pipeline, configPageRouter }" : "{ config: appConfig, configPageRouter }"}, (next) => fetch(next, opts));
   },
 });
 `;

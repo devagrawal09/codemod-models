@@ -3099,3 +3099,66 @@ test("nested custom source groups agree with Next and preserve rewrite exclusion
     assert.equal(await response.text(), expected, url);
   }
 });
+
+test("direct config prefix rewrites keep HTML public URLs only for a proved destination page", async () => {
+  const routes = testRouter({ __root__: "/", "/en/about/": "/en/about/", "/en/api/": "/en/api/" });
+  Object.assign(routes.routesById["/en/about/"]!, { options: { staticData: { nextToStartPage: true } } });
+  Object.assign(routes.routesById["/en/api/"]!, { options: {} });
+  const configPageRouter = async () => routes as never;
+  const once = async (path: string, opts: { headers?: Record<string, string>; destination?: string; after?: string; method?: string } = {}) => {
+    const observed: string[] = [];
+    const response = await runNextPipeline(new Request("https://example.invalid" + path, {
+      method: opts.method ?? "GET", headers: { accept: "text/html", "x-next-path-prefix": "/forged", ...opts.headers },
+    }), {
+      config: { rewrites: async () => ({
+        beforeFiles: [{ source: "/:path", destination: opts.destination ?? "/en/:path" }],
+        ...(opts.after ? { afterFiles: [{ source: "/en/:path", destination: opts.after }] } : {}),
+      }) }, configPageRouter,
+    }, request => {
+      observed.push(new URL(request.url).pathname, request.headers.get("x-next-path-prefix") ?? "");
+      return new Response("ok");
+    });
+    return [observed, response.headers.get("set-cookie")] as const;
+  };
+  assert.deepEqual(await once("/about"), [["/about", "/en"], "__next_path_prefix=%2Fen; Path=/; SameSite=Lax"]);
+  assert.deepEqual(await once("/api"), [["/en/api", ""], null], "route handler is not a document route");
+  assert.deepEqual(await once("/missing"), [["/en/missing", ""], null], "unknown route keeps normal policy");
+  assert.deepEqual(await once("/about", { method: "POST" }), [["/en/about", ""], null]);
+  assert.deepEqual(await once("/about", { headers: { accept: "application/json" } }), [["/en/about", ""], null]);
+  assert.deepEqual(await once("/about?keep=1"), [["/en/about", ""], null], "query-changing rule has no prefix projection");
+  assert.deepEqual(await once("/about", { after: "/somewhere" }), [["/somewhere", ""], null]);
+});
+
+test("a config locale prefix is routing context, not authority to call another page's action", async () => {
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks } = await import("../stand-ins/next/request.ts");
+  const globals = globalThis as {
+    __nextToStartServerFunctionPages?: unknown;
+    __nextToStartActionIds?: Set<string>;
+  };
+  const previous = globals.__nextToStartServerFunctionPages;
+  const actions = globals.__nextToStartActionIds ??= new Set();
+  actions.add("config-prefix-demo");
+  globals.__nextToStartServerFunctionPages = {
+    routes: { "src/routes/en/docs/index.tsx": "/en/docs/" },
+    actions: { "app/docs/actions.ts#save$fn": ["src/routes/en/docs/index.tsx"] },
+  };
+  try {
+    const rpc = "https://example.invalid/_serverFn/test";
+    const router = testRouter({ __root__: "/", "/en/docs/": "/en/docs/", "/en/other/": "/en/other/" });
+    await runNextPipeline(new Request(rpc), {
+      config: { rewrites: async () => ({ beforeFiles: [
+        { source: "/:path((?!en/).+)", destination: "/en/:path" },
+      ] }) },
+    }, () => new Response("registered"));
+    const check = (page: string) => pageChecks(new Request(rpc, {
+      method: "POST", headers: { [PAGE_LOCATION_HEADER]: page, cookie: "__next_path_prefix=%2Fen" },
+    }), { id: "config-prefix-demo", name: "save$fn", filename: "app/docs/actions.ts", router: router as never });
+    assert.equal((await check("/docs")).redirect, null);
+    await assert.rejects(check("/other"), /Server action not found/);
+    await assert.rejects(check("https://outside.invalid/docs"), /Server action not found/);
+  } finally {
+    globals.__nextToStartServerFunctionPages = previous;
+    actions.delete("config-prefix-demo");
+  }
+});

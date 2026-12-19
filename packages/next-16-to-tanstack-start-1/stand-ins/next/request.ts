@@ -418,6 +418,12 @@ function prefixOf(url: URL, target: URL): string | null {
   return /^\/[^/]/.test(prefix) && !prefix.endsWith("/") ? prefix : null;
 }
 
+/** A direct beforeFiles rewrite that changes only the routing prefix, not the public URL's search or hash. */
+function configPrefixOf(config: NextConfig, browser: URL, beforeFiles: string | undefined, result: URL): string | null {
+  if (config.basePath || !beforeFiles || beforeFiles !== result.href || browser.hash !== result.hash) return null;
+  return prefixOf(browser, result);
+}
+
 /** The prefix the browser's router adds (the cookie rememberPrefix sets), "" without one. */
 function clientPrefix(cookie: string | null): string {
   const value = new RegExp(`(?:^|; )${PATH_PREFIX_COOKIE}=([^;]*)`).exec(cookie ?? "")?.[1] ?? "";
@@ -859,6 +865,7 @@ export async function runNextPipeline(
     }
   }
 
+  let configBeforeFiles: string | undefined;
   for (const phase of ["beforeFiles", "afterFiles"] as const) {
     if (phase === "afterFiles" && shared.__nextToStartPublicAssets) {
       const asset = await serveAsset(current);
@@ -872,6 +879,8 @@ export async function runNextPipeline(
       if (!params) continue;
       const target = new URL(fill(rule.destination, params), url);
       if (target.origin !== url.origin) return withHeaders(await fetch(new Request(target, current)), responseHeaders);
+      if (phase === "beforeFiles" && current.url === request.url) configBeforeFiles = target.href;
+      else configBeforeFiles = undefined;
       current = new Request(target, current);
       break;
     }
@@ -888,6 +897,22 @@ export async function runNextPipeline(
       headers.set(PATH_PREFIX_HEADER, prefix);
       current = new Request(browser, { method: current.method, headers, body: current.body, duplex: "half" } as RequestInit);
     }
+  } else if (!staticRewrite && pipeline.configPageRouter && request.method === "GET" && request.headers.get("accept")?.includes("text/html")) {
+    // Render using the browser's original URL only when the *real* destination is a generated page.
+    // Never route an endpoint or an unknown destination through the client's prefix projection.
+    const target = new URL(current.url);
+    const candidate = configPrefixOf(config, url, configBeforeFiles, target);
+    const router = candidate ? await pipeline.configPageRouter() : null;
+    const match = router ? exactMatch(router, target.pathname) : null;
+    const canonical = match && router ? canonicalPath(router, match, target.origin) : null;
+    const prefix = match && router?.routesById[match.found]?.options?.staticData?.nextToStartPage &&
+      canonical !== null && canonical.replace(/\/$/, "") === target.pathname.replace(/\/$/, "") ? candidate : null;
+    if (proxied || rewriteList(rewrites, "beforeFiles").length) rememberPrefix(request, prefix, responseHeaders);
+    if (prefix) {
+      const headers = new Headers(current.headers);
+      headers.set(PATH_PREFIX_HEADER, prefix);
+      current = new Request(url, { method: current.method, headers, signal: current.signal });
+    }
   } else if (proxied) rememberPrefix(request, null, responseHeaders);
   // The Router represents its internal "/" as "<base>/". Adapt only the
   // request handed to Start, after Next-style headers, redirects and proxy.
@@ -900,7 +925,13 @@ export async function runNextPipeline(
 }
 
 
-export type Pipeline = { config: NextConfig; proxy?: Proxy | undefined; matcher?: ProxyMatcher | ProxyMatcher[] | undefined };
+export type Pipeline = {
+  config: NextConfig;
+  proxy?: Proxy | undefined;
+  matcher?: ProxyMatcher | ProxyMatcher[] | undefined;
+  /** Deliberately available only to the renderer, never required by the static or RPC boundary. */
+  configPageRouter?: () => Promise<RouteMatcher | null>;
+};
 
 // Shared through globalThis: the function middleware that reads them (src/start/next-page-request.ts)
 // may run in another bundle of the server than src/server.ts.
@@ -1198,7 +1229,7 @@ function withoutHint(headers: Headers, drop: boolean): Headers {
 /** The page a server function call names, routed for that call (routeHint). */
 type RoutedHint =
   /** A route: the path the router matches (with the prefix proxy.ts rewrote under), what proxy.ts passed on. */
-  | { kind: "route"; routerPath: string; prefix: string | null; headers: Headers; responseHeaders: Headers }
+  | { kind: "route"; routerPath: string; prefix: string | null; configPrefix?: string | null; headers: Headers; responseHeaders: Headers }
   | { kind: "redirect"; redirect: string; responseHeaders: Headers }
   | { kind: "answered"; status: number; responseHeaders: Headers }
   | { kind: "refused"; why: string; responseHeaders: Headers };
@@ -1278,6 +1309,7 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
       }
     }
   }
+  let configBeforeFiles: string | undefined;
   for (const phase of ["beforeFiles", "afterFiles"] as const) {
     if (phase === "afterFiles") {
       if (publicFile(current)) return refused(`${new URL(current.url).pathname} is a public file`);
@@ -1290,6 +1322,8 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
       if (!params) continue;
       const target = new URL(fill(rule.destination, params), hinted);
       if (target.origin !== hinted.origin) return refused(`rewritten to ${target.origin}`);
+      if (phase === "beforeFiles" && !routedPrefix && current.url === request.url) configBeforeFiles = target.href;
+      else configBeforeFiles = undefined;
       current = new Request(target, current);
       break;
     }
@@ -1299,7 +1333,9 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
   if (bare === null) return refused("routed outside the app");
   const prefix = routedPrefix;
   const prefixed = prefix && !(bare === prefix || bare.startsWith(`${prefix}/`)) ? `${prefix}${bare}` : bare;
-  return { kind: "route", routerPath: prefixed, prefix, headers: new Headers(current.headers), responseHeaders };
+  // The config bridge already includes the prefix in routerPath. This marker can schedule a reload;
+  // it cannot select a different route or grant authority to the browser's hint or cookie.
+  return { kind: "route", routerPath: prefixed, prefix, configPrefix: configPrefixOf(config, hinted, configBeforeFiles, target), headers: new Headers(current.headers), responseHeaders };
 }
 
 /**
@@ -1438,7 +1474,8 @@ export async function pageChecks(
     // prefix, the router still adds the old: a cookie changed since the page loaded): the document is loaded
     // again, where the pipeline routes it and hands the router its prefix. The client's prefix cookie decides
     // only that reload.
-    if (resolved?.kind === "route" && hinted && (resolved.prefix ?? "") !== clientPrefix(request.headers.get("cookie")))
+    if (resolved?.kind === "route" && hinted && (resolved.prefix ??
+      (hintedPage && hintedMatch && router.routesById[hintedMatch.found]?.options?.staticData?.nextToStartPage ? resolved.configPrefix : null) ?? "") !== clientPrefix(request.headers.get("cookie")))
       return { redirect: `reload ${hinted.pathname}${hinted.search}`, headers, responseHeaders: resolved.responseHeaders };
     // The page under this route, with the params this route declares agreeing (the root and a layout declare fewer
     // than the page: the root's loadDocumentAttributes() on a navigation to /groups/<id>, say). The route params are

@@ -354,3 +354,32 @@ export default function Page() { return [readdirSync(dir), readFileSync("content
     ["content/docs/(group)/[language]/index.mdx", ["content/docs/(group)/[language]/index.mdx"]],
   ]);
 });
+
+test("local schema data comes only from bound explicit server loader inputs", async () => {
+  const got = await inStep(() => {
+    const n = next();
+    return n.tracedAssetReads(n.appRouterApp());
+  }, app({
+    "app/page.tsx": "export default function Page() { return null; }",
+    "app/reader.ts": `import { createOpenAPI as open } from "fumadocs-openapi/server";
+import { createAsyncAPI as asyncApi } from "@fumadocs/asyncapi/server";
+import { createGraphQL as graph } from "@fumadocs/graphql/server";
+import { createOpenAPI as fake } from "other";
+import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+export const a = open({ input: { main: resolve("docs/open.yaml") }, includeDocument: false });
+export const b = asyncApi({ input: { main: resolve("docs/async.json") } });
+export const c = graph({ input: { main: resolve("docs/schema.graphql") }, examples: [resolve("docs/example.graphql")] });
+export const d = fake({ input: { main: resolve("docs/unrelated.yaml") } });
+export const e = open({ input: { private: resolve("docs/service-account.yml"), external: "https://example.invalid/openapi.yaml",
+  unsafe: resolve("../outside.yml"), repeated: resolve("docs/reused.yaml") } });
+export const repeated = resolve("docs/reused.yaml");
+export const f = open({ ...unknownOptions, input: { main: resolve("docs/opaque.yaml") } });
+export const g = readFile("docs/typeface.ttf");`,
+    "docs/open.yaml": "{}", "docs/async.json": "{}", "docs/schema.graphql": "type Query { ok: Boolean }",
+    "docs/example.graphql": "query { ok }", "docs/typeface.ttf": "fixture",
+    "docs/unrelated.yaml": "{}", "docs/service-account.yml": "dummy", "docs/reused.yaml": "{}", "docs/opaque.yaml": "{}",
+  }));
+  assert.deepEqual(got.runtimeAssets.map(read => read.file), ["docs/open.yaml", "docs/async.json", "docs/schema.graphql", "docs/example.graphql"]);
+  assert.deepEqual(got.inlined.map(read => read.file), ["docs/typeface.ttf"]);
+});

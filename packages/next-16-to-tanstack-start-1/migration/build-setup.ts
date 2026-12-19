@@ -102,7 +102,7 @@ export function checkConventionFilesMoved(
       !vite?.find("rscProxy()") && "RSC proxy bridge registration",
       !vite?.find(`fileURLToPath(new URL(${JSON.stringify(`./${rscPath}`)}, import.meta.url))`) && "RSC request entry registration",
       !importsFrom(server, "./start/proxy-pipeline", "{ pipeline }") && "server entry import",
-      !server?.find("return runNextPipeline(request, pipeline, $NEXT);") && "server entry call",
+      !server?.find("return runNextPipeline(request, { ...pipeline, configPageRouter }, $NEXT);") && "server entry call",
       !importsFrom(staticEntry, "./proxy-pipeline", "{ pipeline }") && "public-file guard import",
       !staticEntry?.find("export default staticProxy(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere);") && "public-file guard call",
       !hasPlugin(`${STAND_INS_DIR}/static-proxy-entry.ts`) && "Nitro registration",

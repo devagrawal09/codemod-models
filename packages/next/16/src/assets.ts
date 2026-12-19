@@ -50,6 +50,7 @@ const ASSET_IN_TEXT = new RegExp(`\\.(${ASSET})["'\`]`, "i");
 const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 const SKIP = /(^|\/)(node_modules|\.next|\.output|dist|build|coverage)\//;
 const FS_READ = /^(?:fs|fs\/promises)\/(?:readFile(?:Sync)?|readdir(?:Sync)?|createReadStream|opendir(?:Sync)?|open(?:Sync)?|readlink(?:Sync)?|realpath(?:Sync)?|stat(?:Sync)?|lstat(?:Sync)?|access(?:Sync)?|existsSync)$/;
+const LOCAL_SCHEMA = /(?:fumadocs-openapi|@fumadocs\/(?:asyncapi|graphql))\/server/;
 const READ_TEXT = /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|createReadStream|opendir(?:Sync)?|open(?:Sync)?|readlink(?:Sync)?|realpath(?:Sync)?|stat(?:Sync)?|lstat(?:Sync)?|access(?:Sync)?|existsSync|createRequire|twoslash|glob(?:Sync)?)\b|\brequire\s*\.\s*resolve\b|\b(?:import|require|fetch)\(\s*(?:`|new URL\()/;
 
 /**
@@ -142,7 +143,7 @@ function nativeCalls(root: SgNode) {
     const source = raw && stringValue(raw)?.replace(/^node:/, "");
     if (!source) continue;
     const add = (local: string, name: string) => {
-      if (["path", "url", "fs", "fs/promises", "process", "module"].includes(source)) bindings.set(local, { source, name });
+      if (["path", "url", "fs", "fs/promises", "process", "module", "fumadocs-openapi/server", "@fumadocs/asyncapi/server", "@fumadocs/graphql/server"].includes(source)) bindings.set(local, { source, name });
       else shadows.add(local);
     };
     const clause = statement.children().find(node => node.kind() === "import_clause");
@@ -274,7 +275,7 @@ function readPath(arg: SgNode | undefined, constants: ReturnType<typeof localCon
   return { origin: root.origin, prefix, dynamic, extension };
 }
 
-const PORTABLE_CONTENT = /\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml)$/i;
+const PORTABLE_CONTENT = /\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml|graphql)$/i;
 const CONTENT_PATH = /^(?:[\w(\[)-][\w.()\[\]-]*\/)*[\w(\[)-][\w.()\[\]-]*$/;
 
 function packageRead(
@@ -358,17 +359,51 @@ function moduleDirNames(root: SgNode, native: ReturnType<typeof nativeCalls>["na
  */
 function assetPath(call: SgNode, module: string, appDir: string, moduleDirs: Set<string>, bindings: ReturnType<typeof nativeCalls>): string | null {
   const args = call.field("arguments")?.children().filter((c) => c.isNamed() && c.kind() !== "comment") ?? [];
-  if (args.length !== 1 || args[0]!.kind() !== "call_expression") return null;
+  if (args.length !== 1) return null;
+  const literal = stringValue(args[0]!);
+  if (literal !== null && relative(literal) && !literal.split("/").includes("..") && ASSET_FILE.test(literal)) {
+    const file = join(appDir, literal);
+    return file && !FORBIDDEN_RUNTIME_PATH.test(file) ? file : null;
+  }
+  if (args[0]!.kind() !== "call_expression") return null;
   const joined = args[0]!;
   if (bindings.native(joined.field("function")) !== "path/join") return null;
   const [base, ...rest] = joined.field("arguments")?.children().filter((c) => c.isNamed() && c.kind() !== "comment") ?? [];
   const tail = rest.map(stringValue);
   if (!base || !tail.length || tail.some((s) => s === null)) return null;
-  const relative = (tail as string[]).join("/");
-  if (!ASSET_FILE.test(relative)) return null;
-  if (base.text().replace(/\s+/g, "") === "process.cwd()" && bindings.global("process")) return join(appDir, relative);
-  if (base.kind() === "identifier" && moduleDirs.has(base.text())) return join(module.split("/").slice(0, -1).join("/"), relative);
+  const assetRelative = (tail as string[]).join("/");
+  if (!ASSET_FILE.test(assetRelative)) return null;
+  if (base.text().replace(/\s+/g, "") === "process.cwd()" && bindings.global("process")) return join(appDir, assetRelative);
+  if (base.kind() === "identifier" && moduleDirs.has(base.text())) return join(module.split("/").slice(0, -1).join("/"), assetRelative);
   return null;
+}
+
+/** Explicit local-file contracts. Never chase referenced URLs, schema refs, or opaque loader callbacks. */
+function localSchemaPaths(call: SgNode, binding: string | null): SgNode[] {
+  if (binding !== "fumadocs-openapi/server/createOpenAPI" && binding !== "@fumadocs/asyncapi/server/createAsyncAPI" &&
+      binding !== "@fumadocs/graphql/server/createGraphQL") return [];
+  const pairs = (object: SgNode | undefined) => {
+    const members = object?.kind() === "object" ? object.children().filter(node => node.isNamed() && node.kind() !== "comment") : null;
+    if (!members || members.some(node => node.kind() !== "pair")) return null;
+    const values = new Map<string, SgNode>();
+    for (const node of members) {
+      const key = node.field("key");
+      const value = node.field("value");
+      const name = key ? stringValue(key) ?? (/^[\w$]+$/.test(key.text()) ? key.text() : null) : null;
+      if (!name || !value || values.has(name)) return null;
+      values.set(name, value);
+    }
+    return values;
+  };
+  const [argument, ...rest] = argsOf(call);
+  const options = rest.length ? null : pairs(argument);
+  if (!options) return [];
+  const input = options.get("input");
+  const examples = binding === "@fumadocs/graphql/server/createGraphQL" ? options.get("examples") : undefined;
+  return [
+    ...(input?.kind() === "object" ? pairs(input)?.values() ?? [] : input ? [input] : []),
+    ...(examples?.kind() === "array" ? examples.children().filter(node => node.isNamed() && node.kind() !== "comment") : []),
+  ];
 }
 
 /**
@@ -395,7 +430,7 @@ export function findAssetReads(appDir: string): {
     const owner = packages.find(p => p.dir === "." || module.startsWith(`${p.dir}/`));
     if (!owner || !reached.has(owner.dir)) continue;
     const text = files.read(module);
-    if (!READ_TEXT.test(text)) continue;
+    if (!READ_TEXT.test(text) && !LOCAL_SCHEMA.test(text)) continue;
     const root = parse({ text, path: module, language: module.endsWith(".ts") || module.endsWith(".mts") || module.endsWith(".cts") ? "typescript" : "tsx" }).root();
     const bindings = nativeCalls(root);
     const moduleDirs = moduleDirNames(root, bindings.native);
@@ -437,6 +472,19 @@ export function findAssetReads(appDir: string): {
         continue;
       }
       const native = bindings.native(call.field("function"));
+      if (review) for (const input of localSchemaPaths(call, native)) {
+        // Rewrite the unique path.resolve call's argument, not a generic string or every same-looking call.
+        if (input.kind() !== "call_expression" || bindings.native(input.field("function")) !== "path/resolve") continue;
+        const [arg, ...rest] = argsOf(input);
+        const literal = arg && stringValue(arg);
+        if (!arg || rest.length || !literal || !relative(literal) || !/\.(?:json|ya?ml|graphql)$/i.test(literal)) continue;
+        const matches = calls.filter(candidate => bindings.native(candidate.field("function")) === "path/resolve" &&
+          bare(candidate.field("function")) === bare(input.field("function")) && argsOf(candidate).length === 1 &&
+          stringValue(argsOf(candidate)[0]!) === literal);
+        if (matches.length !== 1) continue;
+        const found = packageRead(appDir, module, input, arg, { origin: "cwd", prefix: literal, dynamic: false }, contentCandidates, ignored);
+        if (found?.files.length) runtimeAssets.push(found);
+      }
       const sync = native === "fs/readFileSync";
       const promise = native === "fs/promises/readFile";
       const fsRead = native !== null && FS_READ.test(native);

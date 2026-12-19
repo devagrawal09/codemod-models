@@ -668,7 +668,7 @@ test("the pre-write audit rejects wrong proxy imports and missing Nitro startup 
     ["src/start/rsc-requests.ts", "proxy.page.ts\"", "proxy.ts\"", /proxy\.page\.ts: Next\.js runs this request boundary/],
     ["vite.config.ts", "rscProxy(),", "", /RSC proxy bridge registration/],
     ["vite.config.ts", '"./src/start/rsc-requests.ts"', '"./not-the-rsc-entry.ts"', /RSC request entry registration/],
-    ["src/server.ts", "runNextPipeline(request, pipeline,", "runNextPipeline(request, {},", /proxy\.page\.ts: Next\.js runs this request boundary/],
+    ["src/server.ts", "runNextPipeline(request, { ...pipeline, configPageRouter },", "runNextPipeline(request, {},", /proxy\.page\.ts: Next\.js runs this request boundary/],
     ["vite.config.ts", '"./src/start/instrumentation-entry.ts"', '"./instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
     ["src/start/instrumentation-entry.ts", '"../../instrumentation.page.ts"', '"../../instrumentation.ts"', /instrumentation\.page\.ts: Next\.js runs this instrumentation file/],
   ] as const) {
