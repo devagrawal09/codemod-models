@@ -526,7 +526,6 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     if (jsonRead(node)) return true;
     switch (node.kind()) {
       case "ternary_expression": {
-        if (!sentry.size) return fail(node);
         const condition = node.field("condition");
         const yes = node.field("consequence");
         const no = node.field("alternative");
@@ -554,7 +553,10 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
       case "number":
       case "unary_expression":
       case "binary_expression":
-        return literalValue(node) !== undefined || fail(node);
+        // Environment conditions are data: a config may choose literal values by
+        // an env flag (env: { FLAG: LOCAL ? "true" : "false" }). The pageExtensions
+        // option itself still has to read as a literal array below.
+        return literalValue(node) !== undefined || simpleEnvChoice(node) || fail(node);
       case "parenthesized_expression":
       case "as_expression":
       case "satisfies_expression":

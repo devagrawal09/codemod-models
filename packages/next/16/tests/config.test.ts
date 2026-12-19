@@ -434,6 +434,35 @@ export default { pageExtensions: [...base, "mdx"] };`);
   assert.deepEqual(got.proxy, { ...got.flag, candidates: [] });
 });
 
+test("environment-conditioned literal config values are proved data, but pageExtensions still needs a literal array", async () => {
+  const probe = () => {
+    const n = next();
+    const a = n.appRouterApp();
+    return { proxy: n.proxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null };
+  };
+  const base = {
+    "proxy.test.ts": "export function proxy() {}",
+    "proxy.ts": "export function proxy() {}",
+  };
+  const source = `const enabled = process.env.FLAG === '1'
+const local = !process.env.FLAG
+export default {
+  env: { FLAG: enabled ? 'true' : 'false', LOCAL: local ? 'local' : 'hosted' },
+  poweredByHeader: process.env.NODE_ENV !== 'production',
+};`;
+  // The file's own proxy.test.ts is not a convention candidate once pageExtensions are proved.
+  assert.deepEqual(await inStep(probe, { ...withConfig(source, "next.config.mjs"), ...base }), { proxy: "proxy.ts", unknown: null });
+  for (const [bad, reason] of [
+    [`const enabled = process.env.FLAG === '1'; export default { pageExtensions: enabled ? ["page.ts"] : ["tsx"] };`, /cannot determine pageExtensions statically/],
+    [`const enabled = loadFlag(); export default { env: { FLAG: enabled ? 'true' : 'false' } };`, /cannot prove pageExtensions/],
+    [`let enabled = process.env.FLAG === '1'; enabled = true; export default { env: { FLAG: enabled ? 'true' : 'false' } };`, /cannot prove pageExtensions/],
+    [`export default { env: { FLAG: 'a' + process.env.FLAG ? 'true' : 'false' } };`, /cannot prove pageExtensions/],
+    [`export default { env: { FLAG: process.env.FLAG ? sideEffect() : 'false' } };`, /cannot prove pageExtensions/],
+  ] as const) {
+    assert.match((await inStep(probe, { ...withConfig(bad, "next.config.mjs"), ...base })).unknown ?? "", reason, bad);
+  }
+});
+
 test("Turbopack script PostCSS configs include TS, MTS, CTS, and nested rc variants", async () => {
   for (const file of ["postcss.config.ts", "postcss.config.mts", "postcss.config.cts", ".config/postcssrc.mts", ".postcssrc"]) {
     const target = {

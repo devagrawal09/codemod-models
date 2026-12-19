@@ -77,7 +77,7 @@ For a codemod that moves an app off Next.js, or audits one. Each reader takes th
 | Piece | Gives |
 | --- | --- |
 | `appRouterApps()` | the directories of the target's app router apps (the ones `appRouterApp()` counts), sorted: for a workflow that asks which one to take. |
-| `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc, pageExtensionsUnknown }`. If `pageExtensionsUnknown` is set, any route or convention inventory using the default extensions is provisional. An app whose version can't be read (a `catalog:` ref outside the target) counts. |
+| `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc, pageExtensionsUnknown }`. If `pageExtensionsUnknown` is set, any route or convention inventory using the default extensions is provisional. An app whose version can't be read (a `catalog:` ref outside the target) counts. Literal config values chosen by a simple environment flag (`process.env.FLAG === "1" ? "a" : "b"`) are proved data; `pageExtensions` still has to be a literal string array. |
 | `appRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
 | `documentLayouts(app)` | layouts with a JSX `<html>` opening tag; not a render analysis through imported components |
 | `routeModules(app)` | page, layout, boundary and route-handler exports: component props, metadata, viewport, HTTP methods, `generateStaticParams` and segment config. Follows relative named and star re-exports; `unknownExports` flags opaque components, unresolvable exports and unsupported source extensions. |

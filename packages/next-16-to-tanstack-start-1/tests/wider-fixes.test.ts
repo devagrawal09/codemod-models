@@ -190,3 +190,35 @@ test("a phase config with proved literal pageExtensions selects only the active 
   assert.match(entry, /export \* as proxyModule from "\.\.\/\.\.\/proxy\.view\.ts";/);
   assert.doesNotMatch(entry, /proxy\.test\.ts/);
 });
+
+test("env-conditioned literal config values prove conventions; env-selected pageExtensions and unproved conditions still stop", async () => {
+  const proxy = `export function proxy() { return new Response("active", { status: 403 }); }`;
+  const source = `const enabled = process.env.FLAG === "1"
+export default {
+  env: { FLAG: enabled ? "true" : "false" },
+  poweredByHeader: process.env.NODE_ENV !== "production",
+};`;
+  const ok = await runFixture(fixtureApp({
+    "next.config.mjs": source,
+    "proxy.ts": proxy,
+    "proxy.test.ts": proxy,
+  }));
+  assert.equal(ok.status, "succeeded", ok.steps.find(step => step.error)?.error);
+  assert.equal(ok.changes["proxy.test.ts"], undefined);
+  assert.match(ok.changes["src/start/rsc-requests.ts"] ?? "", /proxy\.ts/);
+  assert.match(ok.changes["app.config.ts"] ?? "", /FLAG:\s*enabled \? "true" : "false"/);
+
+  for (const [bad, why] of [
+    [`const enabled = process.env.FLAG === "1"; export default { pageExtensions: enabled ? ["page.ts"] : ["tsx"] };`, /cannot determine pageExtensions statically/],
+    [`const enabled = sideEffect(); export default { env: { FLAG: enabled ? "true" : "false" } };`, /cannot prove pageExtensions/],
+  ] as const) {
+    const refused = await runFixture(fixtureApp({
+      "next.config.mjs": bad,
+      "proxy.ts": proxy,
+      "proxy.test.ts": proxy,
+    }));
+    assert.notEqual(refused.status, "succeeded", bad);
+    assert.match(refused.steps.find(step => step.error)?.error ?? refused.error ?? "", why, bad);
+    assert.deepEqual(Object.keys(refused.changes), [], bad);
+  }
+});
