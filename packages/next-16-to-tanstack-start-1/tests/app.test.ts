@@ -2218,6 +2218,7 @@ export default withStories(withDocs({ redirects: async () => [] }));`,
   const vite = out["vite.config.ts"] ?? out["vite.config.mts"] ?? "";
   assert.match(vite, /import \{ fumadocsMdx as contentCompiler0 \} from "fumadocs-mdx\/vite"/);
   assert.match(vite, /contentCompiler0\(\{"outDir":"\.compiled","configPath":"\.\/docs.config.ts","macro":\{"include":\["lib\/\*.ts"\]\}\}\)/);
+  assert.match(vite, /markdownRscInterop\(rsc\(\)\)/);
   assert.match(vite, /contentCompiler1\(\{"tsconfigPath":"\.\/tsconfig.json"\}\)/);
   assert.ok(vite.indexOf("contentCompiler0(") < vite.indexOf("contentCompiler1("));
   assert.equal(Object.hasOwn(out, "docs.config.ts"), false, "existing source configuration is not recreated or rewritten");
