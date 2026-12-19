@@ -1783,7 +1783,7 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
   });
 });
 
-test("the build preserves >5000 authored trace assets and resolves a declaration-mapped runtime import", options, async () => {
+test("the build preserves large authored and inferred trace assets and resolves a declaration-mapped runtime import", options, async () => {
   await builtApp({
     "package.json": manifest("next-authored-runtime-traces"),
     "next.config.mjs": "export default { outputFileTracingIncludes: { '/': ['./traced/*'] } };",
@@ -1794,19 +1794,25 @@ test("the build preserves >5000 authored trace assets and resolves a declaration
     "app/layout.tsx": documentLayout,
     "app/page.tsx": `import React from "react";
 export default function Page() { return <p>Runtime React {React.version}</p>; }`,
+    "app/api/read/route.ts": `import { readdirSync } from "node:fs";
+import { join } from "node:path";
+export function GET() { return Response.json(readdirSync(join(process.cwd(), "inferred")).length); }`,
+    ...Object.fromEntries(Array.from({length: 387}, (_, i) => [`inferred/f${i}.txt`, String(i)])),
     "traced/seed.txt": "seed",
   }, async (dir, log) => {
-    assert.match(log, /source Next trace explicitly selected 5001 files/);
+    assert.match(log, /source Next trace explicitly selected 5783 files/);
+    assert.match(log, /total: 6170 files/);
     const shipped = join(dir, ".output", "runtime-files", "traced");
-    assert.equal(readdirSync(shipped).length, 5001);
-    assert.equal(readFileSync(join(shipped, "f4999.txt"), "utf8"), "line 4999");
+    assert.equal(readdirSync(shipped).length, 5783);
+    assert.equal(readFileSync(join(shipped, "f5781.txt"), "utf8"), "line 5781");
     await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
       const page = await request(origin, "/");
       assert.equal(page.status, 200);
       assert.match(page.body, /Runtime React/);
+      assert.equal((await request(origin, "/api/read")).body, "387");
     });
   }, dir => {
-    for (let i = 0; i < 5000; i++) writeFileSync(join(dir, "traced", `f${i}.txt`), "line " + i);
+    for (let i = 0; i < 5782; i++) writeFileSync(join(dir, "traced", `f${i}.txt`), "line " + i);
     writeFileSync(join(dir, "traced", ".hidden.txt"), "must not ship");
     writeFileSync(join(dir, "traced", "service-account.json"), "must not ship");
   });

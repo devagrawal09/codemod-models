@@ -528,7 +528,8 @@ function planRuntimeFiles() {
     const newBytes = newFiles.reduce((sum, item) => sum + item.bytes, 0);
     const directoryLimit = Math.max(0, Math.min(runtimeFiles.maxFilesPerDirectory, runtimeBudget.files));
     const description = label + ": " + group.size + " files, " + bytes + " bytes";
-    const fileLimit = kind === "authored" ? runtimeBudget.authoredTraceFiles : Math.max(runtimeBudget.files, authoredFiles);
+    const fileLimit = kind === "authored" ? runtimeBudget.authoredTraceFiles
+      : Math.min(runtimeBudget.authoredTraceFiles, authoredFiles + runtimeBudget.files);
     const addedCount = copies.size + newFiles.length;
     if (addedCount > fileLimit || total + newBytes > runtimeBudget.bytes) {
       return overLimit(description + "; hard total limit is " + fileLimit + " files / " + runtimeBudget.bytes +
