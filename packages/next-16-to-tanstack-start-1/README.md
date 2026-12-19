@@ -420,12 +420,16 @@ known original Next commit and rerun the forward command there; do not
 overwrite a tree with user edits.
 
 **Package-owned runtime imports.** The Node server keeps the native package
-scope for a directly installed dependency whose `package.json#imports` proves
-bounded local asset targets. Nitro traces the used package normally. A build
-hook checks its actual name, version and retained imports map, then adds only
-missing proved asset files to that exact output package. It does not wildcard
-copy the dependency. Supported targets are simple relative assets and public
-CJS data entries with a bounded literal same-package CJS closure (for example,
-font data). Conditional or remote targets, links/private workspace packages,
-dynamic modules, transpiled dependencies, and indirect/non-hoisted scopes are
+scope for installed dependencies whose `package.json#imports` proves bounded
+local asset targets. A transitive dependency qualifies when declared edges
+and the application resolve the same app-visible installed copy; conflicting
+or non-hoisted copies are not guessed. Nitro traces the used package normally.
+A build hook checks its actual name, version and retained imports map, then
+adds only missing proved asset files to that exact output package. It does
+not wildcard copy the dependency. Supported targets are simple relative assets
+and public CJS data entries with a bounded literal same-package CJS closure
+(for example, font data). This includes an ordered `require`/same-stem
+`default` pair: the CJS branch is supplemented, the ESM branch is left to
+normal tracing. Other conditional or remote targets, links/private workspace
+packages, dynamic modules, transpiled dependencies, and ambiguous scopes are
 not guessed. Verify copied-output behavior for the latter cases.

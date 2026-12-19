@@ -49,3 +49,42 @@ test("traced local package subpaths supplement only literal assets and closed pu
     assert.throws(()=>helpers.copyPackageImportAssets(server,plans),/unsafe output directory/);
   } finally {fs.rmSync(scratch,{recursive:true,force:true});}
 });
+
+test("only one app-resolvable installed package scope qualifies for a conditional transitive asset map", () => {
+  const scratch = fs.mkdtempSync(path.join(tmpdir(), "package-imports-transitive-"));
+  try {
+    const { write, server, packageDir } = setup(scratch);
+    write("package.json", '{"dependencies":{"test-parent":"1","test-other":"1"}}');
+    for (const name of ["test-parent", "test-other"])
+      write("node_modules/" + name + "/package.json", JSON.stringify({
+        name, version: "1.0.0", dependencies: { "test-local-package": "1" },
+      }));
+    const meta = { name: "test-local-package", version: "1.0.0",
+      imports: {
+        "#cjs/*": { require: "./public/*.cjs", default: "./public/*.mjs" },
+        "#reversed/*": { default: "./ignored/*.mjs", require: "./ignored/*.cjs" },
+        "#arbitrary/*": { require: "./ignored/*.cjs", default: "./other/*.mjs" },
+      },
+      exports: { "./font": { require: "./public/Font.cjs", default: "./public/Font.mjs" },
+        "./ignored": { require: "./ignored/NotFont.cjs", default: "./ignored/NotFont.mjs" } },
+    };
+    write(packageDir + "package.json", JSON.stringify(meta));
+    write(packageDir + "public/Font.mjs", 'export default "normal tracing owns this branch";');
+    write(packageDir + "ignored/NotFont.cjs", 'module.exports = "must not be copied";');
+    write(".output/server/" + packageDir + "package.json", JSON.stringify(meta));
+    const plans = helpers.packageImportAssets(scratch, []);
+    assert.deepEqual(plans.map((p: { paths: string[] }) => p.paths), [["public/Font.cjs", "public/chunks/closed.cjs"]]);
+    helpers.copyPackageImportAssets(server, plans);
+    assert.equal(fs.existsSync(path.join(server, packageDir, "public/Font.cjs")), true);
+    for (const file of ["public/Font.mjs", "ignored/NotFont.cjs"]) {
+      assert.equal(fs.existsSync(path.join(server, packageDir, file)), false);
+    }
+    assert.deepEqual(helpers.packageImportAssets(scratch, ["test-local-package"]), []);
+    write("node_modules/test-other/" + packageDir + "package.json", JSON.stringify({ ...meta, version: "2.0.0" }));
+    assert.deepEqual(helpers.packageImportAssets(scratch, []), [], "name-based SSR externalization cannot collapse two versions");
+    fs.rmSync(path.join(scratch, packageDir), { recursive: true });
+    assert.deepEqual(helpers.packageImportAssets(scratch, []), [], "do not externalize a copy no longer resolvable from the app");
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});
