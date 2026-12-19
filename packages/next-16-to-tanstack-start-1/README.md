@@ -387,3 +387,34 @@ Review `git diff S HEAD` per module; merge the port commit, not the original mon
 `npm test` doesn't build an app; it ends by naming `test:built`, so a change to route emission isn't checked by the fast suite alone. Set `CODEMOD_CLI` to an absolute path to run the built suites with a specific CLI binary. Each suite cleans up its temporary directories.
 
 New built suites can reuse `tests/tools/built-fixture.mjs`: write one fixture, call `buildNext` or `buildMigrated`, then `withBuiltServer` with multiple `request` probes. The request helper preserves status, headers, body and the order of observable chunks; assert on marker ordering rather than exact milliseconds or framework-specific HTML.
+
+### Exact inverse of an unchanged migration (opt-in)
+
+From a clean Git root, opt in before migrating:
+
+```sh
+codemod workflow run -w /path/to/next-16-to-tanstack-start-1 -t . \
+  --param app=apps/web --param roundtrip=true --param install=false --param finalize=false
+```
+
+Use `app=.` for a root app. Keep HEAD and the index at the original committed
+Next tree. The root `.next-to-start-roundtrip.json` records the selected app,
+original commit and post-migration path, mode and SHA-256 inventory, not source
+contents. Neither install nor finalization runs in this mode. A tracked lockfile
+must not change; use a separate disposable copy of the sealed output when testing
+the Start output. The inverse needs the local original Git commit, the same app
+selection, an explicitly supplied matching base commit, and a byte-identical
+migration output. It is not a general translation of edits made on Start.
+
+This mode refuses shared catalog/root writes for a selected subapp, dirty or
+partially checked-out source, modified checkout bytes (including conversion
+filters), unsupported filesystem entries, and files outside its closed
+inventory, even if Git ignores them. It ignores only real dependency folders
+and the selected app's listed build directories (`.next`, `.output`, `dist`,
+`.tanstack`, `.vite`, `.nitro`); tracked files in those directories are not
+supported. Do not run concurrent edits or builds while migrating. If the
+forward migration writes successfully but provenance sealing fails, no inverse
+is authorized. Old migration markers cannot be used for this mode. To obtain
+provenance for an older migration, create a fresh disposable checkout at its
+known original Next commit and rerun the forward command there; do not
+overwrite a tree with user edits.

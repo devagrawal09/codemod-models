@@ -21,6 +21,7 @@
 //   migration/write.ts — Commit the plans together, snapshot package manager config, and flag untouched URLs.
 //   migration/finalize.ts — Read the formatter setup and check the package manager config during finalization.
 //   migration/run-data.ts — Combine plans and flags without using step-only APIs, so resume can replay safely.
+//   migration/roundtrip.ts — Opt-in Git-only unchanged-output provenance.
 //   workflow.ts (entry point; never imported)
 // tests/workflow-layers.test.ts checks this order. The engine requires
 // every step callback in this file, including preflight and finalization.
@@ -88,7 +89,8 @@ import { recordWrittenConfig, untouchedNextAssetUrls, writeMigration } from "./m
 // Read the formatter setup and check the package manager config during finalization.
 import { checkConfig, rootFormatter } from "./migration/finalize.ts";
 import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
-import { files } from "codemod/files";
+import { createFile, files } from "codemod/files";
+import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
 import { parse } from "codemod/ast-grep";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/config-names";
 
@@ -114,6 +116,8 @@ export default async function nextToTanStackStart({
 }: {
   params: Params;
 }) {
+  if (params.roundtrip && (params.install !== false || params.finalize !== false))
+    throw new Error("Round-trip provenance requires --param install=false --param finalize=false");
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
   const wantedDir = params.app?.replace(/^\.\/|\/$/g, "") || null;
   // Apps with a visible Next manifest, plus flags for manifests the engine omitted.
@@ -360,6 +364,15 @@ export default async function nextToTanStackStart({
   await step("Check the request boundary and instrumentation Next.js runs are both moved", () =>
     checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout));
 
+  // Capture a byte-clean Git baseline immediately before the (first) write. The
+  // opt-in forbids installs/finalization and outside-app writes, including shared catalogs.
+  if (params.roundtrip && (manifests.raise.length || app.dir !== "." && pieces.some(({ written }) =>
+    written.some((path) => !path.startsWith(app.dir + "/")))))
+    throw new Error("Round-trip provenance cannot authorize changes outside the selected app or to dependency catalogs");
+  const original = params.roundtrip ? await step(
+    "Verify the byte-clean original Git tree for round-trip provenance",
+    shell({ cwd: "." })`node -e ${ROUNDTRIP_SNAPSHOT} before ${app.dir}`,
+  ) : null;
   // The only migration write: check ownership, apply the plans and save an unfinished marker.
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => writeMigration(app, manifests, pieces, code, otherWrites, plannedChanges, dockerfiles, installer));
 
@@ -389,6 +402,25 @@ export default async function nextToTanStackStart({
     manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, untouchedNextUrls,
   );
 
+  if (original) {
+    const base = JSON.parse(original.stdout ?? "");
+    const candidate = await step("Snapshot the unchanged-output inverse boundary",
+      shell({ cwd: "." })`node -e ${ROUNDTRIP_SNAPSHOT} after ${app.dir} ${base.baseCommit}`);
+    await step("Verify the writable scope and record inverse provenance", () => {
+      const next = JSON.parse(candidate.stdout ?? "") as typeof base;
+      const old = new Map<string, string>(base.files.map(({ path, mode, sha256 }: { path: string; mode: string; sha256: string }) => [path, mode + sha256]));
+      const now = new Map<string, string>(next.files.map(({ path, mode, sha256 }: { path: string; mode: string; sha256: string }) => [path, mode + sha256]));
+      const allow = new Set(written);
+      allow.add(markerPath(app.dir));
+      for (const path of new Set([...old.keys(), ...now.keys()]))
+        if (old.get(path) !== now.get(path) && (!allow.has(path) || app.dir !== "." && !path.startsWith(app.dir + "/")))
+          throw new Error("Cannot seal inverse provenance for an unowned write: " + path);
+      for (const path of allow)
+        if (!old.has(path) && !now.has(path))
+          throw new Error("Cannot seal inverse provenance for a path excluded or absent from the physical inventory: " + path);
+      commitChanges([createFile(ROUNDTRIP_PATH, JSON.stringify(next, null, 2) + "\n")]);
+    });
+  }
   // Refresh, sort/format, check a frozen install, then mark the migration finished.
   const finalize = params.finalize === false ? undefined : await finalizeMigration(
     { app: app.dir, written, created: editedManifests.created, config: configAfterWrite },

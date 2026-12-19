@@ -12,6 +12,8 @@ export type Params = {
   install?: boolean;
   /** Default true: refresh the lockfile, format what was written and check a frozen install. */
   finalize?: boolean;
+  /** Explicit Git-only provenance for an unchanged-output inverse; requires install/finalize=false. */
+  roundtrip?: boolean;
   /** Default true: apply the project's configured simple-import-sort rule to written files. */
   sortImports?: boolean;
   acceptConfigChanges?: boolean;
