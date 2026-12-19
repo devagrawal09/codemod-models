@@ -130,7 +130,7 @@ A marker that is missing (with the stand-ins still there), corrupt, of another v
 
 A formatter that stopped partway leaves its edits; running again formats again.
 
-**Install first** (`--param install=false` skips it): the repo's package manager (from `dependencies().packageManager`: the `packageManager` field, the lockfile, pnpm-workspace.yaml) installs what the lockfile already says (`pnpm install --frozen-lockfile`, `npm ci`, `yarn install --immutable` or `--frozen-lockfile`, `bun install --frozen-lockfile`), run with `shell()` at the target's root, before the app is read, and the package manager's config is checked as after the other installs. Without a lockfile nothing is installed first. What tests load is found by following imports from every test file, and an import of a package that isn't installed makes that unknown (see [Native navigation](#native-navigation)).
+**Prepare the source checkout separately when a proof needs installed packages.** Planning reads available app dependencies without running an install. If a report identifies an unverified package-backed fact, prepare the source checkout from its workspace-root lockfile and build any required workspace dependency before rerunning. See [App dependency preparation](EXTENDING.md#app-dependency-preparation). Missing imports used by tests are not evidence that the tested modules are safe to move off the stand-ins.
 
 **Finalize** (`--param finalize=false` skips it):
 

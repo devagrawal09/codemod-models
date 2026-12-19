@@ -1,5 +1,5 @@
-// What runs around the migration by default: finding the app, installing dependencies before it,
-// and finalizing after it (--param app, install=false and finalize=false change that). The install,
+// What runs around the migration by default: read-only planning followed by an app write,
+// then finalization (--param app, install=false and finalize=false change that). The install,
 // format and ask steps are the engine's (dependencies().install(), languageServer().format(),
 // choose()); their results are given here, so these check what the workflow asks of them and what
 // it reports.
@@ -39,7 +39,6 @@ const VERSION_CHECK = "Check the package manager is the version package.json dec
 
 const given = {
   [VERSION_CHECK]: { stdout: "9.15.0\n", stderr: "", exitCode: 0 },
-  [INSTALL_FIRST]: installed(true),
   "Install dependencies to refresh the lockfile": installed(false),
   "Format the files the migration wrote": { formatter: "oxfmt", files: ["apps/web/vite.config.ts"] },
   "Check the refreshed lockfile passes a frozen install": installed(true),
@@ -59,14 +58,16 @@ test("with finalize=false and install=false, the migration installs and formats 
   assert.equal((r.output as Record<string, unknown>).finalize, undefined);
 });
 
-test("by default it installs from the lockfile before reading the app, and finalizes after the migration", async () => {
+test("by default it plans and writes before the first install, then finalizes the migration", async () => {
   const r = await run(monorepo(), {}, given);
   assert.equal(r.status, "succeeded", r.error ?? "");
   const all = labels(r);
-  assert.ok(all.indexOf(INSTALL_FIRST) > all.indexOf("Find the app that uses Next.js's app router"));
-  assert.ok(all.indexOf(INSTALL_FIRST) < all.indexOf("List the modules tests load, and which load them with next/navigation or next/link mocked"));
+  const inventory = all.indexOf("List the modules tests load, and which load them with next/navigation or next/link mocked");
+  const write = all.indexOf("Write every planned change and update package.json's dependencies and scripts");
+  const refresh = all.indexOf(FINALIZE[0]!);
+  assert.ok(inventory >= 0 && write > inventory && refresh > write);
+  assert.ok(!all.includes(INSTALL_FIRST));
   assert.deepEqual(finalizeSteps(r), FINALIZE);
-  assert.deepEqual(r.step(INSTALL_FIRST).result, installed(true));
 });
 
 test("finalize refreshes the lockfile, formats what the migration wrote, then checks a frozen install", async () => {

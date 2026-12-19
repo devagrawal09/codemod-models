@@ -594,29 +594,25 @@ test("mutated pageExtensions stop before a frozen install can touch the app", as
   assert.deepEqual(Object.keys(run.changes), []);
 });
 
-test("the convention check stops if the frozen install changes the selected boundary", async () => {
+test("the convention check rejects a boundary made ambiguous by source config before any install", async () => {
   const { runWorkflow } = await import("codemod/testing");
   const { fileURLToPath } = await import("node:url");
   const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
   const target = {
     "package.json": manifest(),
     "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": {} } }),
-    "next.config.mjs": "export default {};",
+    "next.config.mjs": `const exts = process.env.ROUTE_EXTENSIONS ? ["page.ts", "tsx"] : ["ts", "tsx"]; export default { pageExtensions: exts };`,
     "app/layout.tsx": LAYOUT,
     "app/page.tsx": PAGE,
     "proxy.ts": "export function proxy() {}",
+    "proxy.page.ts": "export function proxy() {}",
   };
-  // Simulate the effect of an opted-in lifecycle script without installing dependencies.
-  const changedConfig = `export default { pageExtensions: ["tsx"] };`;
-  const run = await runWorkflow(workflow, { host: "quickjs", target, params: { finalize: false }, given: {
-    "Check where the dependencies install, and with which package manager": {
-      manager: "npm", lockfile: "package-lock.json", declaredVersion: null, config: {}, skippedScripts: [],
-      frozen: `node -e 'require("node:fs").writeFileSync(process.argv[1], process.argv[2])' next.config.mjs '${changedConfig}'`,
-    },
-  } as never });
+  const run = await runWorkflow(workflow, { host: "quickjs", target, params: { finalize: false } });
   assert.equal(run.status, "failed");
-  assert.match(String(run.error ?? run.steps.find(step => step.error)?.error), /Installing dependencies changed which Next\.js convention files would run/);
-  assert.deepEqual({ ...run.changes }, { "next.config.mjs": changedConfig });
+  const report = (run.output as { report: { issues: { id: string }[] } }).report;
+  assert.ok(report.issues.some(issue => issue.id === "request-conventions"));
+  assert.ok(!run.steps.some(step => step.label === "Install dependencies from the lockfile, so the modules tests import resolve"));
+  assert.deepEqual(run.changes, {});
 });
 
 // The final audit is independent of how the inventory chose the files.

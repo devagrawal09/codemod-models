@@ -294,7 +294,7 @@ test("missing Tailwind stylesheet skips only affected Prettier files and still f
     assert.doesNotMatch(readFileSync(join(r.dir,"apps/my app/src/routes/__root.tsx"),"utf8"), /\/\/ formatted/);
     assert.match(readFileSync(join(r.dir,"apps/my app/vite.config.ts"),"utf8"), /\/\/ formatted/);
     assert.equal(marker(r.dir).finalized, true);
-    assert.equal(tools.calls().filter(([name,,arg])=>name==="npm"&&arg==="ci").length,2);
+    assert.equal(tools.calls().filter(([name,,arg])=>name==="npm"&&arg==="ci").length,1);
 
     const mixed = await run(target, {}, { TOOLS: tools.dir, FAKE_PRETTIER_SYNTAX:"yes" });
     dirs.push(mixed.dir);
@@ -313,7 +313,7 @@ test("missing Tailwind stylesheet skips only affected Prettier files and still f
   }
 });
 
-test("a format step that fails says what is written and how to finish; running again only finalizes, and formats", async () => {
+test("a format failure leaves the written migration and rerunning only finalizes", async () => {
   const tools = fakeTools();
   const fail = join(tools.dir, "fail");
   writeFileSync(fail, "");

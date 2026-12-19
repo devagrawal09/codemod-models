@@ -1,79 +1,126 @@
-# Local compatibility choices
+# Extending Next.js 16 → TanStack Start
 
-The CLI JSON/JSONL result contains the versioned `report`; `--param report=compatibility.json`
-also writes an explicit new target-relative JSON sidecar. `--param reportOnly=true` runs the
-available static checks without installing or migrating. A refusal keeps its nonzero exit
-and no-write behavior; a report can name other issues discovered during that check.
+## Run a fork
 
-- **App option:** Change and verify the identified shape in a source checkout. If migration
-  has already written a result, a local adjustment to that migrated checkout is also possible.
-  A new migration made from the original source does not absorb edits to a previous output.
-- **Workflow option:** Use a separate checkout or local fork of this workflow repository at
-  the revision being extended. Install its workspace dependencies; edit the named planner
-  or model and add a minimal positive fixture and a negative control. Run the focused tests
-  and validate the fork. From a disposable copy of the original app, select that fork with
-  `codemod workflow run -w /path/to/fork/packages/next-16-to-tanstack-start-1 -t /path/to/source`
-  with the same app selection. Compare actual paired behavior before removing a refusal.
-  An optional minimal upstream reproducer can establish the behavior independently; this
-  workflow does not draft, submit, or request one.
-- **Parameter option:** A parameter changes only the stated selection or report output. It
-  does not weaken protection checks or permit unsupported conversions.
+From the workflow repository root, install the workflow's workspace dependencies with
+`npm install --ignore-scripts`. Use the repository-tested Codemod CLI (2.2.1 for
+the examples below). Use a separate, disposable checkout of the **source** app:
 
-The normal `src/start/migration.json` marker lists the affected paths and finalization
-state, not the original source commit. Keep the source revision separately for fresh
-generation. A finalized marker makes later invocations report-only with respect to app
-code. An unfinalized marker permits only finalization, subject to its recorded path and
-package config checks; it can format existing generated code but does not replan edits.
-Compare the stock and migrated builds and verify the reported locations; the workflow does
-not emit a route inventory or runnable verification script.
+```sh
+CLI="$PWD/node_modules/.bin/codemod"
+WORKFLOW="$PWD/packages/next-16-to-tanstack-start-1"
+"$CLI" workflow run -w "$WORKFLOW" -t /path/to/source --param reportOnly=true
+```
 
-## Package a local maintainer handoff
+Keep the same target root and optional `--param app=apps/web` on subsequent
+runs. A fork can be a separate checkout, a local branch, or a vendored copy
+containing the required workspace packages. Keep the workflow outside the target
+if possible so its own files are not scanned as app source.
 
-A source-only option belongs to the app; it does not require an upstream
-workflow patch. For a generic workflow option, use a local fork, whether it
-lives in the app, in a separate checkout, or on a local branch. Start from the
-maintainer's current integration revision for this workflow. Record the exact
-base commit and tree, and name the patch branch
-`fix/next-start/<issue-id>` (one stable report issue per branch when practical).
-The fork passed to `-w` must be the same revision being tested and handed off.
+### App dependency preparation
 
-1. Reproduce the issue in the smallest **synthetic** fixture. Include an
-   adjacent supported case or a similar-looking negative. For a protection,
-   compare allowed and denied behavior, middleware/guard order, status and
-   redirects as applicable; an unproved variant still refuses before writes.
-   Keep the fixture independent of app identities, real credentials, services,
-   and the held-out app. Held-out inputs are never read or replayed; only their
-   counts and blockers are shared. The report does not generate a fixture.
-2. Put the framework fact in its versioned model and the conversion in the
-   appropriate step above. Add the fixture and assertions in this package's
-   test tree. Cover unchanged app semantics or the deliberately unchanged
-   refusal. Do not encode the app name, path or a golden reference patch in a
-   generic implementation.
-3. Run the new focused test, code/model typechecks, the workflow package tests,
-   and Codemod 2.2.1 validation. From the workflow repository:
-   `npm run typecheck -w @codemod-models/next-16-to-tanstack-start-1`,
-   `npm test -w @codemod-models/next-16-to-tanstack-start-1`, and
-   `npx -y codemod@2.2.1 workflow validate -w packages/next-16-to-tanstack-start-1 --disable-analytics`.
-   Run paired stock/migrated checks relevant to the changed behavior when
-   feasible. Separate source/setup failures and unavailable checks from actual
-   failures. A compiled app alone does not prove behavioral parity.
-4. Commit on the local branch. Export the patch series with
-   `git format-patch --output-directory handoff/patches <base-commit>..HEAD`.
-   Include the synthetic fixture and test in the commits, plus a short PR-style
-   note, exact commands and results (including failures), and a SHA-256 for
-   the handoff archive. Do not push or open a PR.
+No planning step installs the source app's dependencies. If a proof depends on
+an installed package, prepare a disposable checkout at the original revision:
+use the app's pinned package manager and workspace-root lockfile (for an npm
+lockfile: `npm ci --ignore-scripts`). Build the workspace dependencies required
+by the relevant library, using the app's documented build command. Review any
+generator or build script before running it. An installed Next bundle can prove
+the static MIME profile; an installed and built compiler can prove a Vite entry.
+A range in package.json does not prove either. Use a normal migration or dry
+run for checks that require a shell; report-only runs source checks without them.
+Compare original and migrated behaviors on separate checkouts.
 
-In the PR-style note, include:
+## Step map
 
-- **Issue and base:** report ID, source shape and exact base commit/tree.
-- **Change and scope:** model fact, workflow step, target behavior, and the
-  similar shape kept unchanged or refused.
-- **Evidence:** before/after on the fixture, paired observations, exact gates
-  and exit statuses, and anything not verified.
-- **Report/guide feedback:** what you read, where the guidance was unclear,
-  and any changed setup assumptions.
+| Area | Where to extend |
+|---|---|
+| Selection, physical request boundary, configuration ownership | `workflow.ts` → `migration/inspect.ts`: `findNextApp`, `expectedConventions`, `checkConventionSources`, `inventoryNextApp` |
+| Source facts and target route ownership | `packages/next/16/src/` and the TanStack models → `migration/route-plan.ts`: `planFileRoutes`, `planRootParams`; multiple documents in `migration/multiple-documents.ts` |
+| Next config and installed plugin facts | `migration/config.ts`: `migrateNextConfig`; entry inspection in `migration/content-entry.ts`; config emission in `migration/build-setup.ts` and `migration/build-templates.ts` |
+| Source edits and local stand-ins | `migration/route-output.ts`, `migration/app-code.ts`, `migration/module-rewrites.ts`, `stand-ins/` |
+| Ownership audit, app write and finalization | `migration/build-setup.ts`: `checkConventionFilesMoved`; `migration/write.ts`: `writeMigration`; `workflow.ts`: `finalizeMigration` |
+| Structured findings | `migration/report.ts`: `inspectNextReport`, `migratedNextReport`; the shared schema lives in `packages/migration-report` |
 
-Upload the local series and notes for review. The maintainer replies
-**APPROVE** or **BOUNCE** with specific findings; a bounced report or guide
-gap can be fixed separately. An approved series is integrated locally and the
-resulting tree is the base for later work. Nothing is pushed.
+Keep version-specific source facts in the Next model, target-framework facts in
+the corresponding TanStack model, and source-to-target decisions in the
+migration. Use stable reason IDs; findings state observed effects, options with
+tradeoffs, and exact rerun behavior without ranking options.
+
+## Worked example: public HTML and JavaScript MIME
+
+1. **Detect.** In `workflow.ts`, the step that probes the installed Next static
+   handler consumes the Next 16 model's `NEXT_PUBLIC_MIME_PROBE`.
+2. **Model the fact.** `packages/next/16/src/public-mime.ts` reads the installed
+   handler and its bundled backend without executing them. It emits the proved
+   profile, not a guess based on a version range. Add positive and unrecognized
+   fingerprints to `packages/next/16/tests/public-mime.test.ts` when extending it.
+3. **Emit.** Pass only a proved profile to `buildSetup` in
+   `migration/build-setup.ts` and the static entry templates in
+   `migration/build-templates.ts`. An unavailable fact must stay visible in the
+   report; it must not be treated as a verified default.
+4. **Test.** The migration's `tests/public-mime.test.ts` checks emitted and served
+   headers. Use distinct tiny public HTML and JS files with a known profile,
+   alongside an unrecognized backend with no claimed parity. For a runtime
+   change, build and boot stock and migrated fixtures and compare exact
+   Content-Type in both servers. An app name or workspace path is not a fact.
+
+## Regenerate and gate
+
+The Next 16 model exports checked-in TypeScript; it has no generated model
+snapshot to refresh. After editing a model fact, update its exports/types,
+README and model fixture, then test consumers. For stand-ins, refresh the
+checked-in embedding and check it rather than hand-editing it:
+
+```sh
+npm test -w @codemod-models/next-16
+npm run typecheck -w @codemod-models/next-16
+npm run embed -w @codemod-models/next-16-to-tanstack-start-1
+npm test -w @codemod-models/next-16-to-tanstack-start-1
+npm run typecheck -w @codemod-models/next-16-to-tanstack-start-1
+"$CLI" workflow validate -w "$WORKFLOW" --disable-analytics
+```
+
+For route emission, stand-ins, or HTTP behavior changes, also run
+`npm run test:built -w @codemod-models/next-16-to-tanstack-start-1`
+and paired loopback checks for the affected behavior. Run
+`test:built:browser` on navigation, action or streaming changes. These checks
+are separate from `npm test`; see [Developing](README.md#developing) for
+dependencies and logs.
+
+## Reruns and sidecars
+
+- `--param reportOnly=true`: checks original source; does not install or migrate.
+  `--param report=compatibility.json` also saves the full JSON to a **new** path
+  relative to the migration target. Pick a fresh path on each run; do not target
+  a marker, existing file or symlink. On refusal the app stays unchanged apart
+  from that explicitly requested sidecar. A new run on fixed source replans it.
+- On success `report.json` and `REPORT.md` sit beside
+  `src/start/migration.json`. The finalized marker makes a same-app rerun read
+  the existing result, not overwrite local output edits. An unfinished marker
+  permits finalization only: lockfile work and formatting of its owned files
+  may touch those files. `--param finalize=false` skips finalization;
+  pairing it with `--param install=false` also skips the pinned package-manager
+  version check. `install=false` alone does not skip finalization installs.
+- To regenerate with changed source or a fork, start from the recorded
+  **pre-migration** revision, or the separately saved source revision if the
+  marker does not contain it. Fresh generation doesn't import edits from an
+  old migrated tree. Match the original app selection and run parameters.
+
+## Package a local handoff
+
+Create `loop/next-start/<finding-id>` from the exact local integration head.
+Commit the generic change, a minimal synthetic positive and refusal fixture,
+their tests, and any changed generated files. Run and record the applicable
+gates above and `git diff --check <base>..HEAD`. From that branch:
+
+```sh
+git format-patch --output-directory /path/to/handoff <base>..HEAD
+```
+
+Include the base commit/tree, patch hashes, commands and outcomes, and a short
+PR-style description: what the report showed, which guide sections you read,
+what was unclear, the supported shape and parity/refusal boundary, and any
+gates not run. A synthetic repro can accompany an upstream proposal; this
+handoff itself is local. Do not push, open a PR or include a held-out app. The
+maintainer replays and reviews the series, then integrates approved patches
+locally. Start the next branch from the new integration head.
