@@ -1182,6 +1182,21 @@ test("a tsconfig path with a longer prefix comes before a shorter one in Vite's 
   assert.ok(config.indexOf("^@\\/public\\/(.*)$") < config.indexOf("^@\\/(.*)$"));
 });
 
+test("declaration-only tsconfig aliases are not emitted as runtime Vite aliases", async () => {
+  const paths = {
+    react: ["./node_modules/@types/react"],
+    "declared-lib": ["./types/declared-lib.d.mts"],
+    "runtime-lib": ["./src/runtime.ts"],
+  };
+  const out = await migrate({ "tsconfig.json": JSON.stringify({ compilerOptions: { paths } }) });
+  const config = out["vite.config.ts"]!;
+  assert.match(config, /tsconfigPaths: true/);
+  assert.match(config, /find: \/\^runtime-lib\$\//);
+  assert.doesNotMatch(config, /find: \/\^(?:react|declared-lib)\$\//);
+  const retained = JSON.parse(out["tsconfig.json"]!).compilerOptions.paths;
+  for (const [name, target] of Object.entries(paths)) assert.deepEqual(retained[name], target);
+});
+
 test("the built server loads the .env files when it starts, before the app's modules", async () => {
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /runtimeEnvBuild\(\)/);

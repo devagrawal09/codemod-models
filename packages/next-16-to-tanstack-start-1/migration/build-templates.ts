@@ -420,7 +420,10 @@ type RuntimeRead = { module: string; call: string; argument: string; file?: stri
 const runtimeReads: RuntimeRead[] = ${JSON.stringify(reads.map(({ files: _preview, ...read }) => read))};
 const traceRoutes: string[] = ${JSON.stringify([...new Set(traceRoutes)])};
 type RuntimeCopy = { from: string; to: string; bytes: number };
-const runtimeBudget = { files: 5000, bytes: 50_000_000 };
+// The source has already chosen to deploy its Next trace includes. Only
+// that separately reviewed group gets the larger bounded file count; no
+// change to its path filters, the byte cap, or new inferred/manual inputs.
+const runtimeBudget = { files: 5000, authoredTraceFiles: 10000, bytes: 50_000_000 };
 const inferContentExtension = /\\.(?:mdx?|html|[ct]sv|txt|json|ya?ml|xml|graphql)$/i;
 const withinRuntimeRoot = (root: string, path: string) => {
   const rel = nodePath.relative(root, path);
@@ -509,7 +512,8 @@ function planRuntimeFiles() {
     }
     return undefined;
   };
-  const add = (label: string, entries: Iterable<RuntimeCopy>, inferred = false) => {
+  let authoredFiles = 0;
+  const add = (label: string, entries: Iterable<RuntimeCopy>, kind: "authored" | "manual" | "inferred") => {
     const group = new Map<string, RuntimeCopy>();
     for (const item of entries) group.set(item.to, item);
     const bytes = [...group.values()].reduce((sum, item) => sum + item.bytes, 0);
@@ -517,18 +521,24 @@ function planRuntimeFiles() {
     const newBytes = newFiles.reduce((sum, item) => sum + item.bytes, 0);
     const directoryLimit = Math.max(0, Math.min(runtimeFiles.maxFilesPerDirectory, runtimeBudget.files));
     const description = label + ": " + group.size + " files, " + bytes + " bytes";
-    if (group.size > runtimeBudget.files || bytes > runtimeBudget.bytes ||
-        copies.size + newFiles.length > runtimeBudget.files || total + newBytes > runtimeBudget.bytes) {
-      return overLimit(description + "; hard total limit is " + runtimeBudget.files + " files / " + runtimeBudget.bytes +
-        " bytes (artifact would reach " + (copies.size + newFiles.length) + " files / " + (total + newBytes) + " bytes)");
+    const fileLimit = kind === "authored" ? runtimeBudget.authoredTraceFiles : Math.max(runtimeBudget.files, authoredFiles);
+    const addedCount = copies.size + newFiles.length;
+    if (addedCount > fileLimit || total + newBytes > runtimeBudget.bytes) {
+      return overLimit(description + "; hard total limit is " + fileLimit + " files / " + runtimeBudget.bytes +
+        " bytes (artifact would reach " + addedCount + " files / " + (total + newBytes) + " bytes)");
     }
-    if (inferred && newFiles.length > directoryLimit) {
+    if (kind === "inferred" && newFiles.length > directoryLimit) {
       return overLimit(description + "; runtimeFiles.maxFilesPerDirectory is " + directoryLimit +
         " (review and raise it in vite.config or add an explicit include)");
     }
     if (!group.size) return false;
     for (const item of newFiles) copies.set(item.to, item);
     total += newBytes;
+    if (kind === "authored") {
+      authoredFiles = copies.size;
+      if (authoredFiles > runtimeBudget.files) console.warn("[runtime files] source Next trace explicitly selected "
+        + authoredFiles + " files; larger count applies only to that group");
+    }
     console.log("[runtime files] " + label + ": " + group.size + " files, " + bytes + " bytes");
     return true;
   };
@@ -596,9 +606,6 @@ function planRuntimeFiles() {
   const excluded = (patterns: string[], from: string) => patterns.length > 0 &&
     matchGlob(patterns.map(pattern => nodePath.resolve(appDir, pattern)), { dot: true, contains: true })(from);
   const routeExcludes = traceRoutes.map(route => keys(trace.outputFileTracingExcludes, route));
-  for (const pattern of runtimeFiles.include) {
-    for (const item of traceGlob(pattern)) explicit.set(item.to, item);
-  }
   for (const [i, route] of traceRoutes.entries()) {
     for (const pattern of keys(trace.outputFileTracingIncludes, route)) {
       let items = byPattern.get(pattern);
@@ -610,7 +617,12 @@ function planRuntimeFiles() {
       }
     }
   }
-  add("Next trace includes (union across routes, after excludes)", explicit.values());
+  add("Next trace includes (union across routes, after excludes)", explicit.values(), "authored");
+  const manual = new Map<string, RuntimeCopy>();
+  for (const pattern of runtimeFiles.include) {
+    for (const item of traceGlob(pattern)) manual.set(item.to, item);
+  }
+  add("runtimeFiles.include", manual.values(), "manual");
   const groups = new Map<string, RuntimeRead[]>();
   for (const read of runtimeReads) {
     const key = read.packageDirectory ?? read.directory ?? read.file;
@@ -648,7 +660,7 @@ function planRuntimeFiles() {
     });
     const ignored = ignoredPaths(candidates.filter(item => !copies.has(item.to)).map(item => item.from));
     const entries = candidates.filter(item => copies.has(item.to) || !ignored.has(item.from));
-    if (!add(key, entries, true)) continue;
+    if (!add(key, entries, "inferred")) continue;
     if (pkg) packageMembers.set(key, entries.map(item => item.to.slice(".packages/".length)));
     for (const read of group) {
       active.add(read);
@@ -1102,6 +1114,10 @@ function pathAliases(paths: Readonly<Record<string, readonly string[]>>): string
     // Vite's tsconfig resolver handles fallback arrays; a single static alias
     // would hide the later alternatives.
     if (!target || targets.length !== 1 || /^(?:\/|[a-z]:)/i.test(target)) continue;
+    // A declaration mapping belongs to TypeScript, not runtime resolve.alias.
+    // Vite's tsconfigPaths resolver still sees the source map and can resolve
+    // actual JS normally when the type-only target supplies no runtime module.
+    if (/(?:^|\/)node_modules\/@types(?:\/|$)/.test(target) || /\.d\.(?:ts|mts|cts)$/.test(target)) continue;
     if (pattern.endsWith("/*") && target.endsWith("/*")) {
       const url = JSON.stringify(target.slice(0, -1).replace(/^(?!\.)/, "./"));
       out.push(

@@ -1783,6 +1783,35 @@ test("the combined app serves fresh bounded runtime trees, module data and Twosl
   });
 });
 
+test("the build preserves >5000 authored trace assets and resolves a declaration-mapped runtime import", options, async () => {
+  await builtApp({
+    "package.json": manifest("next-authored-runtime-traces"),
+    "next.config.mjs": "export default { outputFileTracingIncludes: { '/*': ['./traced/*.txt'] } };",
+    "tsconfig.json": JSON.stringify({ compilerOptions: {
+      baseUrl: ".", jsx: "react-jsx", module: "esnext", moduleResolution: "bundler",
+      paths: { react: ["./node_modules/@types/react"] },
+    } }),
+    "app/layout.tsx": documentLayout,
+    "app/page.tsx": `import React from "react";
+export default function Page() { return <p>Runtime React {React.version}</p>; }`,
+    "traced/seed.txt": "seed",
+  }, async (dir, log) => {
+    assert.match(log, /source Next trace explicitly selected 5001 files/);
+    const shipped = join(dir, ".output", "runtime-files", "traced");
+    assert.equal(readdirSync(shipped).length, 5001);
+    assert.equal(readFileSync(join(shipped, "f4999.txt"), "utf8"), "line 4999");
+    await withBuiltServer(dir, { framework: "start" }, async (origin: string) => {
+      const page = await request(origin, "/");
+      assert.equal(page.status, 200);
+      assert.match(page.body, /Runtime React/);
+    });
+  }, dir => {
+    for (let i = 0; i < 5000; i++) writeFileSync(join(dir, "traced", `f${i}.txt`), "line " + i);
+    writeFileSync(join(dir, "traced", ".hidden.txt"), "must not ship");
+    writeFileSync(join(dir, "traced", "service-account.txt"), "must not ship");
+  });
+});
+
 test("runtime file limits fail a real build unless explicitly raised or switched to warn", options, async () => {
   await builtApp({
     "package.json": manifest("runtime-limits"),
