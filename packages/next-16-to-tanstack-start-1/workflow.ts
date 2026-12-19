@@ -11,6 +11,7 @@
 //   migration/navigation.ts — Prove native link and navigation rewrites; count the cases that stay on stand-ins.
 //   migration/module-rewrites.ts — Rewrite module imports, actions, instrumentation and worker URLs.
 //   migration/content-entry.ts — Read installed content compiler entry signatures without loading them.
+//   migration/public-mime-entry.ts — Read the installed Next public MIME profile without loading Next.
 //   migration/config.ts — Translate supported Next config values and report what can't be carried across.
 //   migration/route-output.ts — Generate the route files and track which source layouts the route writer owns.
 //   migration/tests.ts — Plan router test edits and trace test imports and mocks.
@@ -314,13 +315,13 @@ export default async function nextToTanStackStart({
     "Read the selected app's installed Next public-file MIME profile",
     shell({ cwd: app.dir })`node --input-type=module -e ${NEXT_PUBLIC_MIME_PROBE} ${String(appDepth)}`,
   );
-  const publicMime = publicMimeProbe.stdout?.trim() === "next-send-html-js" ? "next-send-html-js" : undefined;
+  const publicMime = publicMimeProbe.stdout?.trim() === "next-send-html-js" ? "next-send-html-js" : null;
 
   // BuildSetup describes the converted build and retains unsupported settings as flags.
   const setup: FromStep<Written & BuildSetup> = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
-        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true, publicMime),
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true, publicMime ?? undefined),
   );
   if (setup.facts.staticExportLine !== undefined) {
     await step("Reject an unproved static-export deployment before writing", () => {
@@ -394,7 +395,7 @@ export default async function nextToTanStackStart({
     shell({ cwd: app.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${app.dir}`,
   );
   await step("Check the request boundary and instrumentation Next.js runs are both moved", () =>
-    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout, publicMime));
+    checkConventionFilesMoved(app, plannedChanges, physicalConventions.stdout, publicMime ?? undefined));
 
   // Capture a byte-clean Git baseline immediately before the (first) write. The
   // opt-in forbids installs/finalization and outside-app writes, including shared catalogs.
