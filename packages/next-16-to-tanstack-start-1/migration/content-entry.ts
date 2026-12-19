@@ -25,7 +25,8 @@ try {
       ?.split(",").map(s=>s.trim()) ?? [];
     if (names.includes("fumadocsMdx") && /^function fumadocsMdx\(options\)/m.test(source)) result = "named";
     else if (version.startsWith("15.") && names.includes("mdx as default") &&
-      /^async function mdx\(config, pluginOptions = \{\}\)/m.test(source)) result = "legacy-default";
+      (/^async function mdx\(config, pluginOptions = \{\}\)/m.test(source) ||
+       /^function mdx\(forcedConfig, pluginOptions = \{\}\)/m.test(source))) result = "legacy-default";
   }
 } catch {}
 console.log(result);
