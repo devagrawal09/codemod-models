@@ -416,25 +416,48 @@ function sentryBindings(root: SgNode): Set<string> {
   }));
 }
 
-const SENTRY_BUILD_OPTIONS = new Set(["org", "project", "silent", "widenClientFileUpload", "authToken", "tunnelRoute"]);
+const SENTRY_BUILD_OPTIONS = new Set(["org", "project", "silent", "debug", "widenClientFileUpload", "authToken"]);
 function simpleEnvChoice(node: SgNode): boolean {
   return /^(?:!\s*)?process\.env\.[A-Z_][A-Z0-9_]*(?:\s*(?:===|!==)\s*(?:["'][\w-]+["']|true|false))?$/.test(node.text().trim());
 }
+
+/** A single-use const object is equivalent to writing the same object at the call. */
+function sentryOptionsObject(argument: SgNode): SgNode | null {
+  if (argument.kind() === "object") return argument;
+  const name = identifierName(argument);
+  if (!name || argument.kind() !== "identifier") return null;
+  const root = argument.getRoot().root();
+  const uses = root.findAll({ rule: { any: ["identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"].map(kind => ({ kind })) } })
+    .filter(node => node.text() === name);
+  if (uses.length !== 2) return null;
+  const binding = uses.find(node => !node.equals(argument));
+  const decl = binding?.parent();
+  const statement = decl?.parent();
+  if (!binding || decl?.kind() !== "variable_declarator" || !decl.field("name")?.equals(binding) ||
+      statement?.kind() !== "lexical_declaration" || statement.child(0)?.kind() !== "const" ||
+      statement.parent()?.kind() !== "program" || statement.range().end.index >= argument.range().start.index)
+    return null;
+  const value = decl.field("value");
+  return value?.kind() === "object" ? value : null;
+}
+
+function safeSentryOption(member: SgNode): boolean {
+  const key = propertyName(member.field("key"));
+  const value = member.field("value");
+  if (member.kind() !== "pair" || !key || !value) return false;
+  if (key === "tunnelRoute" || key === "disableLogger") return value.kind() === "false";
+  if (!SENTRY_BUILD_OPTIONS.has(key)) return false;
+  return literalValue(value) !== undefined || simpleEnvChoice(value);
+}
+
 function sentryOptionsReadOnly(call: SgNode): boolean {
   const argsNode = call.field("arguments");
-  const [config, ...options] = argsNode ? named(argsNode).filter(node => node.kind() !== "comment") : [];
+  const [config, ...options] = argsNode ? named(argsNode) : [];
   if (!config || options.length > 2) return false;
-  for (const option of options) {
-    if (option.kind() !== "object") return false;
-    for (const member of named(option)) {
-      if (member.kind() === "comment") continue;
-      const key = propertyName(member.field("key"));
-      const value = member.field("value");
-      if (member.kind() !== "pair" || !key || !SENTRY_BUILD_OPTIONS.has(key) || !value) return false;
-      if (key === "tunnelRoute" ? value.kind() !== "false" : literalValue(value) === undefined && !simpleEnvChoice(value)) return false;
-    }
-  }
-  return true;
+  return options.every(option => {
+    const object = sentryOptionsObject(option);
+    return !!object && named(object).every(safeSentryOption);
+  });
 }
 
 /** Refuse effectful/unproved options on a bound Next Sentry wrapper instead of dropping its request integration. */

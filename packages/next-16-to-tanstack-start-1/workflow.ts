@@ -95,6 +95,7 @@ import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written
 import { createFile, files } from "codemod/files";
 import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
+
 import { parse } from "codemod/ast-grep";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/config-names";
 
@@ -311,14 +312,25 @@ export default async function nextToTanStackStart({
   const setup: FromStep<Written & BuildSetup> = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
-        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite),
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true),
   );
   if (setup.facts.staticExportLine !== undefined) {
     await step("Reject an unproved static-export deployment before writing", () => {
       const generators = Object.entries(inventory.routeModules)
         .filter(([, fact]) => fact.generateStaticParams).map(([file]) => file).sort();
       const affected = generators.length ? ` Static parameter routes to verify: ${generators.join(", ")}.` : "";
-      throw new Error(`${app.configFile}:${setup.facts.staticExportLine}: output may be "export". This migration would produce a Nitro server, not a static deployment. Verify a Start prerender artifact, including all generated routes, before migrating this configuration.${affected} No migration files were written.`);
+      throw new Error(`${app.configFile}:${setup.facts.staticExportLine}: output may be "export". This migration would produce a Nitro server, not a static deployment. Verify a Start prerender artifact, including all generated routes, before migrating this configuration. For a named condition on a literal export/server ternary, pass --param confirmServerOutput=true to target only its server branch.${affected} No migration files were written.`);
+    });
+  }
+  if (setup.facts.conditionalExport || code.flagged.some(flag => flag.why.startsWith("next/dist/"))) {
+    await step("Show unmigrated static exports and private Next imports", () => {
+      // Codemod supplies console in the sandbox; workflow code has no DOM or Node types.
+      const { console } = globalThis as typeof globalThis & { console: { warn(message: string): void } };
+      const conditional = setup.facts.conditionalExport;
+      if (conditional)
+        console.warn(`${conditional.file}:${conditional.line}: only the server branch of output was migrated; Vite refuses the static export branch`);
+      for (const { file, line, why } of code.flagged)
+        if (why.startsWith("next/dist/")) console.warn(`${file}:${line}: ${why}`);
     });
   }
   if (inventory.assetReads.runtimeFlags.length) {

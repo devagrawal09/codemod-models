@@ -14,6 +14,8 @@ export type Params = {
   finalize?: boolean;
   /** Explicit Git-only provenance for an unchanged-output inverse; requires install/finalize=false. */
   roundtrip?: boolean;
+  /** Confirm the server branch of an output ternary controlled by another binding, never static export. */
+  confirmServerOutput?: boolean;
   /** Default true: apply the project's configured simple-import-sort rule to written files. */
   sortImports?: boolean;
   acceptConfigChanges?: boolean;

@@ -283,6 +283,7 @@ export function buildSetup(
   rscHandlers: readonly string[] = [],
   tsconfigPaths: Readonly<Record<string, readonly string[]>> = {},
   fumadocsVite: FumadocsViteEntry = "unverified",
+  confirmServerOutput = false,
 ): Written & BuildSetup {
   const { instrumentationFile } = inventory;
   if (instrumentationFile && /\.tsx?$/.test(instrumentationFile)) {
@@ -338,7 +339,7 @@ export function buildSetup(
       `./${STAND_INS_DIR}/next/request`,
       true,
       app.inheritedConfigFile ? { from: config.file, to: at("app.config.ts") } : undefined,
-      fumadocsVite, config.file,
+      fumadocsVite, config.file, confirmServerOutput,
     );
     facts = migrated.facts;
     const computedTargets: { file: string; line: number; why: string }[] = [];
@@ -518,6 +519,9 @@ export function buildSetup(
       ...assets.flagged,
       ...assets.runtimeFlags,
       ...(facts.runtimeFiles ? runtimeFilesLimitFlags(assets.runtimeAssets, viteConfig) : []),
+      ...(facts.conditionalExport
+        ? [{ ...facts.conditionalExport, why: "only the server branch of conditional output was migrated; the generated Vite config refuses to build when output selects static export" }]
+        : []),
       ...(config && facts.staticExportLine !== undefined
         ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),

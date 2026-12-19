@@ -259,6 +259,8 @@ export interface ConfigFacts {
   configFunction?: boolean;
   /** Line of an output option that requests or may request a static export. */
   staticExportLine?: number;
+  /** A conditional export is checked on the evaluated config during Vite startup. */
+  conditionalExport?: { line: number; file: string };
   lingui: boolean;
   /**
    * The @tailwindcss/postcss range the app's PostCSS config runs, or null. Its Vite plugin compiles the
@@ -341,6 +343,21 @@ function couldExport(value: SgNode | null): boolean {
   if (value && ["as_expression", "satisfies_expression", "parenthesized_expression"].includes(String(value.kind())))
     return couldExport(value.children().find(node => node.isNamed() && node.kind() !== "comment") ?? null);
   return true;
+}
+
+/** Allow only a literal "export" arm that is unreachable with the named env variable unset. */
+function optionalStaticExport(value: SgNode | null, confirmServerOutput: boolean): boolean {
+  while (value && ["as_expression", "satisfies_expression", "parenthesized_expression"].includes(value.kind()))
+    value = value.children().find(node => node.isNamed() && node.kind() !== "comment") ?? null;
+  if (value?.kind() !== "ternary_expression") return false;
+  const when = value.field("condition")?.text().trim() ?? "";
+  const positive = /^(?:!!\s*)?process\.env\.[A-Z_][A-Z0-9_]*(?:\s*===\s*(?:"[^"\\]*"|'[^'\\]*'))?$/.test(when);
+  const negative = /^(?:!\s*process\.env\.[A-Z_][A-Z0-9_]*|process\.env\.[A-Z_][A-Z0-9_]*\s*!==\s*(?:"[^"\\]*"|'[^'\\]*'))$/.test(when);
+  const on = value.field(negative ? "alternative" : "consequence");
+  const off = value.field(negative ? "consequence" : "alternative");
+  const boundChoice = confirmServerOutput && /^[$A-Z_a-z][$\w]*$/.test(when);
+  return (positive || negative || boundChoice) && stringValue(on) === "export" &&
+    (stringValue(off) === "standalone" || off?.text() === "undefined");
 }
 
 interface MigratedConfig {
@@ -730,6 +747,7 @@ export function migrateNextConfig(
   relocate?: { from: string; to: string },
   fumadocsVite: FumadocsViteEntry = "unverified",
   configFile?: string,
+  confirmServerOutput = false,
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = jsConfigParameterEdits(root);
@@ -756,8 +774,14 @@ export function migrateNextConfig(
   for (const [key, pair] of pairs) {
     if (key.startsWith("outputFileTracing")) facts.runtimeFiles = true;
     if (key === "output" && couldExport(pair.field("value"))) {
-      facts.staticExportLine = pair.range().start.line + 1;
-      facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
+      const line = pair.range().start.line + 1;
+      if (configFile && optionalStaticExport(pair.field("value"), confirmServerOutput)) {
+        facts.conditionalExport = { line, file: configFile };
+        kept.push(pair.text());
+      } else {
+        facts.staticExportLine = line;
+        facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
+      }
       continue;
     }
     if (key === "reactCompiler") facts.reactCompiler = true;
@@ -777,7 +801,7 @@ export function migrateNextConfig(
   // Code after the object that reads or writes a key the object loses (`nextConfig.experimental.x = 1`) would
   // fail in app.config: such a key is kept whole, with what it holds. A use of the object other than through a
   // property (passed to a function, say) could read any key: then every key is kept, and that's flagged.
-  const keptKeys = new Set([...pairs.keys()].filter((key) => KEPT.has(key)));
+  const keptKeys = new Set([...pairs.keys()].filter((key) => KEPT.has(key) || (key === "output" && facts.conditionalExport)));
   const keepWhole = (key: string) => {
     const pair = pairs.get(key);
     if (!pair || keptKeys.has(key)) return;

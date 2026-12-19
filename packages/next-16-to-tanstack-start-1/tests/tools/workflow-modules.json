@@ -59,7 +59,7 @@
   "config": [
     "PLUGIN_NOTES", "DROPPED", "STATIC_EXPORT_GAP", "KEPT_PLUGINS", "KEPT", "allowedOriginsFlag",
     "hasSyntaxError", "esmOnlyRequires", "decodedKey", "ConfigFacts", "TextEdit", "applyText",
-    "range", "stringIndex", "keyOf", "couldExport", "MigratedConfig", "MdxFacts", "mdxPluginName",
+    "range", "stringIndex", "keyOf", "couldExport", "optionalStaticExport", "MigratedConfig", "MdxFacts", "mdxPluginName",
     "readMdx", "mdxCompiles", "CONFIG_GLOBALS", "freeNames", "referencedNames", "configDeclarations",
     "mdxPlugin", "migrateNextConfig", "withoutCommonJsGlobals", "FUNCTION_SCOPES", "BLOCK_SCOPES",
     "bindingScope", "freeRequireReferences", "FALLBACK_REWRITES_GAP", "fallbackRewriteFlags",

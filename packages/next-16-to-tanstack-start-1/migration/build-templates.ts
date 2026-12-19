@@ -170,7 +170,11 @@ ${imports.join("\n")}
 // the build, named, rather than every request of the built server (which loads it lazily).
 import "./src/start/allowed-origins";
 
-${buildStatements.join("\n")}
+${facts.conditionalExport ? `// This server migration does not implement Next's static export deployment.
+if ((appConfig as { output?: unknown }).output === "export") {
+  throw new Error(${JSON.stringify(`${facts.conditionalExport.file}:${facts.conditionalExport.line}: output evaluated to "export". Configure and verify Start prerendering before deploying to a static host; use the non-export environment to build the Nitro server.`)});
+}
+` : ""}${buildStatements.join("\n")}
 
 // next.config's turbopack.resolveAlias: plugins such as next-intl's put their module aliases there.
 // Relative targets are the app's files.

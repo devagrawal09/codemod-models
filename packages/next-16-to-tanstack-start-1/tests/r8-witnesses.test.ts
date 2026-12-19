@@ -10,9 +10,10 @@ test("a named, bound, build-only Sentry wrapper does not mask configured request
   for (const expression of [
     "observe(config, { silent: true })",
     "process.env.SENTRY_ENABLED ? observe(config, { org: 'fixture', tunnelRoute: false }) : config",
+    "process.env.SENTRY_ENABLED ? observe(config, options) : config",
   ]) {
     const result = await runFixture(fixtureApp({
-      "next.config.mjs": sentry + config + "export default " + expression + ";",
+      "next.config.mjs": sentry + config + (expression.includes("options") ? "const options = { project: 'fixture', debug: false, disableLogger: false };\n" : "") + "export default " + expression + ";",
       "proxy.page.ts": proxy,
       "proxy.ts": "export function proxy() {}",
     }));
@@ -25,7 +26,10 @@ test("a named, bound, build-only Sentry wrapper does not mask configured request
 test("Sentry request effects, mutable options, and opaque wrappers don't get the read-only permission", async () => {
   const cases = [
     [sentry + config + 'export default observe(config, { tunnelRoute: "/telemetry" });', /withSentryConfig has options outside/],
-    [sentry + config + 'const options = { silent: true }; export default observe(config, options);', /withSentryConfig has options outside/],
+    [sentry + config + 'const options = { disableLogger: true }; export default observe(config, options);', /withSentryConfig has options outside/],
+    [sentry + config + 'const options = { sourcemaps: { deleteSourcemapsAfterUpload: true } }; export default observe(config, options);', /withSentryConfig has options outside/],
+    [sentry + config + 'const options = { silent: false }; audit(options); export default observe(config, options);', /withSentryConfig has options outside/],
+    [sentry + config + 'const options = { silent: true }; options.tunnelRoute = "/telemetry"; export default observe(config, options);', /withSentryConfig has options outside/],
     ['import { withSentryConfig as observe } from "some-other-integration";\n' + config + 'export default observe(config, {});', /cannot determine the app's request boundary/],
     [sentry + config + 'config.pageExtensions = ["other.ts"]; export default observe(config, {});', /cannot determine the app's request boundary/],
   ] as const;

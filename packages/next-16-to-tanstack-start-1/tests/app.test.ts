@@ -707,7 +707,7 @@ export default { ...local, ...platform, reactStrictMode: true };`,
 });
 
 test("literal, conditional and opaque static exports stop before dropping generated routes", async () => {
-  for (const value of [`"export"`, `process.env.STATIC ? "export" : undefined`, "process.env.BUILD_OUTPUT"]) {
+  for (const value of [`"export"`, `process.env.STATIC ? undefined : "export"`, "process.env.BUILD_OUTPUT"]) {
     const result = await runFixture(fixtureApp({
       "next.config.mjs": `const base = {\n  output: ${value},\n};\nexport default { ...base };\n`,
       "app/[slug]/page.tsx": `export function generateStaticParams() { return [{ slug: "docs" }]; }\nexport default function Page() { return <p>Docs</p>; }\n`,
@@ -718,6 +718,53 @@ test("literal, conditional and opaque static exports stop before dropping genera
   }
   const standalone = await outputOf({ "next.config.mjs": `export default { output: process.env.SELF_HOSTED ? 'standalone' : undefined };` });
   assert.ok(!standalone.flagged.some(flag => /static export/.test(flag.why)));
+});
+
+test("server output migrates a direct env ternary; a named condition needs explicit confirmation", async () => {
+  for (const [condition, extra] of [
+    ['process.env.STATIC === "true"', {}],
+    ["STATIC", { "configuration.mjs": 'export const STATIC = process.env.STATIC === "true";' }],
+  ] as const) {
+    const named = condition === "STATIC";
+    const target = fixtureApp({
+      ...extra,
+      "next.config.mjs": (named ? 'import { STATIC } from "./configuration.mjs";\n' : "") +
+        `export default { output: ${condition} ? "export" : undefined };`,
+    });
+    if (named) {
+      const unconfirmed = await runFixture(target);
+      assert.notEqual(unconfirmed.status, "succeeded");
+      assert.deepEqual(unconfirmed.changes, {});
+    }
+    const result = await runFixture(target, { params: { install: false, finalize: false, ...(named ? { confirmServerOutput: true } : {}) } });
+    assert.equal(result.status, "succeeded", JSON.stringify(result.steps));
+    assert.match(result.changes["app.config.ts"] ?? "", /output: .* "export" : undefined/);
+    const allowed = result.changes["vite.config.ts"] ?? "";
+    const guard = allowed.match(/if \(\(appConfig as.*?\n}\n/s)?.[0];
+    assert.ok(guard);
+    const evaluatedGuard = new Function("appConfig", stripTypeScriptTypes(guard));
+    evaluatedGuard({ output: undefined });
+    assert.throws(() => evaluatedGuard({ output: "export" }), /output evaluated to "export"/);
+    assert.match(JSON.stringify(result.output), /only the server branch of conditional output was migrated/);
+  }
+});
+
+test("private Next API imports in tests are flagged unchanged with path and line", async () => {
+  const path = "__tests__/unit/app/api/utils.test.ts";
+  const source = `// Keep review locations independent of generated files.
+import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
+import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
+export const helpers = [getRouteMatcher, getRouteRegex];
+`;
+  const result = await runFixture(fixtureApp({ [path]: source }));
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.changes[path], undefined);
+  const flags = (result.output as { flagged: { file: string; line?: number; why: string }[] }).flagged.filter(flag => flag.file === path);
+  assert.deepEqual(flags.map(flag => [flag.line, flag.why.split(" ")[0]]), [
+    [2, "next/dist/shared/lib/router/utils/route-matcher"],
+    [3, "next/dist/shared/lib/router/utils/route-regex"],
+  ]);
+  assert.ok(result.steps.some(step => JSON.stringify(step).includes("Show unmigrated static exports and private Next imports")));
 });
 
 test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
