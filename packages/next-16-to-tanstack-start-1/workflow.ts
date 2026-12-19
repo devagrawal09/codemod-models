@@ -25,6 +25,7 @@
 //   migration/finalize.ts — Read the formatter setup and check the package manager config during finalization.
 //   migration/run-data.ts — Combine plans and flags without using step-only APIs, so resume can replay safely.
 //   migration/roundtrip.ts — Opt-in Git-only unchanged-output provenance.
+//   migration/report.ts — Gather independent read-only checks and write migration receipts.
 //   workflow.ts (entry point; never imported)
 // tests/workflow-layers.test.ts checks this order. The engine requires
 // every step callback in this file, including preflight and finalization.
@@ -33,7 +34,7 @@
 import { markerPath } from "./migration/shared.ts";
 import type { FromStep, Params, Written } from "./migration/shared.ts";
 // Run the named steps in order, including prompts, shell steps and file scans.
-import { choose, commitChanges, forEachFile, shell, step } from "codemod/workflow";
+import { choose, commitChanges, fail, forEachFile, shell, step } from "codemod/workflow";
 // Discover apps and markers, check installs, and snapshot the selected Next app.
 import {
   checkConventionSources,
@@ -97,6 +98,8 @@ import { createFile, files } from "codemod/files";
 import { NEXT_PUBLIC_MIME_PROBE } from "./migration/public-mime-entry.ts";
 import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
+import { checkReportDestination, existingNextReport, inspectNextReport, migratedNextReport, saveExplicitReport, writeNextReport } from "./migration/report.ts";
+import type { MigrationReport } from "@codemod-models/migration-report";
 
 import { parse } from "codemod/ast-grep";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/config-names";
@@ -119,10 +122,57 @@ import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/
  * - lifecycleScripts: true opts into running install lifecycle scripts.
  */
 export default async function nextToTanStackStart({
-  params,
+  params, dryRun = false,
 }: {
   params: Params;
+  dryRun?: boolean;
 }) {
+  const state: { app?: string; applied?: boolean; report?: FromStep<MigrationReport> } = {};
+  const destination = params.report === undefined ? { path: null, error: null } :
+    await step("Check the requested JSON report path", () => {
+      try {
+        return { path: checkReportDestination(params.report!), error: null };
+      } catch {
+        return { path: null, error: "The report path must be a new relative JSON file inside the migration target, not the workflow marker" };
+      }
+    });
+  const reportPath = destination.path;
+  if (destination.error) {
+    const report = await step("Diagnose the source without writing to the rejected report destination", () =>
+      inspectNextReport(params.app, destination.error!));
+    fail(destination.error, { output: { report } });
+  }
+  try {
+    if (params.reportOnly) {
+      const report = await step("Collect the independent read-only Next migration checks", () => inspectNextReport(params.app));
+      if (reportPath) await step("Write only the explicitly requested JSON report", () => saveExplicitReport(reportPath, report));
+      // A refusal is returned below, outside this catch, without scanning twice.
+      state.report = report;
+      if (report.status === "refused") fail("Read-only migration checks found blockers; no app sources were written.", { output: { report } });
+      return { report };
+    }
+    return await migrateNextApp(params, state, reportPath, dryRun);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (params.reportOnly && state.report) throw error;
+    // Never present a post-write finalization error as a no-write refusal.
+    if (state.applied) {
+      if (state.report) fail(message, { output: { report: state.report } });
+      throw error;
+    }
+    const selected = state.app ?? params.app;
+    const report = await step("Collect independent checks after migration refusal", () => inspectNextReport(selected, message));
+    if (reportPath) await step("Write only the explicitly requested JSON report", () => saveExplicitReport(reportPath, report));
+    fail(message, { output: { report } });
+  }
+}
+
+async function migrateNextApp(
+  params: Params,
+  state: { app?: string; applied?: boolean; report?: FromStep<MigrationReport> },
+  reportPath: string | null,
+  dryRun: boolean,
+) {
   if (params.roundtrip && (params.install !== false || params.finalize !== false))
     throw new Error("Round-trip provenance requires --param install=false --param finalize=false");
   // A second run, or a run on an app this workflow already moved: say so and stop, writing nothing.
@@ -143,14 +193,24 @@ export default async function nextToTanStackStart({
     const unfinished = moved.found.filter((marker) => !marker.finalized);
     if (unfinished.length === 1 && params.finalize !== false) {
       const marker = unfinished[0]!;
-      return resumeMigration(marker, params, manifestFlags);
+      state.applied = true;
+      state.report = await step("Read the existing migration report before finalizing", () => existingNextReport(marker.app, false));
+      const resumed = await resumeMigration(marker, params, manifestFlags);
+      const report = await step("Read the existing migration report after finalizing", () => existingNextReport(marker.app, true));
+      if (reportPath) await step("Write the explicitly requested finalize-only report", () => saveExplicitReport(reportPath, report));
+      return { ...resumed, report };
     }
-    if (moved.summary)
+    if (moved.summary) {
+      const report = await step("Read existing report rather than replan the migrated app", () => existingNextReport(
+        moved.found.length === 1 ? moved.found[0]!.app : null, unfinished.length === 0));
+      if (reportPath) await step("Write the explicitly requested existing-migration report", () => saveExplicitReport(reportPath, report));
       return {
+        report,
         alreadyMigrated: moved.found.map((marker) => marker.app),
         summary: moved.summary,
         ...(manifestFlags.length ? { flagged: manifestFlags } : {}),
       };
+    }
   }
 
   // A step callback gets the values it captures as JSON, so "none" is null.
@@ -168,6 +228,7 @@ export default async function nextToTanStackStart({
   // The selected app. Check Start's output paths and Next's convention files before installing.
   const foundApp = await step("Find the app that uses Next.js's app router", () => findNextApp(wanted, manifestFlags));
 
+  state.app = foundApp.dir;
   await step(
     "Check that the files TanStack Start writes are free in the app",
     () => checkStartFiles(foundApp),
@@ -409,6 +470,7 @@ export default async function nextToTanStackStart({
   // The only migration write: check ownership, apply the plans and save an unfinished marker.
   const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => writeMigration(app, manifests, pieces, code, otherWrites, plannedChanges, dockerfiles, installer));
 
+  state.applied = true;
   // The write step raises catalog entries in pnpm-workspace.yaml (dependencies().bump()), which is
   // also the package manager's config: the installs after it are checked against the config as the
   // migration left it, not as it was before the run. The first install was checked before the write.
@@ -435,6 +497,16 @@ export default async function nextToTanStackStart({
     manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, untouchedNextUrls,
   );
 
+  const report = await step("Prepare the structured report from verified migration plans", () =>
+    migratedNextReport(app, inventory.routeFiles, migrated, dryRun));
+  state.report = report;
+  // An old inverse run owns a sealed list of files. Do not alter that list:
+  // the structured report still appears in its run output.
+  if (!original) await step("Write report.json, REPORT.md and probe.mjs beside the migration marker", () =>
+    writeNextReport(app, report, reportPath));
+  else if (reportPath) await step("Write only the explicitly requested JSON report", () =>
+    saveExplicitReport(reportPath, report));
+
   if (original) {
     const base = JSON.parse(original.stdout ?? "");
     const candidate = await step("Snapshot the unchanged-output inverse boundary",
@@ -460,7 +532,7 @@ export default async function nextToTanStackStart({
     params,
     installer,
   );
-  return finishMigrationReport(migrated, app, testLoadsFlag, inventory, finalize);
+  return { ...finishMigrationReport(migrated, app, testLoadsFlag, inventory, finalize), report };
 }
 
 /**

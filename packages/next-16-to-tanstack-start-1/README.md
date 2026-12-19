@@ -4,6 +4,12 @@ Moves a Next.js 16 App Router app to TanStack Start 1 (Router + Query), with no 
 
 The models it imports each know one framework: `@codemod-models/next-16` reads the app; the TanStack React Router and Start models write routes, server functions and the build; `@codemod-models/docker-1` reads and rewrites Dockerfiles.
 
+## Structured migration report
+
+A blocked migration exits nonzero and returns a versioned `report` in the CLI's JSON/JSONL output. It checks independent source surfaces even after a refusal and identifies checks it could not run. Migration success writes `report.json`, `REPORT.md`, and `probe.mjs` beside `src/start/migration.json`. The report distinguishes app-specific adjustments, gaps to extend in the workflow, and verification follow-ups. See [EXTENDING.md](EXTENDING.md) for the workflow-extension and rerun contract.
+
+Pass `--param reportOnly=true` for read-only diagnosis, and optionally `--param report=compatibility.json` to write a new target-relative JSON file. These checks don't install packages, build, or start the app. An existing marker keeps reruns on the finalization-only path; the original report remains available as recorded, rather than reconstructing source inventory from transformed files.
+
 ## Where it stands
 
 Work is paused on `dev/next-start-integration`. This is a best-effort first pass, not a drop-in Next.js runtime. It moves supported App Router pages, layouts and handlers and compatible `pages/api` routes, rewrites supported links and module-level server actions, and carries over supported config, proxy and instrumentation. It sets up Vite/Nitro, updates install and test config, and flags code it can't move. Read the flags, then typecheck, build, and test the app's real flows in dev and from `.output` alone before deploying.

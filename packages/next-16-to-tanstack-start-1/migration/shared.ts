@@ -8,6 +8,10 @@ import type { SgNode } from "codemod/ast-grep";
 export type Params = {
   /** The app's directory. Default: the target's only app router app; with several, the run asks. */
   app?: string;
+  /** Optional target-relative JSON report; never overwrites a file. */
+  report?: string;
+  /** Only run read-only independent checks. No app source or package-manager writes. */
+  reportOnly?: boolean;
   /** Default true: install dependencies from the lockfile first, so what tests import resolves. */
   install?: boolean;
   /** Default true: refresh the lockfile, format what was written and check a frozen install. */

@@ -356,7 +356,7 @@ function startOwned(): string[] {
  * The app's files at the paths the migration writes or TanStack Router reads as routes, and what
  * to do about them; the run stops there, before anything is written.
  */
-function startFilesTaken(app: Pick<NextApp, "dir">): {
+export function startFilesTaken(app: Pick<NextApp, "dir">): {
   taken: string[];
   why: string | null;
 } {
@@ -466,7 +466,7 @@ function otherEndingStop(candidates: readonly string[], what: string, why: strin
 export type ConventionApp = Pick<NextApp, "dir" | "configFile" | "inheritedConfigFile">;
 
 /** Re-read the actual config and disk rather than trusting the cached app inventory. */
-export function expectedConventions(app: ConventionApp, physical: string | undefined) {
+export function expectedConventions(app: ConventionApp, physical: string | undefined, guardIntegrations = true) {
   const snapshot = physical === undefined ? undefined : JSON.parse(physical) as {
     conventions: string[];
     config: { file: string; outside: boolean; link: boolean } | null;
@@ -478,7 +478,7 @@ export function expectedConventions(app: ConventionApp, physical: string | undef
   const { configFile, pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = readPageExtensions(app.dir);
   if ((snapshot && (snapshot.config?.file ?? null) !== configFile) || configFile !== (app.configFile ?? app.inheritedConfigFile ?? null))
     throw new Error("The on-disk Next.js config doesn't match the config the migration could read for this app. Nothing was written. Make the config visible and rerun");
-  if (configFile) {
+  if (guardIntegrations && configFile) {
     const source = files.read(configFile);
     const root = parse({ text: source, path: configFile, language: "tsx" }).root();
     const integration = root.findAll({ rule: { any: [{ kind: "import_statement" }, { kind: "export_statement" }, { kind: "call_expression" }] } }).find(node => {
@@ -515,8 +515,8 @@ export function expectedConventions(app: ConventionApp, physical: string | undef
   return { proxy: expected(REQUEST_BOUNDARIES, "request boundary"), hook: expected(INSTRUMENTATION, "instrumentation file"), configFile };
 }
 
-export function checkConventionSources(app: ConventionApp, physical: string | undefined) {
-  const { proxy, hook, configFile } = expectedConventions(app, physical);
+export function checkConventionSources(app: ConventionApp, physical: string | undefined, guardIntegrations = true) {
+  const { proxy, hook, configFile } = expectedConventions(app, physical, guardIntegrations);
   for (const [file, names] of [[proxy, REQUEST_BOUNDARIES], [hook, INSTRUMENTATION]] as const) {
     if (file && !conventionCandidates(app, names).includes(file))
       throw new Error(`${file}: Next.js runs this convention file but the migration cannot read it. Nothing was written`);

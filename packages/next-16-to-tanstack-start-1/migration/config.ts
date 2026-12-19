@@ -335,7 +335,7 @@ function isModuleExports(node: SgNode | null): boolean {
 }
 
 /** Unknown, including an env/identifier value, could request export. */
-function couldExport(value: SgNode | null): boolean {
+export function couldExport(value: SgNode | null): boolean {
   const literal = stringValue(value);
   if (literal !== null) return literal === "export";
   if (value?.text() === "undefined") return false;
