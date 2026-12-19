@@ -32,7 +32,7 @@ const setup = (dir: string) => {
 };
 
 test("traced local package subpaths supplement only literal assets and closed public CJS support files",()=>{
-  const scratch=fs.mkdtempSync(path.join(tmpdir(),"package-imports-"));
+  const scratch=fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()),"package-imports-"));
   try {
     const {server, packageDir, write}=setup(scratch);
     const plans=helpers.packageImportAssets(scratch,[]);
@@ -51,7 +51,7 @@ test("traced local package subpaths supplement only literal assets and closed pu
 });
 
 test("only one app-resolvable installed package scope qualifies for a conditional transitive asset map", () => {
-  const scratch = fs.mkdtempSync(path.join(tmpdir(), "package-imports-transitive-"));
+  const scratch = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()), "package-imports-transitive-"));
   try {
     const { write, server, packageDir } = setup(scratch);
     write("package.json", '{"dependencies":{"test-parent":"1","test-other":"1"}}');
@@ -84,6 +84,26 @@ test("only one app-resolvable installed package scope qualifies for a conditiona
     assert.deepEqual(helpers.packageImportAssets(scratch, []), [], "name-based SSR externalization cannot collapse two versions");
     fs.rmSync(path.join(scratch, packageDir), { recursive: true });
     assert.deepEqual(helpers.packageImportAssets(scratch, []), [], "do not externalize a copy no longer resolvable from the app");
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("paths through a symlinked temporary ancestor keep their physical package scope", () => {
+  const scratch = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir()), "package-imports-alias-"));
+  try {
+    const physical = path.join(scratch, "physical");
+    const app = path.join(physical, "app");
+    const alias = path.join(scratch, "aliased");
+    const { packageDir } = setup(app);
+    fs.symlinkSync(physical, alias, "dir");
+    const logicalApp = path.join(alias, "app");
+    const plans = helpers.packageImportAssets(logicalApp, []);
+    assert.deepEqual(plans, helpers.packageImportAssets(app, []));
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].root, fs.realpathSync(path.join(app, packageDir)));
+    helpers.copyPackageImportAssets(path.join(logicalApp, ".output/server"), plans);
+    assert.equal(fs.readFileSync(path.join(app, ".output/server", packageDir, "fonts/Font.json"), "utf8"), '{"text":"font"}');
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

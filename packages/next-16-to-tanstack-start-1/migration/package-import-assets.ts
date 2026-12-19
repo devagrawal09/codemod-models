@@ -5,7 +5,12 @@ const packageRecord = (value: unknown): Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const readPackageRecord = (file: string) => packageRecord(JSON.parse(packageFs.readFileSync(file, "utf8")));
 type PackageImportAsset = { name: string; root: string; version: string; imports: Record<string, unknown>; paths: string[] };
-function packageImportAssets(app: string, skip: readonly string[]): PackageImportAsset[] {
+function packageImportAssets(appPath: string, skip: readonly string[]): PackageImportAsset[] {
+  // Node resolves installed modules from the physical app path. Compare both
+  // with that spelling (macOS TMPDIR often starts with /var rather than /private/var).
+  // Do not canonicalize node_modules separately: a link out of this tree is
+  // still not one of the installed scopes we can safely ship.
+  const app = packageFs.realpathSync(appPath);
   const manifest = readPackageRecord(nodePath.join(app, "package.json"));
   const out: PackageImportAsset[] = [];
   const safePath = (p: string) => p.split("/").every(part => /^[*A-Za-z0-9_][\w.*-]*$/.test(part) &&
