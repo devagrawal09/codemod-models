@@ -140,3 +140,15 @@ npm run typecheck
 ```
 
 GAPS.md lists what jssg would need for this model to do more.
+
+
+### Installed public static MIME contract
+
+`NEXT_PUBLIC_MIME_PROBE` (from `@codemod-models/next-16/public-mime`) is a data-only Node probe for workflow hosts: run
+`node --input-type=module -e "$probe" "$appDepth"` from the selected app directory,
+where `appDepth` is the number of directories back to the physical migration
+root. It prints `next-send-html-js` only when the app-resolved Next 16 package has
+the recognized `serve-static` adapter and the known compiled `send` bundle
+containing `mime@1.6.0` (ignoring only the ncc entry identifier). A version string
+is not proof. It executes neither the installed package nor application code.
+No output means unverified, not that Next and the target default to the same MIME.

@@ -11,7 +11,6 @@
 //   migration/navigation.ts — Prove native link and navigation rewrites; count the cases that stay on stand-ins.
 //   migration/module-rewrites.ts — Rewrite module imports, actions, instrumentation and worker URLs.
 //   migration/content-entry.ts — Read installed content compiler entry signatures without loading them.
-//   migration/public-mime-entry.ts — Read the installed Next public MIME profile without loading Next.
 //   migration/config.ts — Translate supported Next config values and report what can't be carried across.
 //   migration/route-output.ts — Generate the route files and track which source layouts the route writer owns.
 //   migration/tests.ts — Plan router test edits and trace test imports and mocks.
@@ -54,6 +53,7 @@ import {
 import type { Marker, NextInventory } from "./migration/inspect.ts";
 import { multipleDocuments } from "./migration/multiple-documents.ts";
 import { next } from "@codemod-models/next-16";
+import { NEXT_PUBLIC_MIME_PROBE } from "@codemod-models/next-16/public-mime";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
 // Read installed peer relationships without touching the app.
 import { dependencyGraph } from "codemod/deps";
@@ -95,7 +95,6 @@ import { checkConfig, rootFormatter } from "./migration/finalize.ts";
 import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
 import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written.ts";
 import { createFile, files } from "codemod/files";
-import { NEXT_PUBLIC_MIME_PROBE } from "./migration/public-mime-entry.ts";
 import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
 import { ROUNDTRIP_PATH, ROUNDTRIP_SNAPSHOT } from "./migration/roundtrip.ts";
 import { checkReportDestination, existingNextReport, inspectNextReport, migratedNextReport, saveExplicitReport, writeNextReport } from "./migration/report.ts";

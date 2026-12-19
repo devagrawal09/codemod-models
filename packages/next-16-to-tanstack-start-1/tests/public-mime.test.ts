@@ -2,25 +2,30 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { wrapStaticHandler } from "../stand-ins/static-handler.ts";
 import { applyStaticHeaders } from "../stand-ins/next/request.ts";
-import { migrate } from "./harness.ts";
+import { fixtureApp, migrate, runFixture } from "./harness.ts";
 
 const profile = "next-send-html-js";
 
-test("static MIME uses the installed Next version, not the declared version", async () => {
-  const module = (version: string) => JSON.stringify({ name: "next", version });
-  const path = "node_modules/next/package.json";
-  const output = "src/start/static-headers-entry.ts";
-  const covered = await migrate({ [path]: module("16.4.6") });
-  assert.match(covered[output] ?? "", /filesServedElsewhere, "next-send-html-js"\);/);
-  const proxy = await migrate({
-    [path]: module("16.4.6"),
-    "proxy.ts": `import { NextResponse } from "next/server";
+const manifest = "node_modules/next/package.json";
+const probeStep = "Read the selected app's installed Next public-file MIME profile";
+
+test("even a known Next release does not enable static MIME without the installed backend", async () => {
+  for (const files of [{ [manifest]: JSON.stringify({ name: "next", version: "16.4.6" }) }, {}]) {
+    const result = await migrate(files);
+    assert.doesNotMatch(result["src/start/static-headers-entry.ts"] ?? "", /next-send-html-js/);
+  }
+});
+
+test("the verified model MIME profile is sent to the appropriate static boundary", async () => {
+  const given = { [probeStep]: { stdout: profile + "\n", stderr: "", exitCode: 0 } };
+  for (const proxy of [false, true]) {
+    const files = proxy ? { "proxy.ts": `import { NextResponse } from "next/server";
 export function proxy() { return NextResponse.next(); }
-export const config = { matcher: "/sw.js" };`,
-  });
-  assert.match(proxy["src/start/static-proxy-entry.ts"] ?? "", /filesServedElsewhere, "next-send-html-js"\);/);
-  for (const files of [{ [path]: module("16.4.99") }, {}]) {
-    assert.doesNotMatch((await migrate(files))[output] ?? "", /next-send-html-js/);
+export const config = { matcher: "/sw.js" };` } : {};
+    const result = await runFixture(fixtureApp(files), { given: given as never });
+    assert.equal(result.status, "succeeded", result.error);
+    const out = proxy ? "src/start/static-proxy-entry.ts" : "src/start/static-headers-entry.ts";
+    assert.match(result.changes[out] ?? "", /filesServedElsewhere, "next-send-html-js"\);/);
   }
 });
 

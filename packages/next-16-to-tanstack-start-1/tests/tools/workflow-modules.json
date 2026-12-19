@@ -1,5 +1,4 @@
 {
-  "public-mime-entry": ["NEXT_PUBLIC_MIME_PROBE"],
   "shared": [
     "Params", "utf8Length", "fingerprint", "FromStep", "FontOptions", "markerPath", "ROOT_PARAMS_MODULE",
     "relativeImport", "START_SRC", "STAND_INS_DIR",
