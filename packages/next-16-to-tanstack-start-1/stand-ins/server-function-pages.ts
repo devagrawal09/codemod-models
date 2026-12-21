@@ -359,8 +359,8 @@ export function serverFunctionPages(
     return wanted;
   };
 
-  // vite dev's map, kept as modules arrive instead of recomputed: on codemod-app a cold start transforms
-  // ~11,500 modules, and walking every page over the whole graph on each write took most of its CPU.
+  // vite dev's map, kept as modules arrive instead of recomputed: on a large monorepo app a cold start
+  // transforms ~11,500 modules, and walking every page over the whole graph on each write took most of its CPU.
   // A module seen for the first time, or one whose facts only grew (another environment's view of it, the
   // same text again), continues the walks of the pages that reached it; one that lost an edge, an action
   // or its route id (an edit, a deletion) makes only those pages walk again from their route file, before

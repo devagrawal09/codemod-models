@@ -75,7 +75,6 @@ Copies already downloaded stay downloaded, and a later version can't make a publ
 - **No GitHub Actions trusted publishing.** That needs a public repository whose owner matches the scope. The name is unscoped.
 - **`tools/check-models` wasn't run.** It needs a 2.1 CLI binary under `.iso/`.
 - The report still names the workflow `next-16-to-tanstack-start-1` (`report.workflow`), and the migration marker's `migratedBy` is `@codemod-models/next-16-to-tanstack-start-1`. They're identities that existing migrated apps and tests read, so they weren't renamed.
-- Some report text points at files that aren't published or only work in this repo: the `streaming-not-found` finding says to run `tests/tools/streaming-parity.mjs`, `EXTENDING.md` describes a fork of this monorepo and an internal handoff process, and `GAPS.md` links `docs/engine-bugs/…`. Workflow-kind options say `EXTENDING.md → <step> → migration/<file>.ts`, where `<step>` is a step title from `workflow.ts`, not a heading in `EXTENDING.md`.
 
 ## Known limits a reader can hit
 

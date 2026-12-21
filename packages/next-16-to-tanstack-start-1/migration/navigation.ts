@@ -349,8 +349,8 @@ function propRoutes(
 
   // The component's callers are its references (through imports, aliases and re-exports): each has
   // to render it (`<Component ...>`), so every place it is used is one of these call sites. A call
-  // graph would give the same sites, but building it for the whole repository took codemod-app's
-  // run ~180 s for this one question.
+  // graph would give the same sites, but building it for a large monorepo took
+  // ~180 s for this one question.
   const passedAlong = /^(jsx_closing_element|import_specifier|export_specifier)$/;
   const rendered = (symbols("tsx").references.get(name) ?? []).filter(
     (use) =>

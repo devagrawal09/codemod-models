@@ -17,7 +17,8 @@ export default async function Page() { await Promise.resolve(); return missing()
   const finding = output.report.issues.find(issue => issue.id === "streaming-not-found");
   assert.ok(finding);
   assert.deepEqual(finding.locations, [{ file: "app/nested/page.tsx", line: 2, route: "/nested" }]);
-  assert.match(finding.verify, /streaming-parity\.mjs both/);
+  assert.match(finding.verify, /an early missing URL and the reported route/);
+  assert.doesNotMatch(finding.verify, /tests\/tools/, "the registry package has no tests/");
   assert.ok(finding.options.some(option => option.kind === "workflow" && option.where.includes("emitServerPage")));
   assert.equal(output.report.checks.find(check => check.id === "build-and-http")?.status, "unavailable");
 

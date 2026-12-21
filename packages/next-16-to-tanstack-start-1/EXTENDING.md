@@ -1,5 +1,16 @@
 # Extending Next.js 16 → TanStack Start
 
+How to change what the workflow moves or flags. A report finding whose fix is a
+workflow change names it as `EXTENDING.md → <step> → <file> (<extension
+point>)`: `<step>` is one of the headings under [Workflow steps](#workflow-steps)
+below, and `<file>` is the module that owns the change.
+
+The registry package holds the workflow's modules (`workflow.ts`,
+`migration/*.ts`) bundled with the models they import. To change and test them,
+work in a checkout of the workflow's source repository, which also has the
+models (`packages/next/16`, the TanStack models), the tests and the fixtures
+this guide names.
+
 ## Run a fork
 
 Use Node 22+ (these checks were run with Node 24) and npm. Install from the
@@ -13,7 +24,7 @@ node --version
 npm install --ignore-scripts
 node --input-type=module -e 'console.log(import.meta.resolve("@codemod-models/migration-report"))'
 CLI="$PWD/node_modules/.bin/codemod"
-"$CLI" --version # 2.2.1 in this replay; use npx -y codemod@2.2.1 if the local binary differs
+"$CLI" --version # 2.2.0 or newer; npx -y codemod@latest also works
 WORKFLOW="$PWD/packages/next-16-to-tanstack-start-1"
 "$CLI" workflow run -w "$WORKFLOW" -t /path/to/source --param reportOnly=true
 ```
@@ -67,14 +78,53 @@ directory, run `node --test --test-name-pattern='your exact case' tests/app.test
 and keep an adjacent supported or refused control. Use a built fixture if
 bytes, request behavior, or render timing are the acceptance criteria.
 
-The entry-point header comes from `tests/tools/split-workflow.mjs` at the
-monolith cutover. On this split tree, edit the owning `migration/` module
-directly; ordinary changes do not rerun the splitter. Named callback
-orchestration still lives in `workflow.ts`. Maintain the header's one-way
-layers and run `node --test tests/workflow-layers.test.ts` from the package.
-For an actual monolithic port, use the
-[split/port instructions](README.md#developing), then compare old and new
-behavior before stacking the port.
+Edit the owning `migration/` module directly; `workflow.ts` keeps the named
+steps and their callbacks. Keep the one-way layers its header lists and run
+`node --test tests/workflow-layers.test.ts` from the package.
+
+## Workflow steps
+
+The steps that findings point at, by their titles in `workflow.ts`, with the
+module that does the work.
+
+### Check Next.js convention files before installing
+
+`migration/inspect.ts`: `expectedConventions` and `checkConventionSources`
+decide which convention files and config wrappers the workflow can read, and
+refuse the rest before anything is installed or written.
+
+### Check next/root-params imports and the root layout before writing
+
+`migration/route-plan.ts`: `planRootParams` maps `next/root-params` reads to
+the root layout that owns them, and refuses ambiguous ownership before writing.
+
+### Map each app router file to a TanStack Router route file
+
+`migration/route-plan.ts`: `planFileRoutes` decides which Start route file each
+`app/` file becomes; `migration/multiple-documents.ts` (`multipleDocuments`)
+decides whether more than one root document can move.
+
+### Rewrite each page, layout and route handler as a TanStack Router file route
+
+`migration/route-output.ts`: `fileRoutes` writes the route files;
+`emitServerPage` and the boundary emitters write the response and the UI.
+
+### Write vite.config, app.config, server.ts and router.tsx from next.config
+
+`migration/build-setup.ts` (`buildSetup`) and `migration/build-templates.ts`
+write the build and server entry files; `migration/config.ts`
+(`migrateNextConfig`) carries next.config options over and flags the ones it
+can't.
+
+### Reject an unproved static-export deployment before writing
+
+`migration/config.ts`: `couldExport` and `migrateNextConfig` decide whether an
+`output: "export"` app can move, and stop before writing when they can't.
+
+### Plan package.json: Next.js's dependencies and scripts replaced with TanStack Start's
+
+`migration/manifests.ts`: `manifestPlan` swaps the dependencies and
+`migrateScript` rewrites each script.
 
 ## Worked example: `public-static-mime-proof`
 
@@ -132,9 +182,9 @@ finding stays. For a blocking finding, assert no app files are written.
 - **Deletions:** non-stock inline initialization in an otherwise stock
   `entry.client` or other file slated for deletion. Keep it or keep the finding.
 
-**If you can't prove it exactly, keep the finding.** Dropping a series is a
+**If you can't prove it exactly, keep the finding.** Dropping a change is a
 valid outcome. Record the positive observations and negative controls
-in the handoff, not just the test names.
+with the change, not just the test names.
 
 ## Regenerate and gate
 
@@ -166,8 +216,7 @@ For route emission, stand-ins, or HTTP behavior changes, also run
 `npm run test:built -w @codemod-models/next-16-to-tanstack-start-1`
 and paired loopback checks for the affected behavior. Run
 `test:built:browser` on navigation, action or streaming changes. These checks
-are separate from `npm test`; see [Developing](README.md#developing) for
-dependencies and logs.
+are separate from `npm test`.
 
 ## Verify a streaming not-found finding
 
@@ -239,40 +288,3 @@ Use `--param app=.` for a root app. Omit both skip parameters to exercise
 normal finalization on a separate fresh source worktree; do not retry over
 the previous marker when testing changed transformation logic. A
 `reportOnly=true` check can use a separate sidecar name or no sidecar at all.
-
-## Package a local handoff
-
-Create `loop/next-start/<finding-id>` from the exact local integration head.
-Commit only the generic change, its synthetic positive/refusal cases, tests,
-and generated files. Changes spanning the workflow, `packages/next/16`,
-a second target model, `packages/migration-report`, or root workspace
-configuration belong in the same replayable series if they depend on each
-other. Stage those exact paths; do not filter `format-patch` by package.
-Run typecheck and tests in every changed package and each affected workflow
-consumer, plus CLI validation. Preserve the full patches and separate
-sanitized receipts:
-
-```sh
-# BASE is the exact integration commit; handoff-notes.md is your local review note.
-git diff --check "$BASE"..HEAD
-handoff=$(mktemp -d)
-mkdir -p "$handoff/patches"
-git rev-parse "$BASE" "$BASE^{tree}" HEAD HEAD^{tree} > "$handoff/TREES.txt"
-git format-patch --full-index --output-directory "$handoff/patches" "$BASE"..HEAD
-cp handoff-notes.md "$handoff/REPORT.md"
-# Add only the gate logs/fixtures intended for the reviewer.
-archive="$PWD/next-start-loop-handoff.zip"
-(cd "$handoff" && zip -qr "$archive" TREES.txt REPORT.md patches)
-shasum -a 256 "$archive" # sha256sum "$archive" is equivalent on Linux
-```
-
-Include the base commit/tree, patch hashes, commands and outcomes, and a short
-PR-style description: what the report showed, which guide sections you read,
-what was unclear, the supported shape and parity/refusal boundary, and any
-gates not run. A synthetic repro can accompany an upstream proposal; this
-handoff itself is local. Do not push, open a PR or include a held-out app. The
-maintainer replies **APPROVE** or **BOUNCE**. Only approved patches go on
-the local integration branch. Address a bounce on the local patch branch and
-attach a replacement series with the updated receipts; if it exposed unclear
-report or guide wording, describe that separately. Start the next branch
-from the new integration head.

@@ -152,10 +152,10 @@ const details = {
       emit: "Keep early not-found as a 404. If the shell is already committed, deliver the nested not-found boundary and its metadata without changing that status; retain the flag until both cases are proved.",
       parity: "Compare early and late not-found timing and ensure neither loses the boundary UI.",
       fixture: "A direct early 404 and an asynchronously suspended root whose nested page signals notFound.",
-      gates: ["Run node packages/next-16-to-tanstack-start-1/tests/tools/streaming-parity.mjs both", "Compare raw document status and final boundary UI on the reported route", "Verify no change to early 404"],
+      gates: ["Build an early-404 fixture and a late nested-notFound fixture with stock Next and with the migration, and compare both", "Compare raw document status and final boundary UI on the reported route", "Verify no change to early 404"],
     },
     bucket: "not-yet-supported", severity: "changes-behavior",
-    verify: "Run node packages/next-16-to-tanstack-start-1/tests/tools/streaming-parity.mjs both for the synthetic control. For the reported route, compare raw document status and final not-found UI on separate stock/migrated loopback servers using EXTENDING.md#verify-a-streaming-not-found-finding. The report itself did not boot either app.",
+    verify: "For an early missing URL and the reported route, compare raw document status and final not-found UI on separate stock/migrated loopback servers using EXTENDING.md#verify-a-streaming-not-found-finding. The report itself did not boot either app.",
   },
   "markdown-response": {
     bucket: "verify", severity: "review",
@@ -435,7 +435,7 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
     if (PUBLIC_NEXT_CONFIG_KEYS.has(key)) {
       result.done += ` Unmapped Next config key: ${key}.`;
       result.options.push(workflowOption({
-        step: "Read Next.js config and plan the Start build",
+        step: "Write vite.config, app.config, server.ts and router.tsx from next.config",
         file: "migration/config.ts",
         extensionPoint: "migrateNextConfig",
         model: "@codemod-models/next-16",
