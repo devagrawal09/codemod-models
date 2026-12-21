@@ -1701,7 +1701,9 @@ ${router().fileRouteStatement(route.id, [
         {
           name: "beforeLoad",
           value:
-            `({ params${pathField ? ", location" : ""}, matches }) => {\n    noPageNotFound(matches);\n    return ${guarded(`guardLayout({ data: { params: params as Record<string, string>${pathField} } })`)};\n  }`,
+            // The return type is written out with guardWithPageHead: inferring it needs the type of `matches`, which is
+            // every route's, this one's included, and TypeScript then can't infer the route (TS7022 on Route).
+            `({ params${pathField ? ", location" : ""}, matches })${withPageHead ? ": Promise<null>" : ""} => {\n    noPageNotFound(matches);\n    return ${guarded(`guardLayout({ data: { params: params as Record<string, string>${pathField} } })`)};\n  }`,
         } as const,
       ]
     : noPageBeforeLoad)),
