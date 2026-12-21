@@ -44,6 +44,8 @@ export interface PlannedRoute {
   notFoundTarget?: string;
   /** A layout's own loading covers its outlet (and metadata), not its render. */
   metadataPending?: string | null;
+  /** A page an intercepting route of a carried slot also serves: links to it keep next/link's stand-in, which asks the slot. */
+  intercepted?: boolean;
   /** A layout known to return a Suspense around the outlet, outside this component. */
   outletSuspenseAncestor?: boolean;
   params: ParamSource[];
@@ -57,11 +59,48 @@ export interface PlannedRoute {
   document?: string;
 }
 
+/** One URL segment of a slot page, as src/start/slots.tsx matches it: a literal, or `[id]`, `[...id]`, `[[...id]]`. */
+export type SlotSegment = string | ["param" | "splat" | "optionalSplat", string];
+
+/** A page of a parallel route slot: the slot's layout route shows it through a `<SlotOutlet>`, it isn't a route. */
+export interface PlannedSlotPage {
+  source: string;
+  /** The URL it serves, from the root; for an intercepting route (`(.)photo`), the URL it intercepts. */
+  path: SlotSegment[];
+  /** For an intercepting route: the URL of the folder its `(.)` folder is in. Navigations from there or below open it. */
+  from?: SlotSegment[];
+  /** Its params, as src/start/next/route-params.ts's ParamSpec: the name, how the matcher holds it, its segment's index in `path`. */
+  params: [string, "param" | "splat" | "optionalSplat", number][];
+  /** The nearest loading file inside the slot, and how many of `layouts` sit outside its boundary. */
+  pending: string | null;
+  layoutsOutsidePending: number;
+  /** The slot's own layouts around the page, outermost first. */
+  layouts: string[];
+}
+
+/** A parallel route slot (`@modal`) the migration carries: its pages, and the layout that takes it as a prop. */
+export interface PlannedSlot {
+  name: string;
+  /** The slot's folder: `app/(shop)/@modal`. */
+  dir: string;
+  /** The layout beside the slot's folder. */
+  layout: string;
+  /** In Next.js's matching order: a literal segment before a dynamic one, a catch-all last. */
+  pages: PlannedSlotPage[];
+  /** The slot's `default.tsx`. */
+  fallback: string | null;
+}
+
 export interface Plan {
   routes: PlannedRoute[];
   multipleDocuments?: MultipleDocuments;
-  /** Files the plan does not place, with why (parallel slots, templates...). */
+  /** Files the plan does not place, with why (parallel slots it can't carry, templates...). */
   skipped: { file: string; why: string }[];
+  /** The parallel route slots the layouts' routes render, with the intercepting routes inside them. */
+  slots?: PlannedSlot[];
+  /** What a slot the plan carries does differently, and each slot it doesn't carry, with what to do. */
+  slotFlags?: Flag[];
+  /** Intercepting routes the plan doesn't carry: the ones outside a slot, or inside a slot it doesn't carry. */
   interceptions: Flag[];
   /** A catch-all's parent URL Next.js serves with another page, left a 404 here (layouts differ). */
   fallbackFlags?: Flag[];
@@ -255,21 +294,20 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
     }
   };
 
+  const slotPlan = planSlots(app);
+  skipped.push(...slotPlan.skipped);
+  interceptions.push(...slotPlan.interceptions);
+
   for (const file of app) {
+    // A slot's files aren't routes: planSlots placed them, or listed them as skipped.
+    if (file.slot !== null) continue;
     if (file.segments.some((s) => s.kind === "intercept")) {
       const flag = {
         file: file.file,
-        why: `intercepting route for ${file.path} isn't migrated; keep or add a normal route at that URL and implement modal navigation in a page or layout`,
+        why: `intercepting route for ${file.path} isn't migrated: it isn't inside a parallel route slot (an @folder), so no layout renders it beside the page. Links to ${file.path} open that URL's own page. Move it into a slot a layout takes as a prop (@modal/${file.segments.slice(file.segments.findIndex((s) => s.kind === "intercept")).map((s) => s.raw).join("/")}) and run the migration again, or open it from a page or layout yourself`,
       };
       skipped.push(flag);
       interceptions.push(flag);
-      continue;
-    }
-    if (file.slot !== null) {
-      skipped.push({
-        file: file.file,
-        why: `parallel route slot @${file.slot}`,
-      });
       continue;
     }
     const dir = dirOf(file);
@@ -436,12 +474,197 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
       params: [],
     });
   }
+  const slotFlags = [...slotPlan.flags];
+  const pagePatterns = pageMatches.flatMap((match) => {
+    const route = routes[match.index];
+    return route ? [{ route, path: match.segments.map(slotSegment).filter((part): part is SlotSegment => part !== null) }] : [];
+  });
+  for (const slot of slotPlan.slots) {
+    for (const page of slot.pages) {
+      const served = pagePatterns.filter((entry) => patternsOverlap(entry.path, page.path));
+      // A link to a URL an intercepting route serves has to stay next/link's stand-in, which asks the slot.
+      if (page.from) for (const { route } of served) route.intercepted = true;
+      else if (!served.length && !page.path.some((part) => typeof part !== "string" && part[0] !== "param")) {
+        slotFlags.push({
+          file: page.source,
+          why: `parallel route slot @${slot.name} has a page at ${urlOfPattern(page.path)}, where the app has no page of its own: Next.js shows it over the page a link was followed from, and its 404 (or the default.tsx beside the layout) on a load. Migrated, that URL is the 404 either way: add a page at ${urlOfPattern(page.path)}, or make this an intercepting route of a URL that has one`,
+        });
+      }
+    }
+  }
   return {
     routes: routes.sort((a, b) => a.routeFile.localeCompare(b.routeFile)),
     skipped,
+    slots: slotPlan.slots,
+    slotFlags,
     interceptions,
     fallbackFlags,
   };
+}
+
+function slotSegment(segment: Segment): SlotSegment | null {
+  switch (segment.kind) {
+    case "static": return segment.name;
+    case "dynamic": return ["param", segment.name];
+    case "catchAll": return ["splat", segment.name];
+    case "optionalCatchAll": return ["optionalSplat", segment.name];
+    default: return null;
+  }
+}
+
+/** A folder name as a URL segment: the name after an interception marker can be `[id]` too. */
+function slotSegmentOfName(raw: string): SlotSegment {
+  let match: RegExpMatchArray | null;
+  if ((match = raw.match(/^\[\[\.\.\.(.+)\]\]$/))) return ["optionalSplat", match[1]!];
+  if ((match = raw.match(/^\[\.\.\.(.+)\]$/))) return ["splat", match[1]!];
+  if ((match = raw.match(/^\[(.+)\]$/))) return ["param", match[1]!];
+  return raw.replace(/^%5F/i, "_");
+}
+
+const urlOfPattern = (path: readonly SlotSegment[]) =>
+  `/${path.map((part) => typeof part === "string" ? part : part[0] === "param" ? `[${part[1]}]` : part[0] === "splat" ? `[...${part[1]}]` : `[[...${part[1]}]]`).join("/")}`;
+
+/** Whether some URL matches both patterns. */
+function patternsOverlap(a: readonly SlotSegment[], b: readonly SlotSegment[]): boolean {
+  for (let index = 0; ; index++) {
+    const left = a[index];
+    const right = b[index];
+    const rest = (part: SlotSegment | undefined) => part !== undefined && typeof part !== "string" && part[0] !== "param";
+    if (rest(left)) return right !== undefined || (left as [string, string])[0] === "optionalSplat" || rest(right);
+    if (rest(right)) return left !== undefined || (right as [string, string])[0] === "optionalSplat";
+    if (left === undefined || right === undefined) return left === right;
+    if (typeof left === "string" && typeof right === "string" && left !== right) return false;
+  }
+}
+
+/** Next.js's order among routes that match one URL: a literal segment before a dynamic one, a catch-all last. */
+function slotPageOrder(a: readonly SlotSegment[], b: readonly SlotSegment[]): number {
+  const rank = (part: SlotSegment | undefined) =>
+    part === undefined ? -1 : typeof part === "string" ? 0 : part[0] === "param" ? 1 : part[0] === "splat" ? 2 : 3;
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const order = rank(a[index]) - rank(b[index]);
+    if (order) return order;
+  }
+  return 0;
+}
+
+/**
+ * The parallel route slots the migration carries, and why it leaves the others out.
+ *
+ * A slot is carried when a layout beside its folder takes it and everything in it is a page (its own, or an
+ * intercepting route at any depth: `(.)`, `(..)`, `(..)(..)`, `(...)`), a loading file, a Client Component layout,
+ * or the `default` in its folder. The layout's route renders it (route-output.ts, src/start/slots.tsx). A slot
+ * with anything else in it is left out whole and flagged with the file that stopped it: the layout gets null
+ * for it, which shows as missing UI rather than as a page that is quietly different.
+ */
+function planSlots(app: AppRouterFile[]): { slots: PlannedSlot[]; skipped: Plan["skipped"]; flags: Flag[]; interceptions: Flag[] } {
+  const slots: PlannedSlot[] = [];
+  const skipped: Plan["skipped"] = [];
+  const flags: Flag[] = [];
+  const interceptions: Flag[] = [];
+  const folders = new Map<string, AppRouterFile[]>();
+  for (const file of app) {
+    const at = file.segments.findIndex((segment) => segment.kind === "slot");
+    if (at < 0) continue;
+    const dir = [file.routesDir, ...file.segments.slice(0, at + 1).map((segment) => segment.raw)].join("/");
+    folders.set(dir, [...(folders.get(dir) ?? []), file]);
+  }
+  for (const [dir, inside] of folders) {
+    const name = dir.slice(dir.lastIndexOf("/") + 2);
+    const parent = dir.slice(0, dir.lastIndexOf("/"));
+    const depth = inside[0]!.segments.findIndex((segment) => segment.kind === "slot") + 1;
+    const layout = app.find((file) => file.kind === "layout" && file.slot === null && dirOf(file) === parent);
+    const count = `${inside.length} file${inside.length === 1 ? "" : "s"}`;
+    const leftOut = (file: string, why: string, todo: string) => {
+      for (const entry of inside) skipped.push({ file: entry.file, why: `parallel route slot @${name}` });
+      flags.push({
+        file,
+        why: `parallel route slot @${name} isn't migrated (${count}): ${why}. Its layout gets null for it, so what the slot rendered is missing from the page. ${todo}`,
+      });
+      for (const entry of inside) {
+        if (!entry.segments.some((segment) => segment.kind === "intercept")) continue;
+        interceptions.push({
+          file: entry.file,
+          why: `intercepting route for ${entry.path} isn't migrated, because its slot @${name} isn't: links to ${entry.path} open that URL's own page`,
+        });
+      }
+    };
+    const first = inside.find((file) => file.kind === "page")?.file ?? inside[0]!.file;
+    if (!layout) {
+      leftOut(first, `no layout file in ${parent} takes it as a prop`, `Add a layout there that renders the ${name} prop and run the migration again, or render what it showed from a page or layout yourself`);
+      continue;
+    }
+    const pages: PlannedSlotPage[] = [];
+    let fallback: string | null = null;
+    let stopped: { file: string; why: string } | null = null;
+    const stop = (file: string, why: string) => { stopped ??= { file, why }; };
+    const clientLayouts = inside.filter((file) => file.kind === "layout");
+    const loadings = inside.filter((file) => file.kind === "loading");
+    for (const file of inside) {
+      const below = file.segments.slice(depth);
+      if (below.some((segment) => segment.kind === "slot")) stop(file.file, `${file.file} is in a slot inside the slot`);
+      else if (file.kind === "default") {
+        if (below.length) stop(file.file, `${file.file} is a default file below the slot's own folder, which only a slot inside the slot reads`);
+        else fallback = file.file;
+      } else if (file.kind === "layout" || file.kind === "loading") continue;
+      else if (file.kind !== "page") stop(file.file, `${file.file} is a${/^[aeiou]/.test(file.kind) ? "n" : ""} ${file.kind} file, and inside a slot only pages, default, loading and Client Component layouts are carried`);
+      else if (below.filter((segment) => segment.kind === "intercept").length > 1) stop(file.file, `${file.file} has two interception markers in its path`);
+      else {
+        const path: SlotSegment[] = [];
+        let from: SlotSegment[] | undefined;
+        let invalid = false;
+        for (const segment of file.segments) {
+          if (segment.kind === "group" || segment.kind === "slot") continue;
+          if (segment.kind !== "intercept") {
+            const part = slotSegment(segment);
+            if (part) path.push(part);
+            continue;
+          }
+          from = [...path];
+          const marker = segment.raw.slice(0, -segment.name.length);
+          const levels = marker === "(...)" ? path.length : marker === "(..)(..)" ? 2 : marker === "(..)" ? 1 : 0;
+          if (path.length < levels) invalid = true;
+          path.splice(path.length - levels, levels);
+          path.push(slotSegmentOfName(segment.name));
+        }
+        if (invalid) {
+          stop(file.file, `${file.file} goes up more URL segments than there are above it`);
+          continue;
+        }
+        const within = (other: AppRouterFile) => dirOf(file) === dirOf(other) || dirOf(file).startsWith(`${dirOf(other)}/`);
+        const layouts = clientLayouts.filter(within).sort((a, b) => a.file.length - b.file.length);
+        const pending = loadings.filter(within).sort((a, b) => b.file.length - a.file.length)[0] ?? null;
+        pages.push({
+          source: file.file,
+          path,
+          ...(from ? { from } : {}),
+          params: path.flatMap((part, index) => typeof part === "string" ? [] : [[part[1], part[0], index] as [string, "param" | "splat" | "optionalSplat", number]]),
+          pending: pending?.file ?? null,
+          layoutsOutsidePending: pending ? layouts.filter((entry) => dirOf(pending) === dirOf(entry) || dirOf(pending).startsWith(`${dirOf(entry)}/`)).length : layouts.length,
+          layouts: layouts.map((entry) => entry.file),
+        });
+      }
+    }
+    if (stopped) {
+      const { file, why } = stopped as { file: string; why: string };
+      leftOut(file, why, `Remove or move that file and run the migration again, or render what the slot showed from a page or layout yourself`);
+      continue;
+    }
+    if (!fallback) {
+      flags.push({
+        file: layout.file,
+        why: `parallel route slot @${name} has no default file: Next.js answers a load of a URL the slot doesn't serve with a 404. Migrated, the slot renders nothing there and the page shows`,
+      });
+    }
+    slots.push({
+      name,
+      dir,
+      layout: layout.file,
+      pages: pages.sort((a, b) => Number(Boolean(b.from)) - Number(Boolean(a.from)) || slotPageOrder(a.path, b.path) || a.source.localeCompare(b.source)),
+      fallback,
+    });
+  }
+  return { slots, skipped, flags, interceptions };
 }
 
 /** A planned page route and the URL segments Next.js matches it by (groups left out). */

@@ -9,6 +9,7 @@ import type {
   ParamSource,
   Plan,
   PlannedRoute,
+  PlannedSlot,
   RootParamsPlan,
 } from "./route-plan.ts";
 import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
@@ -344,20 +345,95 @@ ${router().fileRouteStatement(id, [{ name: "server", value: start().serverHandle
   return { changes, written, skipped, heads };
 }
 
+/** The route-tree file beside a layout's route that holds its slots' pages; the `-` keeps it out of the route tree. */
+const slotModuleFile = (routeFile: string) => `${routeFile.slice(0, routeFile.lastIndexOf("/"))}/-slots.tsx`;
+
+/** Whether a module is only a component that returns null: a slot's `default.tsx` that renders nothing needs no code. */
+function rendersNull(file: string): boolean {
+  const root = parse({ text: files.read(file), path: file, language: "tsx" }).root();
+  const statements = root.children().filter((node) => node.isNamed() && node.kind() !== "comment");
+  if (statements.length !== 1 || statements[0]!.kind() !== "export_statement") return false;
+  const text = statements[0]!.text().replace(/\s+/g, " ");
+  return /^export default (?:async )?function \w*\s?\(\) ?\{ return null;? \}$/.test(text) || /^export default \(\) => null;?$/.test(text);
+}
+
 /**
- * One flag per parallel route slot folder (`@modal`) the plan left out: Start has no slots, so
- * what the slot rendered needs a page or layout of its own.
+ * The slots of one layout as a table for src/start/slots.tsx: each page with the URL it serves, and a server
+ * function for a Server Component page (rendered as a page route's is, with the deferred outcome: the slot shows
+ * a redirect, a not-found or a failure where it renders, after the page under it).
  */
-function slotFlags(plan: Plan): Flag[] {
-  const folders = new Map<string, string[]>();
-  for (const { file } of plan.skipped) {
-    const folder = file.match(/^(.*?\/@[^/]+)\//)?.[1];
-    if (folder) folders.set(folder, [...(folders.get(folder) ?? []), file]);
-  }
-  return [...folders].map(([folder, inside]) => ({
-    file: inside.find((f) => /\/page\.[jt]sx?$/.test(f)) ?? inside[0]!,
-    why: `parallel route slot ${folder.split("/").at(-1)} isn't migrated (${inside.length} file${inside.length === 1 ? "" : "s"}); Start has no slots, so render it from a page or layout`,
-  }));
+function emitSlotModule(file: string, slots: readonly PlannedSlot[], ctx: EmitContext, pendingOf: (file: string | null) => string | null): string {
+  const imports = new Imports();
+  const route = { routeFile: file } as PlannedRoute;
+  const use = importing(imports, ctx, route);
+  imports.add(ctx.support(file, "slots"), "type Slot", "type SlotData");
+  const declarations: string[] = [];
+  const components = new Map<string, string>();
+  const component = (source: string, prefix: string) => {
+    const found = components.get(source);
+    if (found) return found;
+    const name = `${prefix}${components.size}`;
+    components.set(source, name);
+    imports.addDefault(name, relativeImport(file, source));
+    return name;
+  };
+  let loaders = 0;
+  /** `load` for a Server Component, `component` for a Client Component. */
+  const view = (source: string): { field: string; search: boolean } => {
+    const facts = ctx.facts(source);
+    const wanted = facts.component.props;
+    const search = facts.component.takesProps && (wanted === null || wanted.includes("searchParams"));
+    const name = component(source, "Page");
+    if (facts.client) return { field: `component: ${name}`, search };
+    const load = `load${loaders++}`;
+    const props = `({ params: ${use.syncable()}(data.params), searchParams: ${use.syncable()}(data.search) } as unknown as ${name}Props)`;
+    const called = mayBeAsync(facts) || facts.component.returnsNothing || facts.guards;
+    const call = called
+      ? `await ${use.settle()}(${name}(${facts.component.takesProps ? props : ""}))`
+      : facts.component.takesProps ? `<${name} {...${props}} />` : `<${name} />`;
+    imports.add(START_MODULES.start, "createServerFn");
+    imports.add(START_MODULES.rsc, "renderServerComponent");
+    imports.add(ctx.support(file, "route-work"), "finishBlockingFlight", "recoverRouteWork");
+    if (facts.component.takesProps)
+      declarations.push(`type ${name}Props = Parameters<typeof import(${JSON.stringify(relativeImport(file, source))})["default"]> extends [infer P, ...unknown[]] ? P : never;`);
+    declarations.push(`const ${load} = ${serverFn({
+      method: "GET",
+      validator: "(data: SlotData) => data",
+      handler: `async (${facts.component.takesProps ? "{ data }" : ""}) => recoverRouteWork(async () => {
+    const page = ${call};
+    return { page: await finishBlockingFlight(() => renderServerComponent(page ?? null)) };
+  }, true)`,
+    })};`);
+    return { field: `load: (data: SlotData) => ${load}({ data })`, search };
+  };
+  const tables = slots.map((slot) => {
+    const pages = slot.pages.map((page) => {
+      const shown = view(page.source);
+      const pending = pendingOf(page.pending);
+      return `    {
+      path: ${JSON.stringify(page.path)},
+      params: ${JSON.stringify(page.params)},${page.from ? `\n      from: ${JSON.stringify(page.from)},` : ""}${shown.search ? "\n      search: true," : ""}
+      ${shown.field},${page.layouts.length ? `\n      layouts: [${page.layouts.map((layout) => component(layout, "Layout")).join(", ")}],` : ""}${pending ? `\n      pending: ${component(pending, "Pending")},\n      layoutsOutsidePending: ${page.layoutsOutsidePending},` : ""}
+    },`;
+    });
+    const fallback = slot.fallback && !rendersNull(slot.fallback) ? `{ ${view(slot.fallback).field} }` : "null";
+    return `  // ${slot.dir}
+  ${JSON.stringify(slot.name)}: {
+    pages: [
+${pages.join("\n")}
+    ],
+    fallback: ${fallback},
+  },`;
+  });
+  const body = `
+${declarations.join("\n\n")}
+
+/** The parallel route slots of ${slots[0]!.layout}: its route gives the layout a <SlotOutlet> for each (src/start/slots.tsx). */
+export const slots = {
+${tables.join("\n")}
+} satisfies Record<string, Slot>;
+`;
+  return `// Written by the Next.js to TanStack Start codemod.\n${imports.text(body)}\n${body}`;
 }
 
 /** What the Next.js model read of the app's routes: `getRouteModules()`, `getParallelSlots()`, `getMetadataFiles()`, `getImageFiles()` and `getFonts()`. */
@@ -424,13 +500,37 @@ export function fileRoutes(
   const slots = (layoutFile: string) => [
     ...(inventory.parallelSlots[layoutFile] ?? []),
   ];
+  // The slots each layout's route renders. One the plan carries can still stop here, on what only the modules show.
+  const carriedSlots = new Map<string, PlannedSlot[]>();
+  const slotStops: Flag[] = [];
+  const slotSkips: { file: string; why: string }[] = [];
+  for (const slot of (planned as Plan).slots ?? []) {
+    const inside = [...new Set([...slot.pages.flatMap((page) => [page.source, ...page.layouts, ...(page.pending ? [page.pending] : [])]), ...(slot.fallback ? [slot.fallback] : [])])];
+    const serverLayout = slot.pages.flatMap((page) => page.layouts).find((layout) => !facts(layout).client);
+    const stop = rootParams
+      ? { file: slot.layout, why: "the app reads next/root-params, which a slot's pages aren't given", todo: "Render what the slot showed from a page or layout yourself" }
+      : serverLayout
+        ? { file: serverLayout, why: `${serverLayout} is a Server Component layout inside the slot, and only Client Component layouts ("use client") are carried there`, todo: "Make it a Client Component or move what it renders into the slot's pages, and run the migration again" }
+        : null;
+    if (!stop) {
+      carriedSlots.set(slot.layout, [...(carriedSlots.get(slot.layout) ?? []), slot]);
+      for (const page of slot.pages) {
+        const module = facts(page.source);
+        if (module.metadata !== "none" || module.viewport !== "none")
+          slotStops.push({ file: page.source, why: `parallel route slot @${slot.name}: this page's metadata isn't applied. Next.js merges a slot page's metadata into the document's; migrated, the title and tags are the ones of the page under the slot. Set them from that page if they matter` });
+      }
+      continue;
+    }
+    slotStops.push({ file: stop.file, why: `parallel route slot @${slot.name} isn't migrated (${inside.length} file${inside.length === 1 ? "" : "s"}): ${stop.why}. Its layout gets null for it, so what the slot rendered is missing from the page. ${stop.todo}` });
+    for (const file of inside) slotSkips.push({ file, why: `parallel route slot @${slot.name}` });
+  }
   const standIn = (from: string, module: string) =>
     relativeImport(from, inApp(app, `${STAND_INS_DIR}/${module}.ts`));
   const images = imageRouteFiles(inventory.imageFiles as ImageFile[], app, plan);
   const changes: CommitChange[] = [];
   const written: string[] = [];
-  const skipped = [...plan.skipped];
-  const flags = [...slotFlags(plan), ...plan.interceptions, ...(plan.fallbackFlags ?? []), ...pagesApiFlags(pagesApi)];
+  const skipped = [...plan.skipped, ...slotSkips];
+  const flags = [...(plan.slotFlags ?? []), ...slotStops, ...plan.interceptions, ...(plan.fallbackFlags ?? []), ...pagesApiFlags(pagesApi)];
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
   let documentLayout: string | null = null;
@@ -602,6 +702,14 @@ ${cases}
       const document = route.document
         ? { layout: parse({ text: files.read(route.document), path: route.document }).root(), source: route.document }
         : undefined;
+      // The root layout's own slots: its route renders them. A root under a segment stays a layout route, which does.
+      const rootSlots = route.nestedRoot ? [] : carriedSlots.get(route.source) ?? [];
+      if (rootSlots.length) {
+        changes.push(createFile(
+          slotModuleFile(route.routeFile),
+          emitSlotModule(slotModuleFile(route.routeFile), rootSlots, { facts, support: standIn, slots }, (file) => browserBoundary(file, "loading", route.id)),
+        ));
+      }
       const root = migrateRoot(
         layout,
         route,
@@ -612,6 +720,7 @@ ${cases}
         document,
         documentAttributes,
         resolveBody,
+        rootSlots.map((slot) => slot.name),
       );
       flags.push(...root.flagged);
       const codeOf = (file: string) =>
@@ -636,6 +745,13 @@ ${cases}
       }
       continue;
     }
+    const routeSlots = route.kind === "layout" && facts(route.source).component.takesProps ? carriedSlots.get(route.source) ?? [] : [];
+    if (routeSlots.length) {
+      changes.push(createFile(
+        slotModuleFile(route.routeFile),
+        emitSlotModule(slotModuleFile(route.routeFile), routeSlots, { facts, support: standIn, slots }, (file) => browserBoundary(file, "loading", route.id)),
+      ));
+    }
     changes.push(
       createFile(
         route.routeFile,
@@ -643,6 +759,7 @@ ${cases}
           facts,
           support: standIn,
           slots,
+          carriedSlots: routeSlots.map((slot) => slot.name),
           fileImages: images.heads.get(route.routeFile),
           serverNotFound,
           guardBoundary: guardBoundaries.has(route.id),
@@ -833,6 +950,8 @@ interface EmitContext {
   support: (fromFile: string, module: string) => string;
   /** Parallel-route slots next to a layout (`@modal` folders), by name. */
   slots: (layoutFile: string) => string[];
+  /** The ones of them this layout's route renders, from the `-slots.tsx` beside it; the layout gets null for the rest. */
+  carriedSlots?: readonly string[];
   /** The route's image metadata files (opengraph-image.tsx), as metadataToHead()'s third argument. */
   fileImages?: string;
   rootParamNames?: readonly string[];
@@ -1356,6 +1475,27 @@ function clientImageHead(route: PlannedRoute, imports: Imports, ctx: EmitContext
   }];
 }
 
+/** What a layout gets for a slot prop: the outlet for a slot its route renders, else null. */
+function slotOutlet(slot: string, route: PlannedRoute, ctx: EmitContext): string {
+  return ctx.carriedSlots?.includes(slot)
+    ? `<SlotOutlet slot={slots[${JSON.stringify(slot)}]} route=${JSON.stringify(route.id)} name=${JSON.stringify(slot)} />`
+    : "null";
+}
+
+function slotImports(imports: Imports, route: PlannedRoute, ctx: EmitContext): void {
+  imports.add(ctx.support(route.routeFile, "slots"), "SlotOutlet", "startSlots");
+  imports.add("./-slots", "slots");
+}
+
+/** The slot props of a server layout's composite: the outlets, as the functions the composite calls. */
+function slotOutlets(carried: readonly string[], route: PlannedRoute): string {
+  return `const slotOutlets = {
+${carried.map((slot) => `  ${JSON.stringify(slot)}: () => <SlotOutlet slot={slots[${JSON.stringify(slot)}]} route=${JSON.stringify(route.id)} name=${JSON.stringify(slot)} />,`).join("\n")}
+};
+
+`;
+}
+
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
@@ -1370,7 +1510,15 @@ function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   if (facts.component.takesProps) {
     component = "RouteComponent";
     imports.add("react", "useMemo");
-    const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
+    const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: ${slotOutlet(slot, route, ctx)}`);
+    if (ctx.carriedSlots?.length) {
+      slotImports(imports, route, ctx);
+      // A client layout has no server loader of its own: this one only starts its slots' pages, once, as a layout's does.
+      options.push(
+        { name: "loader", value: "({ location }) => ({ nextToStartSlots: startSlots(slots, location) })" },
+        { name: "staleTime", value: "Infinity" },
+      );
+    }
     const props = nextProps(facts, route, importing(imports, ctx, route), ["children: <Outlet />", ...slotFields]);
     const readsParams = props.text.includes("data.params");
     const readsPath = props.text.includes("data.path");
@@ -1403,13 +1551,17 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
   );
   imports.addDefault("Layout", source);
   const slotFields = ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: null`);
+  const carried = facts.component.takesProps ? ctx.carriedSlots ?? [] : [];
+  if (carried.length) slotImports(imports, route, ctx);
+  // The composite gives each carried slot as a function prop: the route's component passes the outlet for it.
+  const compositeProps = `{ children?: ReactNode }${carried.length ? ` & Record<${carried.map((slot) => JSON.stringify(slot)).join(" | ")}, () => ReactNode>` : ""}`;
   const guardProps = nextProps(facts, route, importing(imports, ctx, route), [
     "children: null",
     ...slotFields,
   ]);
   const renderProps = nextProps(facts, route, importing(imports, ctx, route), [
     "children: props.children",
-    ...slotFields,
+    ...ctx.slots(route.source).map((slot) => `${JSON.stringify(slot)}: ${carried.includes(slot) ? `props[${JSON.stringify(slot)}]()` : "null"}`),
   ]);
   const pending = Boolean(route.pending);
   const streamBoundary = pending || Boolean(route.outletSuspenseAncestor);
@@ -1450,7 +1602,7 @@ function emitServerLayout(route: PlannedRoute, ctx: EmitContext): string {
           error.data = { notFoundHead: value.head };
         } catch { /* Metadata failure does not change the original 404. */ }` : "";
   const pathField = readsSegments(route) ? ", path: location.pathname" : "";
-  const loaderArgs = pathField ? "({ params, location })" : "({ params })";
+  const loaderArgs = pathField || carried.length ? "({ params, location })" : "({ params })";
   const guardBody = facts.guards
     ? `
     try {
@@ -1480,12 +1632,12 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: rende
   const layoutCall = `Layout(${facts.component.takesProps ? renderProps.text : ""})`;
   const useOutletFallback = explicitOutlet && facts.component.takesProps;
   const renderLayout = useOutletFallback
-    ? `async (props: { children?: ReactNode }) => {
+    ? `async (props: ${compositeProps}) => {
       const outlet = props.children;
       const layout = await ${layoutCall.replace("children: props.children", "children: outlet")};
       return metadataResult.ok === false && metadataResult.failure.blocked ? metadataOutletFallback(layout, outlet) : layout;
     }`
-    : `${facts.component.takesProps ? "(props: { children?: ReactNode })" : "()"} => ${layoutCall}`;
+    : `${facts.component.takesProps ? `(props: ${compositeProps})` : "()"} => ${layoutCall}`;
   const value = `({
     layout: await finishBlockingFlight(() => createCompositeComponent(${renderLayout})),${head.returned.map((r) => `\n    ${r},`).join("")}
   })`;
@@ -1493,7 +1645,7 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: rende
   const loadBody = streamBoundary ? `recoverRouteWork(${work}, ${deferred}, ${JSON.stringify(route.notFoundTarget)})`
     : `blockingRouteWork(${work}, ${JSON.stringify(route.notFoundTarget)})`;
   const metadataOutlet = fallback && !pending ? `<${fallback} />` : explicitOutlet && !pending ? "null" : "<Outlet />";
-  const render = useOutletFallback ? `(
+  const plainRender = useOutletFallback ? `(
     <>
       <CompositeComponent src={data.layout}>
         {data.metadataFailure?.blocked ? null : <Outlet />}
@@ -1507,6 +1659,8 @@ const guardLayout = ${serverFn({ method: "GET", validator: input, handler: rende
         : <Outlet />}` : "<Outlet />"}
     </CompositeComponent>
   )`;
+  const outlets = carried.length ? " {...slotOutlets}" : "";
+  const render = outlets ? plainRender.replaceAll("<CompositeComponent src={", `<CompositeComponent${outlets} src={`) : plainRender;
   const renderResult = streamBoundary || head.metadataResult ? `${failureView(route, imports, ctx)}
 function RenderLayoutResult({ result }: { result: Awaited<ReturnType<typeof loadLayout>> }) {
   ${streamBoundary ? `if (result.ok === false) return <DeferredRouteResult failure={result.failure} error={(digest) => <PageFailure digest={digest} />}${route.notFound ? " missing={<NotFound />}" : ""} />;` : ""}
@@ -1551,7 +1705,10 @@ ${router().fileRouteStatement(route.id, [
     : noPageBeforeLoad)),
   {
     name: "loader",
-    value: `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`,
+    value: !carried.length ? `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`
+      // The slots' pages start with the layout, as Next.js renders them with it; each streams on its own.
+      : deferred ? `${loaderArgs} => ({ result: ${load}, nextToStartSlots: startSlots(slots, location) })`
+      : `async ${loaderArgs} => {\n    const nextToStartSlots = startSlots(slots, location);\n    return { ...(await ${load}), nextToStartSlots };\n  }`,
   },
   {
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
@@ -1562,7 +1719,7 @@ ${router().fileRouteStatement(route.id, [
   ...options,
   { name: "component", value: "RouteComponent" },
 ])}
-function RouteComponent() {
+${carried.length ? slotOutlets(carried, route) : ""}function RouteComponent() {
   ${deferred ? `return ${deferredView(pending, "RenderLayoutResult")};`
     : renderResult ? "return <RenderLayoutResult result={Route.useLoaderData()} />;"
     : `return ${render};`}
@@ -1694,6 +1851,8 @@ function migrateRoot(
   document?: { layout: SgNode; source: string },
   attributes?: { slice: DocumentSlice | null; why: string | null },
   resolveBody?: (source: string, name: string) => SgNode | null,
+  /** The slots beside the root layout that its route renders, from src/routes/-slots.tsx. */
+  carried: readonly string[] = [],
 ): RootParts {
   const edits: CommitChange[] = [];
   // The file that renders <html> and <body>: the root layout, or the one layout below it that does.
@@ -1906,16 +2065,19 @@ import RootLayout${named.length ? `, { ${named.join(", ")} }` : ""} from ${JSON.
 ${notFound}import { DEFAULT_VIEWPORT, metadataToHead, routeHead } from ${JSON.stringify(support(route.routeFile, "metadata"))};
 import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
 import { blockingRouteWork, ${ownSlice ? "documentAttributesWork, " : ""}finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
-${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
+${carried.length ? `import { SlotOutlet, startSlots } from ${JSON.stringify(support(route.routeFile, "slots"))};\nimport { slots } from "./-slots";\n` : ""}${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
 ${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
-const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRouteWork(async () => ({\n  layout: await finishBlockingFlight(() => createCompositeComponent((props: { children?: ReactNode }) => RootLayout({ children: props.children }))),${returned.map((r) => `\n  ${r},`).join("")}\n}))` })};
+const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRouteWork(async () => ({\n  layout: await finishBlockingFlight(() => createCompositeComponent((props: { children?: ReactNode }${carried.length ? ` & Record<${carried.map((slot) => JSON.stringify(slot)).join(" | ")}, () => ReactNode>` : ""}) => RootLayout({ children: props.children${carried.map((slot) => `, ${JSON.stringify(slot)}: props[${JSON.stringify(slot)}]()`).join("")} }))),${returned.map((r) => `\n  ${r},`).join("")}\n}))` })};
 ${ownSlice ? `
 // The <html> and <body> attributes the root layout computes as it renders.
 const loadDocumentAttributes = ${serverFn({ method: "GET", handler: `async () => documentAttributesWork(() => ${DOCUMENT_ATTRIBUTES}(${ownSlice.takesProps ? "{ children: null }" : ""}))` })};
 ` : ""}
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumentAttributes() }),\n" : ""}  loader: () => loadRoot(),
+${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumentAttributes() }),\n" : ""}  loader: ${carried.length
+    // The slots' pages start with the layout, as Next.js renders them with it; each streams on its own.
+    ? "async ({ location }) => {\n    const nextToStartSlots = startSlots(slots, location);\n    return { ...(await loadRoot()), nextToStartSlots };\n  }"
+    : "() => loadRoot()"},
   staleTime: Infinity,
   head: ({ loaderData, matches, match }) => {
     // routeHead adds a layout guard's metadata when its notFound() shows here.
@@ -1952,9 +2114,9 @@ ${slice ? "  const documentAttributes = useMatches({ select: documentAttributesO
   );
 }
 
-function RootComponent() {
+${carried.length ? slotOutlets(carried, route) : ""}function RootComponent() {
   return (
-    <CompositeComponent src={Route.useLoaderData().layout}>
+    <CompositeComponent${carried.length ? " {...slotOutlets}" : ""} src={Route.useLoaderData().layout}>
       <Outlet />
     </CompositeComponent>
   );

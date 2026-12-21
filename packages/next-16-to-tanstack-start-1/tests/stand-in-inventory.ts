@@ -63,6 +63,7 @@ export const infrastructure = {
   "server-function-pages-runtime.ts": ["nitro", "default"],
   "settle.ts": ["rsc", "settle"],
   "shallow-history.ts": ["browser", "shallowBrowserHistory shallowPageAnchor refreshVisiblePage"],
+  "slots.tsx": ["rsc", "interceptedHref startSlots useSlotParams interceptedNavigation SlotOutlet"],
   "static-headers-dev.ts": ["config", "applyToHead installDevPublicRange withPublicHeaders staticHeadersDev"],
   "static-handler.ts": ["config/nitro", "isByteRangeRequest nextRangePlan rangeNotSatisfiableAnswer rangeNotSatisfiable withNextRange wrapStaticHandler installStaticHeaders applyNextStaticMime"],
   "static-headers.ts": ["nitro", "default"],

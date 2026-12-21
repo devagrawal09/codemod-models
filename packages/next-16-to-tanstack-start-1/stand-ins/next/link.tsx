@@ -5,6 +5,7 @@ import type { AnchorHTMLAttributes, MouseEvent, Ref } from "react";
 import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 
 import { parseSearch } from "../search";
+import { interceptedNavigation } from "../slots";
 
 type Query = string | Record<string, string | number | boolean | readonly (string | number | boolean)[] | null | undefined>;
 export interface UrlObject {
@@ -65,8 +66,16 @@ export default function Link({ href, replace, scroll, prefetch, ref, onNavigate,
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
     // Next.js calls onNavigate only for a plain left click that the app navigates itself.
-    if (!onNavigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    onNavigate({ preventDefault: () => event.preventDefault() });
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    onNavigate?.({ preventDefault: () => event.preventDefault() });
+    const anchorTarget = event.currentTarget.target;
+    if (event.defaultPrevented || (anchorTarget && anchorTarget !== "_self")) return;
+    // A URL an intercepting route of a mounted slot serves from here opens in that slot (src/start/slots.tsx);
+    // the anchor's href stays the URL, so a new tab or a reload is its own page.
+    const intercepted = interceptedNavigation(router, target);
+    if (!intercepted) return;
+    event.preventDefault();
+    void router.navigate({ ...intercepted, ...(replace === undefined ? {} : { replace }), ...(scroll === undefined ? {} : { resetScroll: scroll }) } as never);
   };
   const [beforeHash, hash] = target.split("#", 2) as [string, string | undefined];
   const [pathname, searchStr = ""] = beforeHash.split("?", 2) as [string, string | undefined];

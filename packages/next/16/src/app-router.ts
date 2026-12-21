@@ -125,7 +125,7 @@ function resolveRelative(from: string, specifier: string): string | null {
   return null;
 }
 
-const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-found"];
+const RENDERED_KINDS = ["page", "layout", "route", "loading", "error", "not-found", "default"];
 
 /** Classify runtime packages without executing their entries, even on a lockfile-only run. */
 function boundaryPackages(app: AppRouterApp, flags: Flag[]) {

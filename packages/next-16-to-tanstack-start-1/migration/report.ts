@@ -209,7 +209,7 @@ const details = {
     workflowChange: {
       step: "Map each app router file to a TanStack Router route file",
       file: "migration/route-plan.ts",
-      extensionPoint: "planFileRoutes for source-to-target ownership; emit only proved layouts and fallbacks via migration/route-output.ts fileRoutes",
+      extensionPoint: "planFileRoutes for source-to-target ownership (planSlots for a parallel route slot and its intercepting routes); emit only proved layouts and fallbacks via migration/route-output.ts fileRoutes (emitSlotModule for a slot)",
       model: "@codemod-models/next-16",
       fact: "AppRouterFile.segments and slot",
       recognize: "The reported Next route convention's exact matching and render semantics.",
@@ -220,6 +220,33 @@ const details = {
     },
     bucket: "not-yet-supported", severity: "changes-behavior",
     verify: "Request affected URLs and check interception, fallthrough, status and visible UI.",
+  },
+  "parallel-slot-skipped": {
+    workflowChange: {
+      step: "Map each app router file to a TanStack Router route file",
+      file: "migration/route-plan.ts",
+      extensionPoint: "planSlots (which slots are carried, and why one is left out); migration/route-output.ts emitSlotModule and the layout emitters; stand-ins/slots.tsx renders the slot",
+      model: "@codemod-models/next-16",
+      fact: "AppRouterFile.segments and slot",
+      recognize: "The file inside the slot that the plan doesn't carry, and what Next.js renders for it on a load, a navigation, Back and Forward.",
+      emit: "The slot's pages in the layout route's -slots.tsx table, once the outlet shows the same thing at every step.",
+      parity: "A slot is carried whole or left out whole; a slot that is partly carried would be quietly different.",
+      fixture: "tests/tools/parallel-slots-fixture.mjs with the new file in a slot.",
+      gates: ["Add steps to tests/tools/parallel-slots-parity.mjs that hold on Next.js first", "Keep a left-out control in tests/parallel-slots.test.ts"],
+    },
+    bucket: "not-yet-supported", severity: "changes-behavior",
+    appChange: "The layout gets null for this slot, so what the slot rendered is missing from every page under the layout. Give the slot a shape the workflow carries and run it again: a layout beside the @folder that takes the slot as a prop, and inside the slot only pages (its own, or intercepting routes), a default, loading files and Client Component layouts. Otherwise render what the slot showed from a page or layout. The run's flagged list names the file that stopped it.",
+    verify: "Open a page under the layout on both apps: the slot's content is on the original and missing on the migrated one.",
+  },
+  "intercepting-route-skipped": {
+    bucket: "not-yet-supported", severity: "changes-behavior",
+    appChange: "Links to the intercepted URL open that URL's own page, not the intercepting one over the current page. An intercepting route is carried inside a parallel route slot a layout takes as a prop (app/@modal/(.)photo/[id]/page.tsx with a default beside it): move it there and run the workflow again, or open that view from a page or layout.",
+    verify: "Follow a link to the intercepted URL on both apps, then reload: the original shows the intercepting page first and the URL's own page after the reload.",
+  },
+  "parallel-slot-difference": {
+    bucket: "verify", severity: "review",
+    appChange: "The slot is carried, with one difference the run's flagged list spells out: a slot with no default renders nothing where Next.js answered 404 (add a default file), a slot page at a URL no page of the app serves is the 404 (add a page at that URL), and a slot page's metadata isn't merged into the document's (set it from the page under the slot).",
+    verify: "Load and navigate to the listed slot page's URL on both apps and compare the status, the title and what the slot shows.",
   },
   "next-config-option": {
     bucket: "verify", severity: "review",
@@ -308,6 +335,9 @@ const observed: Record<Kind, string> = {
 
   "plugin-served-routes": "A config wrapper's endpoints are now served by its package's Vite plugin through Nitro, ahead of src/server.ts: next.config headers() reach them, but proxy.ts, redirects(), rewrites() and Next's route-handler method answers (405, automatic OPTIONS) do not.",
   "route-skipped": "The source route convention was not carried in the plan.",
+  "parallel-slot-skipped": "A parallel route slot (an @folder) was left out whole: its layout gets null for it.",
+  "intercepting-route-skipped": "An intercepting route was left out: links to the URL it intercepts open that URL's own page.",
+  "parallel-slot-difference": "A parallel route slot was carried with one difference from Next.js.",
   "next-config-option": "A source config value or wrapper was left unmapped or unverified.",
   "standalone-launcher": "A launcher may reference Next's generated standalone entry.",
   "public-static-mime-proof": "The source static MIME contract was not established for these public HTML/JavaScript files. An applied migration without this proof uses the target's default MIME behavior here.",
@@ -358,6 +388,10 @@ function issue(id: Kind, locations: readonly Location[], done: string, status: "
 }
 
 function reportKind(text: string, file = ""): Kind {
+  // route-plan.ts planSlots and route-output.ts fileRoutes start every slot flag with these.
+  if (/^parallel route slot @\S+ isn't migrated/.test(text)) return "parallel-slot-skipped";
+  if (text.startsWith("intercepting route for ")) return "intercepting-route-skipped";
+  if (text.startsWith("parallel route slot @")) return "parallel-slot-difference";
   if (text.startsWith("Start can await dynamic head or layout guards")) return "metadata-flush-timing";
   if (text.startsWith("server actions here are part of ")) return "server-action-proxy-scope";
   if (text.startsWith("inline server action") || /only async functions can be server actions/.test(text)) return "server-action-boundary";
@@ -588,6 +622,10 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
           for (const { file } of plan.skipped) {
             const route = routeFiles.find(candidate => candidate.file === file)?.path;
             add("route-skipped", [{ file, ...(route ? { route: basePath + route } : {}) }]);
+          }
+          for (const { file, why } of [...(plan.slotFlags ?? []), ...plan.interceptions]) {
+            const route = routeFiles.find(candidate => candidate.file === file)?.path;
+            add(reportKind(why, file), [{ file, ...(route ? { route: basePath + route } : {}) }]);
           }
           checked("root-params", () => planRootParams(full.sources, plan, routeFiles), "root-params", at);
         } else checks.push({ id: "root-params", status: "unavailable", reason: "No proved route plan." });
