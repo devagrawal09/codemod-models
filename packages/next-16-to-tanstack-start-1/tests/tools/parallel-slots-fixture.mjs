@@ -3,6 +3,8 @@
 //   @modal   default + `(.)items/[id]` (an intercepting route, a server page) + `[...rest]` returning null
 //   @drawer  default + a client layout + `compose` with a loading file: a slot page of its own, at a URL
 //            the main tree serves too (no interception)
+//            + `(.)reports/new` with a loading file that can close (Escape, a button): a page that renders at
+//            once and passes a promise for slow data to a Client Component, or waits first with `?wait=`
 //   @panel   (beside a client layout one level down) default + `(..)notes/[id]`, a client page, no catch-all
 // and one beside the root layout:
 //   @toast   a default that renders something + `items`, a page of its own
@@ -65,6 +67,8 @@ export function List() {
       <Link id="open-2" href="/items/2" prefetch={false}>Item 2</Link>
       <Link id="open-note" href="/notes/7" prefetch={false}>Note 7</Link>
       <Link id="open-compose" href="/compose" prefetch={false}>Compose</Link>
+      <Link id="open-report" href="/reports/new">New report</Link>
+      <Link id="open-slow-report" href="/reports/new?wait=2500" prefetch={false}>New report, slowly</Link>
     </section>
   );
 }
@@ -98,6 +102,52 @@ export default async function ItemModal({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   return <Dialog kind="modal" id={id} next={"/items/" + (Number(id) + 1)} />;
 }
+`,
+  // A dialog whose own UI can close it, used by the loading file and by the page: Escape and a button, both
+  // router.back(). `Report` shows at once and reads slow data from a promise the server page passed.
+  "components/report.tsx": `"use client";
+import { Suspense, use, useEffect } from "react";
+import { useRouter } from "next/navigation";
+export function Closer({ id }: { id: string }) {
+  const router = useRouter();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") router.back(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
+  return <button id={id + "-close"} onClick={() => router.back()}>Close</button>;
+}
+function Late({ data }: { data: Promise<string> }) {
+  return <span id="report-late">{use(data)}</span>;
+}
+export function Report({ data }: { data: Promise<string> }) {
+  return (
+    <div role="dialog" id="report" data-id="new">
+      <Closer id="report" />
+      <Suspense fallback={<span id="report-waiting">waiting</span>}><Late data={data} /></Suspense>
+    </div>
+  );
+}
+`,
+  "app/(shop)/@modal/(.)reports/new/loading.tsx": `import { Closer } from "../../../../../components/report";
+export default function ReportLoading() { return <div id="report-loading"><Closer id="report-loading" /></div>; }
+`,
+  "app/(shop)/@modal/(.)reports/new/page.tsx": `import { Report } from "../../../../../components/report";
+export default async function NewReport({ searchParams }: { searchParams: Promise<{ wait?: string }> }) {
+  const { wait } = await searchParams;
+  if (wait) await new Promise((done) => setTimeout(done, Number(wait)));
+  const data = new Promise<string>((done) => setTimeout(() => done("late"), 2000));
+  return <Report data={data} />;
+}
+`,
+  // A page that is slow to render, with the same list: the dialog over it doesn't wait for it.
+  "app/(shop)/slow/page.tsx": `import { List } from "../../../components/list";
+export default async function Slow() {
+  await new Promise((done) => setTimeout(done, 1500));
+  return <List />;
+}
+`,
+  "app/(shop)/reports/new/page.tsx": `export default function FullReport() { return <article id="full-report">New report, the full page</article>; }
 `,
   "app/(shop)/@drawer/default.tsx": `export default function DrawerDefault() { return <span id="drawer-default">no drawer</span>; }
 `,

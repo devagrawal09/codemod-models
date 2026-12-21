@@ -41,6 +41,22 @@ const expected = {
   "modal: back after the refresh is the list": { path: "/items", list: "new", draft: "", modal: null, full: null, hooks: null },
   "modal: forward after the refresh is the full page": { path: "/items/2", list: null, draft: null, modal: null, full: "2", hooks: null },
   "modal: a hard load is the full page": { path: "/items/1", list: null, draft: null, modal: null, full: "1", hooks: null },
+  // An intercepting route with a loading file. Its page renders at once and hands slow data to a Client Component
+  // as a promise: the dialog shows before that data (`early`), then the data. With `?wait=` the page itself is
+  // slow, and the loading file's own Escape, button and the browser's Back close it before the page arrives;
+  // the page arriving later doesn't reopen it.
+  // The page is there in a few ms: its loading file never shows, and nothing holds the dialog back (the slot
+  // once showed the loading file first, and React then kept the dialog for 300 ms after it).
+  "report: the dialog shows before its slow data": { path: "/reports/new", report: "new", early: true, loadingShown: false, quick: true },
+  "report: then its slow data": { path: "/reports/new", report: "new", late: true },
+  "report: Escape closes it": { path: "/items", list: "same", draft: "kept", report: null, loading: false },
+  "report: Escape while its page loads closes it": { path: "/items", list: "same", draft: "kept", report: null, loading: false },
+  "report: opened again, its page loads again": { path: "/reports/new", report: null, loading: true },
+  "report: its loading file's button closes it while its page loads": { path: "/items", list: "same", draft: "kept", report: null, loading: false },
+  "report: back while its page loads closes it": { path: "/items", list: "same", draft: "kept", report: null, loading: false },
+  "report: forward after that shows the page": { path: "/reports/new", list: "same", draft: "kept", report: "new", loading: false },
+  // Over a page that takes 1.5 s to render: the dialog is there in under a second.
+  "report: it doesn't wait for the page under it": { path: "/reports/new", list: "same", draft: "kept", report: "new", quick: true },
   // `(..)` beside a client layout, a client page, no catch-all in the slot.
   "panel: click opens it over the list": { path: "/notes/7", list: "same", draft: "kept", panel: "7", fullNote: null, hooks: '/notes/7? {"id":"7","rest":["items"]}' },
   "panel: a link to the parent leaves it open": { path: "/items", list: "same", draft: "kept", panel: "7", fullNote: null, hooks: '/items? {"id":"7","rest":["items"]}' },
@@ -109,11 +125,12 @@ async function observe(dir, side) {
             path: location.pathname,
             list: document.querySelector("#list")?.getAttribute("data-mounted") ?? null,
             draft: document.querySelector("#draft")?.value ?? null,
+            report: id("#report"), late: Boolean(document.querySelector("#report-late")),
             toast: id("#toast"), modal: id("#modal"), full: id("#full"), panel: id("#panel"), fullNote: id("#full-note"), drawer: id("#drawer"),
             hooks: document.querySelector("[role=dialog]")?.getAttribute("data-hooks") ?? null,
             drawerDefault: Boolean(document.querySelector("#drawer-default")),
             drawerLayout: Boolean(document.querySelector("#drawer-layout")),
-            loading: Boolean(document.querySelector("#drawer-loading")),
+            loading: Boolean(document.querySelector("#drawer-loading, #report-loading")),
           };
         });
         shown.list = shown.list === null ? null : shown.list === mounted ? "same" : "new";
@@ -158,6 +175,53 @@ async function observe(dir, side) {
       await record("modal: forward after the refresh is the full page", "/items/2", has("#full"), modal);
       await load("/items/1");
       await record("modal: a hard load is the full page", "/items/1", has("#full"), modal);
+
+      const report = ["path", "list", "draft", "report", "loading"];
+      await start();
+      // Timed in the page, from the click to the first frame with the dialog.
+      await page.evaluate(() => {
+        const marks = window.__report = { loadingShown: false };
+        new MutationObserver(() => {
+          if (document.querySelector("#report-loading")) marks.loadingShown = true;
+          if (document.querySelector("#report")) marks.dialog ??= performance.now();
+        }).observe(document.documentElement, { childList: true, subtree: true });
+        document.querySelector("#open-report").addEventListener("click", () => { marks.click = performance.now(); }, true);
+      });
+      await page.click("#open-report");
+      await page.waitForSelector("#report");
+      // Read in the same turn the dialog is first seen in: its slow data is 2 s away.
+      seen["report: the dialog shows before its slow data"] = await page.evaluate(() => ({
+        path: location.pathname, report: document.querySelector("#report")?.getAttribute("data-id") ?? null,
+        early: Boolean(document.querySelector("#report-waiting")) && !document.querySelector("#report-late"),
+        loadingShown: window.__report.loadingShown, quick: window.__report.dialog - window.__report.click < 250,
+      }));
+      await record("report: then its slow data", "/reports/new", has("#report-late"), ["path", "report", "late"]);
+      await page.keyboard.press("Escape");
+      await record("report: Escape closes it", "/items", gone("#report"), report);
+      // Each close is recorded 3 s later: the page arrives 2.5 s after the click.
+      await page.click("#open-slow-report");
+      await page.waitForSelector("#report-loading");
+      await page.keyboard.press("Escape");
+      await record("report: Escape while its page loads closes it", "/items", gone("#report-loading"), report, 3_000);
+      await page.click("#open-slow-report");
+      await record("report: opened again, its page loads again", "/reports/new?wait=2500", has("#report-loading"), ["path", "report", "loading"], 0);
+      await page.click("#report-loading-close");
+      await record("report: its loading file's button closes it while its page loads", "/items", gone("#report-loading"), report, 3_000);
+      await page.click("#open-slow-report");
+      await page.waitForSelector("#report-loading");
+      await page.goBack();
+      await record("report: back while its page loads closes it", "/items", gone("#report-loading"), report, 3_000);
+      await page.goForward();
+      await record("report: forward after that shows the page", "/reports/new?wait=2500", has("#report"), report);
+      await load("/slow");
+      await page.fill("#draft", "kept");
+      mounted = await page.getAttribute("#list", "data-mounted");
+      const clicked = Date.now();
+      await page.click("#open-report");
+      await page.waitForSelector("#report");
+      const quick = Date.now() - clicked < 1_000;
+      await record("report: it doesn't wait for the page under it", "/reports/new", has("#report"), ["path", "list", "draft", "report"], 0);
+      seen["report: it doesn't wait for the page under it"].quick = quick;
 
       await start();
       await page.click("#open-note");

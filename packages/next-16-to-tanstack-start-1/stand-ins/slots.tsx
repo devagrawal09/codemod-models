@@ -235,25 +235,86 @@ function ClientView({ component, data, children }: { component: ComponentType<ne
   return children === undefined ? <Component {...props} /> : <Component params={props.params}>{children}</Component>;
 }
 
-function SlotContent({ match, started }: { match: Match; started: Promise<unknown> | null }) {
+function outcomeView(result: Outcome): ReactNode {
+  return result.ok ? result.value.page : <DeferredRouteResult failure={result.failure} error={SlotFailure} />;
+}
+
+/** How long a page the outlet loads may take before its loading file shows. */
+const LOADING_GRACE_MS = 100;
+
+type Settled = { ok: true; value: unknown } | { ok: false; error: unknown };
+/** How each load an outlet started in the browser ended, kept so one that has ended renders at once. */
+const settledLoads = new WeakMap<Promise<unknown>, Settled>();
+
+function trackLoad(load: Promise<unknown>): Promise<unknown> {
+  load
+    .then((value) => settledLoads.set(load, { ok: true, value }))
+    .catch((error: unknown) => settledLoads.set(load, { ok: false, error }));
+  return load;
+}
+
+/**
+ * A page the outlet loads itself after a navigation, rendered without suspending. React holds back what a
+ * Suspense boundary reveals until 300 ms after a fallback showed, and every boundary inside that shows its own
+ * fallback adds as much again: a dialog whose page took 5 ms showed its loading file and then waited. Next.js
+ * shows nothing new until the response starts, so a page that is quick replaces what was there in one step and
+ * its loading file is never seen. Here what the slot showed stays for LOADING_GRACE_MS (`before`), then the
+ * loading file shows, and the page shows when it arrives.
+ */
+function OwnLoad({ load, before, pending, children }: {
+  load: Promise<unknown>; before: ReactNode; pending: ReactNode; children: (page: ReactNode) => ReactNode;
+}) {
+  const [, settle] = React.useReducer((count: number) => count + 1, 0);
+  const [waited, setWaited] = React.useState<Promise<unknown> | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    // After trackLoad's own handlers, which were added first: the outcome is recorded by then.
+    const rerender = () => {
+      if (live) settle();
+    };
+    load.then(rerender).catch(rerender);
+    const timer = setTimeout(() => { if (live) setWaited(load); }, LOADING_GRACE_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [load]);
+  const settled = settledLoads.get(load);
+  if (!settled) return waited === load ? pending : before;
+  if (!settled.ok) throw settled.error;
+  return children(outcomeView(settled.value as Outcome));
+}
+
+/**
+ * `own`: the outlet started `started` in the browser (OwnLoad); otherwise the layout's loader did, for a document
+ * the server streams and the browser hydrates. `before`: what the slot showed until now.
+ */
+function SlotContent({ match, started, own, before }: { match: Match; started: Promise<unknown> | null; own: boolean; before: ReactNode }) {
   const { page, data } = match;
-  let content: ReactNode = started
-    ? (
-      <Await promise={started as Promise<Outcome>}>
-        {(result) => result.ok ? result.value.page : <DeferredRouteResult failure={result.failure} error={SlotFailure} />}
-      </Await>
-    )
-    : page.component ? <ClientView component={page.component} data={data} /> : null;
   const layouts = page.layouts ?? [];
   const outside = page.layoutsOutsidePending ?? layouts.length;
   const Pending = page.pending;
-  for (const [index, layout] of [...layouts.entries()].reverse()) {
-    if (Pending && index === outside - 1) content = <Suspense fallback={<Pending />}>{content}</Suspense>;
-    content = <ClientView component={layout} data={data}>{content}</ClientView>;
+  // The layouts below the loading file's boundary, then the boundary and the layouts above it.
+  const within = (content: ReactNode) => {
+    for (const layout of layouts.slice(outside).reverse()) content = <ClientView component={layout} data={data}>{content}</ClientView>;
+    return content;
+  };
+  const around = (content: ReactNode) => {
+    if (Pending) content = <Suspense fallback={<Pending />}>{content}</Suspense>;
+    for (const layout of layouts.slice(0, outside).reverse()) content = <ClientView component={layout} data={data}>{content}</ClientView>;
+    // The slot's own boundary: without a loading file the rest of the page stays while the slot's page loads.
+    return <Suspense fallback={null}>{content}</Suspense>;
+  };
+  if (started && own) {
+    // With a loading file, the layouts above its boundary show with it; without one, nothing of the page does.
+    return Pending
+      ? <OwnLoad load={started} before={before} pending={around(<Pending />)}>{(loaded) => around(within(loaded))}</OwnLoad>
+      : <OwnLoad load={started} before={before} pending={before}>{(loaded) => around(within(loaded))}</OwnLoad>;
   }
-  if (Pending && outside === 0) content = <Suspense fallback={<Pending />}>{content}</Suspense>;
-  // The slot's own boundary: without a loading file the rest of the page stays while the slot's page loads.
-  return <Suspense fallback={null}>{content}</Suspense>;
+  const content: ReactNode = started
+    ? <Await promise={started as Promise<Outcome>}>{outcomeView}</Await>
+    : page.component ? <ClientView component={page.component} data={data} /> : null;
+  return around(within(content));
 }
 
 /** Before paint in the browser, so a click right after a render finds the slot; nothing on the server. */
@@ -285,21 +346,33 @@ export function SlotOutlet({ slot, route, name }: { slot: Slot; route: string; n
     const generation = started ?? NOT_STARTED;
     const memory = memoryOf(outlet);
     const loaded = loadsOf(memory, generation);
-    const load = (key: string, page: SlotView, data: SlotData) => {
-      if (started?.key === key) return started.result;
-      if (!loaded.has(key)) loaded.set(key, page.load?.(data) ?? null);
-      return loaded.get(key) ?? null;
+    // One load per history entry: a navigation to a URL the slot showed before renders its page again, as
+    // Next.js does for a page it can't cache (a dialog opened a second time has new data, and its loading file
+    // shows again); Back or Forward to an entry shows what was loaded for it.
+    const load = (key: string, page: SlotView, data: SlotData): { started: Promise<unknown> | null; own: boolean } => {
+      if (started?.key === key) return { started: started.result, own: false };
+      const id = JSON.stringify([entry, key]);
+      if (!loaded.has(id)) {
+        const result = page.load?.(data);
+        loaded.set(id, result ? trackLoad(result) : null);
+      }
+      return { started: loaded.get(id) ?? null, own: true };
     };
+    const now = memory.current;
+    // What the slot shows until a page it loads itself is there, or has taken long enough for its loading file.
+    const before = now?.settled ?? null;
     if (!match) {
-      const kept = memory.shown.get(entry) ?? memory.current;
+      const kept = memory.shown.get(entry) ?? now;
       if (kept) return kept;
       const fallback = slot.fallback;
-      if (!fallback) return { key: "", generation, node: null, params: NO_PARAMS };
-      return { key: "", generation, node: createElement(SlotContent, { key: "", match: { page: fallback, key: "", data: NO_DATA }, started: load("", fallback, NO_DATA) }), params: NO_PARAMS };
+      if (!fallback) return { key: "", generation, node: null, settled: null, params: NO_PARAMS };
+      const node = createElement(SlotContent, { key: "", match: { page: fallback, key: "", data: NO_DATA }, ...load("", fallback, NO_DATA), before });
+      return { key: "", generation, node, settled: before, params: NO_PARAMS };
     }
-    const now = memory.current;
     if (now && now.key === match.key && now.generation === generation) return now;
-    return { key: match.key, generation, node: createElement(SlotContent, { key: match.key, match, started: load(match.key, match.page, match.data) }), params: match.data.params };
+    const view = load(match.key, match.page, match.data);
+    const node = createElement(SlotContent, { key: match.key, match, ...view, before });
+    return { key: match.key, generation, node, settled: view.own && view.started ? before : node, params: match.data.params };
   }, [outlet, slot, match, entry, started]);
   const id = React.useRef({});
   useCommitted(() => {
@@ -350,5 +423,10 @@ interface Shown {
   /** The layout load it belongs to. */
   generation: object;
   node: ReactNode;
+  /**
+   * What to show in its place while a later page loads: itself, or for a page the outlet loaded itself, what
+   * was there before it (a page still loading isn't something to go back to showing).
+   */
+  settled: ReactNode;
   params: NextParams;
 }
