@@ -37,6 +37,40 @@ test("boundary imports check conditional exports and flag unverified packages", 
   assert.match(unknown[0]!.why, /mystery-ui/);
 });
 
+// A package with a `react-server` export condition gives Server Components another entry than the browser. That
+// only matters where a Server Component imports it: a Client Component module's import is already bundled for the
+// browser by Next.js. Dropping the loading file for it made the page block, so an error on it became a 500 with
+// Start's own error screen where Next.js had already sent 200 and the loading UI.
+test("a react-server export condition only counts when a Server Component module imports the package", async () => {
+  const conditional = JSON.stringify({ name: "form-kit", exports: { ".": { "react-server": "./server.js", default: "./browser.js" } } });
+  const page = (name: string) => `export default async function Page() { await Promise.resolve(); return <h1>${name}</h1>; }`;
+  const app = {
+    ".gitignore": "node_modules/\n",
+    "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: { "": { name: "app" } } }),
+    "node_modules/form-kit/package.json": conditional,
+    // Through a Client Component module, and one more module below it: kept.
+    "app/client/page.tsx": page("Client"),
+    "app/client/loading.tsx": `import { Fields } from "./fields"; export default function Loading() { return <Fields />; }`,
+    "app/client/fields.tsx": `"use client";\nimport { useKit } from "./kit"; export function Fields() { return <p>{useKit.name}</p>; }`,
+    "app/client/kit.ts": `export { useKit } from "form-kit";`,
+    // Straight from the loading file, a Server Component: not kept.
+    "app/server/page.tsx": page("Server"),
+    "app/server/loading.tsx": `import { useKit } from "form-kit"; export default function Loading() { return <p>{useKit.name}</p>; }`,
+    // A module both a Client Component and the loading file import: not kept.
+    "app/both/page.tsx": page("Both"),
+    "app/both/loading.tsx": `import { Fields } from "./fields"; import { useKit } from "./kit"; export default function Loading() { return <Fields name={useKit.name} />; }`,
+    "app/both/fields.tsx": `"use client";\nimport { useKit } from "./kit"; export function Fields({ name }: { name: string }) { return <p>{name}{useKit.name}</p>; }`,
+    "app/both/kit.ts": `export { useKit } from "form-kit";`,
+  };
+  const out = await migrate(app);
+  assert.match(out["src/routes/client/index.tsx"]!, /pendingComponent/);
+  assert.doesNotMatch(out["src/routes/server/index.tsx"]!, /pendingComponent/);
+  assert.doesNotMatch(out["src/routes/both/index.tsx"]!, /pendingComponent/);
+  const { flagged } = await outputOf(app);
+  const dropped = flagged.filter(flag => flag.why.includes("form-kit (server-only)")).map(flag => flag.file).sort();
+  assert.deepEqual(dropped, ["app/both/loading.tsx", "app/server/loading.tsx"]);
+});
+
 const data = {
   "app/data/page.tsx": `export default () => <h1>Data</h1>`,
   "app/data/not-found.tsx": `import { Show } from "./show"; export default function Missing() { return <Show />; }`,

@@ -189,7 +189,7 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
     }
     return copies;
   };
-  return (from: string, specifier: string): ReturnType<PackageBoundary> => {
+  return (from: string, specifier: string, client = false): ReturnType<PackageBoundary> => {
     const name = /^(?:@[\w.-]+\/)?[\w-][\w.-]*(?=\/|$)/.exec(specifier)?.[0];
     if (!name) return undefined;
     // React's browser entry and these Next APIs are deliberately isomorphic or
@@ -198,7 +198,12 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
     const direct = manifestOf(from, name)?.manifest;
     const candidates = direct ? [direct] : pnpmCopies(name);
     // An ambiguous store path is only positive when all available copies agree.
-    if (candidates.length && candidates.every(pkg => hasReactServerCondition(pkg.exports))) return "server-only";
+    // A `react-server` export condition means the package gives Server Components something else than it gives the
+    // browser. Imported from a Server Component (a loading file without "use client"), the code that moves to the
+    // browser was written against that other entry. Imported from a Client Component module it says nothing:
+    // Next.js already bundles that import for the browser with the browser's entry, as Vite will (a form or
+    // data-fetching library with a reduced server entry is the usual case).
+    if (!client && candidates.length && candidates.every(pkg => hasReactServerCondition(pkg.exports))) return "server-only";
     const installed = installedClosure(from, name, new Set());
     if (installed === "server-only") return installed;
     lockfiles ??= boundaryLockfiles(app.manifest);

@@ -43,7 +43,11 @@ const SEGMENT_CONFIG: readonly SegmentConfigKey[] = ["dynamic", "dynamicParams",
 type Source = { root: SgNode; file: string };
 type Binding = Source & { value: SgNode | null; declaration: SgNode; local: string; via?: string };
 type Resolve = (from: string, specifier: string) => Source | null;
-export type PackageBoundary = (from: string, specifier: string) => "server-only" | "unverified" | { incomplete: string } | undefined;
+/**
+ * `client` says the importing module is a Client Component module, or is only reached through one: Next.js
+ * already bundles what it imports for the browser, under the browser's export conditions.
+ */
+export type PackageBoundary = (from: string, specifier: string, client?: boolean) => "server-only" | "unverified" | { incomplete: string } | undefined;
 
 /** Ignore TypeScript exports that never become runtime bindings. */
 function typeOnly(node: SgNode): boolean {
@@ -59,11 +63,14 @@ function serverOnlyIn(
   packageBoundary: PackageBoundary | undefined,
   flag: (source: Source, node: SgNode, why: string) => void,
 ): RouteModule["component"]["serverOnlyImport"] {
-  const queue = [source];
+  // `client`: the module has "use client", or is only reached through one that has. A module reached both ways
+  // is read as the server reaches it.
+  const queue: (Source & { client?: boolean })[] = [source];
   const seen = new Set<string>();
   for (const current of queue) {
     if (seen.has(current.file)) continue;
     seen.add(current.file);
+    const client = current.client === true || hasDirective(current.root, "use client");
     for (const statement of current.root.children()) {
       if (!["import_statement", "export_statement"].includes(String(statement.kind())) || typeOnly(statement))
         continue;
@@ -76,9 +83,13 @@ function serverOnlyIn(
       if (!specifier) continue;
       if (SERVER_MODULES.test(specifier)) return { file: current.file, specifier };
       const target = resolve(current.file, specifier);
-      if (target && !seen.has(target.file)) queue.push(target);
+      // Server-reached modules first, so a module both sides import is judged as the server's.
+      if (target && !seen.has(target.file)) {
+        if (client) queue.push({ ...target, client });
+        else queue.splice(queue.findLastIndex((entry) => !entry.client) + 1, 0, target);
+      }
       if (target) continue;
-      const verdict = packageBoundary?.(current.file, specifier);
+      const verdict = packageBoundary?.(current.file, specifier, client);
       if (verdict === "server-only") return { file: current.file, specifier };
       if (typeof verdict === "object") return { file: current.file, specifier, incomplete: verdict.incomplete };
       if (verdict === "unverified") flag(current, statement, `unverified package import in a browser boundary: ${specifier} (from ${source.file})`);
