@@ -297,7 +297,8 @@ export function SlotOutlet({ slot, route, name }: { slot: Slot; route: string; n
       if (!fallback) return { key: "", generation, node: null, params: NO_PARAMS };
       return { key: "", generation, node: createElement(SlotContent, { key: "", match: { page: fallback, key: "", data: NO_DATA }, started: load("", fallback, NO_DATA) }), params: NO_PARAMS };
     }
-    if (memory.current?.key === match.key && memory.current.generation === generation) return memory.current;
+    const now = memory.current;
+    if (now && now.key === match.key && now.generation === generation) return now;
     return { key: match.key, generation, node: createElement(SlotContent, { key: match.key, match, started: load(match.key, match.page, match.data) }), params: match.data.params };
   }, [outlet, slot, match, entry, started]);
   const id = React.useRef({});

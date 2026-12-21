@@ -1499,7 +1499,9 @@ ${carried.map((slot) => `  ${JSON.stringify(slot)}: () => <SlotOutlet slot={slot
 function emitClientLayout(route: PlannedRoute, ctx: EmitContext): string {
   const facts = ctx.facts(route.source);
   const imports = new Imports();
-  imports.add(ROUTER_PACKAGE, "createFileRoute", "Outlet");
+  imports.add(ROUTER_PACKAGE, "createFileRoute");
+  // A layout that takes no props renders no children: nothing to import the outlet for.
+  if (facts.component.takesProps) imports.add(ROUTER_PACKAGE, "Outlet");
   const source = relativeImport(route.routeFile, route.source);
   imports.addDefault("Layout", source);
   const imageHead = clientImageHead(route, imports, ctx);
