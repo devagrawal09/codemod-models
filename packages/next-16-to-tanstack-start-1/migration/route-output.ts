@@ -1332,7 +1332,8 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   }
   const deferred = streamBoundary && !head.option;
   // Next.js shows a page's own metadata on its 404. A route with a server-rendered not-found returns it instead.
-  const keptHead = head.onNotFound && !deferred && !serverNotFound ? `, ${head.onNotFound}` : "";
+  // A blocking page keeps its head on the 404 it throws; a streamed one returns it with a failure or a 404.
+  const keptHead = head.onNotFound && !serverNotFound ? `, ${head.onNotFound}` : "";
   const bubbleMetadata = head.metadataResult && !pending && route.outletSuspenseAncestor;
   imports.add(ctx.support(route.routeFile, "route-work"), streamBoundary ? "recoverRouteWork" : "blockingRouteWork");
   if (streamBoundary) imports.add(ctx.support(route.routeFile, "route-result"), "DeferredRouteResult");
@@ -1390,7 +1391,7 @@ ${router().fileRouteStatement(route.id, [
     name: "loader",
     value: loader,
   },
-  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option] : []),
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : ctx.loaderData?.head, ctx)" } : head.option] : []),
   ...options.filter((option) => !isBeforeLoad(option)),
   { name: "component", value: "RouteComponent" },
 ])}
@@ -1718,7 +1719,7 @@ ${router().fileRouteStatement(route.id, [
     note: "Like a Next.js layout, it keeps its rendered tree across navigations; router.invalidate() reloads it.",
   },
   { name: "staleTime", value: "Infinity" },
-  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : undefined, ctx)" } : head.option]
+  ...(head.option ? [streamBoundary ? { ...head.option, value: "(ctx) => routeHead(ctx.loaderData?.ok ? ctx.loaderData.value.head : ctx.loaderData?.head, ctx)" } : head.option]
     : ctx.guardBoundary ? [guardBoundaryHead(route, imports, ctx)] : []),
   ...options,
   { name: "component", value: "RouteComponent" },

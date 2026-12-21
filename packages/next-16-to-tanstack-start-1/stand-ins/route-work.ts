@@ -14,6 +14,8 @@ export type RouteTerminal = RouteFailure | { kind: "not-found" } | {
   kind: "redirect"; href?: string | undefined; to?: string | undefined; params?: Record<string, string> | undefined;
 };
 type Result<T, Failure = RouteTerminal> = { ok: true; value: T } | { ok: false; failure: Failure };
+/** `head`: the page's head, computed apart from the render that failed (see headForNotFound). */
+type Recovered<T, Head> = { ok: true; value: T } | { ok: false; failure: RouteTerminal; head?: Awaited<Head> };
 
 function failure(error: unknown): RouteFailure {
   const digest = globalThis.crypto.randomUUID();
@@ -31,7 +33,7 @@ export function publicRouteError(digest: string): Error & { digest: string } {
  * has thrown. `head` computes it again (undefined when the metadata fails or calls notFound() itself:
  * that 404 has the layouts' head, as on Next.js), and routeHead() (metadata.ts) reads it from the error.
  */
-export async function headForNotFound(head: (() => unknown) | undefined): Promise<unknown> {
+export async function headForNotFound<Head = unknown>(head: (() => Head) | undefined): Promise<Awaited<Head> | undefined> {
   if (!head) return undefined;
   try {
     return await head();
@@ -156,12 +158,18 @@ async function finishFlight<T>(rendered: T): Promise<T> {
 }
 
 /** After the shell, send a renderable outcome, not a rejected Await promise. */
-export async function recoverRouteWork<T>(
+export async function recoverRouteWork<T, Head = undefined>(
   work: () => Promise<T>,
   deferred: boolean,
   notFoundTarget?: NotFoundError["routeId"],
-  notFoundHead?: () => unknown,
-): Promise<Result<T>> {
+  notFoundHead?: () => Head,
+): Promise<Recovered<T, Head>> {
+  // A page that fails, or ends in notFound() after its loading UI was sent, keeps its own title and tags on
+  // Next.js, which resolves metadata apart from the render. The route's `head` reads it from the result.
+  const withHead = async (terminal: RouteTerminal): Promise<Recovered<T, Head>> => {
+    const head = await headForNotFound(notFoundHead);
+    return head === undefined ? { ok: false, failure: terminal } : { ok: false, failure: terminal, head };
+  };
   try {
     return { ok: true, value: await work() };
   } catch (error) {
@@ -176,9 +184,9 @@ export async function recoverRouteWork<T>(
         await keepHead(error, notFoundHead);
         throw error;
       }
-      return { ok: false, failure: { kind: "not-found" } };
+      return withHead({ kind: "not-found" });
     }
-    return { ok: false, failure: failure(error) };
+    return withHead(failure(error));
   }
 }
 

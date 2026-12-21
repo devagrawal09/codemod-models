@@ -64,7 +64,12 @@ const nextCrawlerTitles = {
   "/custom-parent/inner/missing": "Parent missing | Site",
   "/section/missing": "Section | Site",
 };
-const found = ["/page-static/here", "/page-generated/here", "/meta-throws/here", "/custom/here"];
+// A page under a loading file that fails, or calls notFound(), after the loading UI went out: the status is
+// already 200, and Next.js keeps the page's own title on both (it resolves metadata apart from the render).
+const streamed = { "/streamed/fails": "Streamed page | Site", "/streamed/missing": "Streamed page | Site" };
+// Known difference: a page with metadata waits for its head before the first byte, so its notFound() is still a 404.
+const startStatus = { "/streamed/missing": 404 };
+const found = ["/page-static/here", "/page-generated/here", "/meta-throws/here", "/custom/here", "/streamed/here", ...Object.keys(streamed)];
 
 function fixture() {
   const files = {
@@ -112,6 +117,17 @@ export default function Layout({ children }) { return <section data-fixture="sec
     "app/section/[id]/page.tsx": `${guard}
 export const metadata = { title: "Section page", keywords: ["section page"] };
 export default async function Page({ params }) { if ((await params).id === "missing") notFound(); return ${view("section")} }`,
+    "app/streamed/loading.tsx": 'export default function Loading() { return <p data-fixture="loading">loading</p> }',
+    "app/streamed/error.tsx": '"use client";\nexport default function Failed() { return <p data-fixture="missing:error">failed</p> }',
+    "app/streamed/[id]/page.tsx": `${guard}
+export const metadata = { title: "Streamed page", description: "streamed page description" };
+export default async function Page({ params }) {
+  const { id } = await params;
+  await new Promise((done) => setTimeout(done, 100));
+  if (id === "missing") notFound();
+  if (id === "fails") throw new Error("the page failed");
+  return ${view("streamed")}
+}`,
     "app/custom-parent/inner/[id]/page.tsx": `${guard}
 export const metadata = { title: "Inner page" };
 export default async function Page({ params }) { if ((await params).id === "missing") notFound(); return ${view("inner")} }`,
@@ -196,6 +212,11 @@ try {
       assert.equal(next[path].document.robots, "noindex", `Next.js ${path}`);
       assert.equal(next[path].crawlerTitle, nextCrawlerTitles[path], `Next.js ${path}: crawler title`);
     }
+    for (const [path, title] of Object.entries(streamed)) {
+      assert.equal(next[path].status, 200, `Next.js ${path}`);
+      assert.equal(next[path].document.title, title, `Next.js ${path}: document title`);
+      assert.equal(next[path].navigation.title, title, `Next.js ${path}: title after client navigation`);
+    }
   }
   if (stage === "start" || stage === "both") {
     assert.ok(next, "run the next stage in this directory first");
@@ -206,7 +227,7 @@ try {
       const expected = path in startTitles && startTitles[path] !== nextTitles[path]
         // Where the page's metadata didn't run, the head is the layouts': the URL no page serves has that on both.
         ? { ...next["/nope"].document, view: next[path].document.view } : next[path].document;
-      assert.equal(start[path].status, next[path].status, `${path}: status`);
+      assert.equal(start[path].status, startStatus[path] ?? next[path].status, `${path}: status`);
       assert.deepEqual(start[path].document, expected, `${path}: the document's head`);
       const { sameDocument, ...navigated } = start[path].navigation;
       const { sameDocument: _, ...nextNavigated } = next[path].navigation;
