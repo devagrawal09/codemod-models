@@ -2,6 +2,7 @@
 // overridden to replay against the exact published binary used in the battle.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,6 +30,8 @@ const bot = "Twitterbot/1.0";
 // Playwright's default headless Chromium. Start's renderer (isbot) takes it for a crawler; Next.js doesn't.
 const headless = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36";
 const agents = { browser, bot, headless };
+const formChunk = "FORM_CHUNK_OF_TYPED_AFTER_LOAD";
+const browserResults = {};
 const cases = [];
 const dynamic = 'export const dynamic = "force-dynamic";\n';
 const nestedSignals = { redirect: 307, permanentRedirect: 308, notFound: 404 };
@@ -188,6 +191,26 @@ export default function SignIn() {
 }`);
   add(form, "page", `${dynamic}import SignIn from "./sign-in"; export default function Page() { return <SignIn />; }`);
   cases.push("client-suspense-form");
+  // A form whose inputs are React state, under a layout's Suspense, on a page a Server Component renders.
+  // It counts its mounts and renders, and FORM_CHUNK names the script it ships in.
+  const typed = "(matrix)/typed-after-load";
+  add(typed, "layout", 'import { Suspense } from "react"; export default function Layout({ children }) { return <Suspense><main data-marker="layout">{children}</main></Suspense>; }');
+  add(typed, "group-form", `"use client";
+import { useEffect, useState } from "react";
+const counts = { chunk: "${formChunk}", mounts: 0, renders: 0 };
+export default function GroupForm({ currency }) {
+  const [name, setName] = useState("");
+  const [person, setPerson] = useState("John");
+  counts.renders++;
+  useEffect(() => { counts.mounts++; window.__form = counts; }, []);
+  return <form data-marker="form" onSubmit={(event) => event.preventDefault()}>
+    <input name="name" value={name} onChange={(event) => setName(event.target.value)} />
+    <input name="person" value={person} onChange={(event) => setPerson(event.target.value)} />
+    <output data-state={JSON.stringify({ name, person, currency })} />
+  </form>;
+}`);
+  add(typed, "page", `${dynamic}import GroupForm from "./group-form"; export default function Page() { return <GroupForm currency="USD" />; }`);
+  cases.push("typed-after-load");
   for (const signal of Object.keys(nestedSignals)) {
     for (const kind of ["page", "layout"]) {
       for (const boundary of ["none", "error", "loading", ...(kind === "layout" ? ["ancestor"] : [])]) {
@@ -260,9 +283,74 @@ async function probe(side) {
         }));
       }
     }
+    if (useBrowser) browserResults[side] = await typedAfterLoad(origin);
     if (side === "start" && useBrowser) await checkBrowser(origin);
   });
   return serverLog;
+}
+
+/**
+ * What a test or a script that waits for the window's load event finds. The script the form ships in is
+ * held for 1.2 s by a proxy, so the gap between load and the form being interactive doesn't depend on the machine.
+ * "after load": go to the page (which waits for load), type the name at once, then, once the form has
+ * mounted, type in the other field. "before the form": the same, typing as soon as the HTML is parsed.
+ */
+async function typedAfterLoad(origin) {
+  const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
+  const client = await chromium.launch();
+  const slow = await slowScripts(origin);
+  const result = {};
+  try {
+    for (const when of ["after load", "before the form"]) {
+      const context = await client.newContext({ userAgent: browser });
+      const tab = await context.newPage();
+      const documents = [];
+      tab.on("request", (sent) => { if (sent.isNavigationRequest()) documents.push(sent.url()); });
+      slow.held = 0;
+      await tab.addInitScript(() => { addEventListener("load", () => { window.__load = performance.now(); }); });
+      await tab.goto(`${slow.origin}/typed-after-load`, { waitUntil: when === "after load" ? "load" : "domcontentloaded" });
+      const typedAt = await tab.evaluate(() => performance.now());
+      const mountedAtTyping = await tab.evaluate(() => window.__form?.mounts ?? 0);
+      await tab.locator('input[name="name"]').fill("Summer trip");
+      await tab.waitForFunction(() => window.__form?.mounts, null, { timeout: 15_000 });
+      const mountedAt = await tab.evaluate(() => performance.now());
+      await tab.locator('input[name="person"]').fill("Alice");
+      await tab.waitForFunction(() => JSON.parse(document.querySelector("output").dataset.state).person === "Alice");
+      result[when] = await tab.evaluate(() => ({
+        state: JSON.parse(document.querySelector("output").dataset.state).name,
+        input: document.querySelector('input[name="name"]').value,
+        load: Math.round(window.__load), mounts: window.__form.mounts, renders: window.__form.renders,
+      }));
+      Object.assign(result[when], { typedAt: Math.round(typedAt), mountedAt: Math.round(mountedAt), mountedAtTyping, documents: documents.length, held: slow.held });
+      await context.close();
+    }
+  } finally {
+    await client.close();
+    await new Promise((done) => slow.server.close(done));
+  }
+  return result;
+}
+
+/** The server at `origin` through a proxy that holds the script the form ships in for 1.2 s. */
+async function slowScripts(origin) {
+  const slow = { held: 0 };
+  slow.server = createHttpServer(async (incoming, outgoing) => {
+    try {
+      const response = await fetch(new URL(incoming.url, origin), { headers: { ...incoming.headers, "accept-encoding": "identity" }, redirect: "manual" });
+      const body = Buffer.from(await response.arrayBuffer());
+      if (/\.js(\?|$)/.test(incoming.url) && body.includes(formChunk)) {
+        slow.held++;
+        await new Promise((done) => setTimeout(done, 1200));
+      }
+      const headers = Object.fromEntries([...response.headers].filter(([name]) => !["content-encoding", "content-length", "transfer-encoding", "connection"].includes(name)));
+      outgoing.writeHead(response.status, headers).end(body);
+    } catch {
+      outgoing.destroy();
+    }
+  });
+  await new Promise((done) => slow.server.listen(0, "127.0.0.1", done));
+  slow.origin = `http://127.0.0.1:${slow.server.address().port}`;
+  return slow;
 }
 
 async function checkBrowser(origin) {
@@ -420,6 +508,29 @@ function assertResponses(side, log) {
       assert.ok(view.first < 350, `${key}: the shell doesn't wait for the provider`);
     }
   }
+  // Known difference, measured in a browser (--browser). The form never mounts twice and nothing navigates
+  // on either side, and what is typed before the form is interactive is lost on both. What differs is
+  // when the window's load event fires: Next.js lists the page's chunks as scripts of the document, so load
+  // waits for them and what is typed right after load is kept; the migrated document's entry imports them
+  // after load has fired, so the same typing lands before the form is interactive and is lost.
+  if (browserResults[side]) {
+    const { "after load": afterLoad, "before the form": early } = browserResults[side];
+    console.log(JSON.stringify({ side, typedAfterLoad: browserResults[side] }));
+    for (const view of [afterLoad, early]) {
+      assert.equal(view.held, 1, `${side}: one script holds the form`);
+      assert.equal(view.mounts, 1, `${side}: the form mounts once`);
+      assert.equal(view.documents, 1, `${side}: one document, no navigation`);
+    }
+    assert.equal(early.mountedAtTyping, 0, `${side}: typed before the form was interactive`);
+    assert.equal(early.state, "", `${side}: what is typed before the form is interactive is lost`);
+    if (side === "next") {
+      assert.ok(afterLoad.load >= 1200, `next: load waits for the form's script (${afterLoad.load} ms)`);
+      assert.equal(afterLoad.state, "Summer trip", "next: what is typed right after load is kept");
+    } else {
+      assert.ok(afterLoad.load < 1200 && afterLoad.mountedAt >= 1200, `start: load fires before the form's script arrives (${afterLoad.load} ms, mounted at ${afterLoad.mountedAt} ms)`);
+      assert.equal(afterLoad.state, "", "start: what is typed right after load is lost");
+    }
+  }
   status("nested-child-slow", 200);
   assert.match(get("nested-child-slow").body, /data-marker="slow-child"/);
   assert.ok(get("nested-child-slow").first >= 350, `${side}: unbounded slow child blocks the shell`);
@@ -439,6 +550,12 @@ function assertResponses(side, log) {
   }
 }
 
+function installBrowser() {
+  if (!useBrowser) return;
+  process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(dir, "browsers");
+  run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+}
+
 function assertStreamed(response, trailer, message) {
   assert.equal(response.headers["transfer-encoding"], "chunked", message);
   const loading = response.chunks.findIndex(({ text }) => text.includes('data-marker="loading"'));
@@ -450,14 +567,12 @@ try {
   fixture();
   if (stage === "next" || stage === "both") {
     buildNext(dir);
+    installBrowser();
     assertResponses("next", await probe("next"));
   }
   if (stage === "start" || stage === "both") {
     buildMigrated(dir);
-    if (useBrowser) {
-      process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(dir, "browsers");
-      run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
-    }
+    installBrowser();
     assertResponses("start", await probe("start"));
   }
   if (stage === "both") {
