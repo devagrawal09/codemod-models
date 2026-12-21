@@ -4,9 +4,8 @@ import { createRequire, stripTypeScriptTypes } from "node:module";
 import { execFileSync } from "node:child_process";
 
 import { fileURLToPath } from "node:url";
-import { runWorkflow } from "codemod/testing";
 
-import { fixtureApp, manifest, migrate, outputOf, runFixture } from "./harness.ts";
+import { fixtureApp, manifest, migrate, outputOf, runFixture, runWorkflow } from "./harness.ts";
 
 test("client hooks are flagged only from the server side of the app's client boundaries", async () => {
   const files = {
@@ -1183,7 +1182,7 @@ export default withMDX({ reactStrictMode: true });
   assert.match(config, /import mdxRemarkMdxFrontmatter from "remark-mdx-frontmatter";/);
   assert.match(config, /import mdxRehypePrettyCode from "rehype-pretty-code";/);
   assert.match(config, /import \{ darkTheme \} from "\.\/theme";/);
-  assert.match(config, /\{ enforce: "pre", \.\.\.mdx\(\{ \.\.\.\{ remarkPlugins: \[mdxRemarkGfm, \[mdxRemarkMdxFrontmatter, \{ name: "frontmatter" \}\]\], rehypePlugins: \[mdxRehypeSlug, \[mdxRehypePrettyCode, \{ theme: darkTheme, keepBackground: false \}\]\] \}, include: \/\\\.mdx\?\$\/, providerImportSource: fileURLToPath\(new URL\("\.\/mdx-components\.tsx", import\.meta\.url\)\) \}\) \}/);
+  assert.match(config, /\{ enforce: "pre", \.\.\.mdx\(\{ remarkPlugins: \[mdxRemarkGfm, \[mdxRemarkMdxFrontmatter, \{ name: "frontmatter" \}\]\], rehypePlugins: \[mdxRehypeSlug, \[mdxRehypePrettyCode, \{ theme: darkTheme, keepBackground: false \}\]\], include: \/\\\.mdx\?\$\/, providerImportSource: fileURLToPath\(new URL\("\.\/mdx-components\.tsx", import\.meta\.url\)\) \}\) \}/);
   assert.match(JSON.parse(out["package.json"]!).devDependencies["@mdx-js/rollup"], /^\^3/);
   const { dropped, flagged } = await outputOf({ "next.config.ts": `import createMDX from "@next/mdx";\nconst withMDX = createMDX({});\nexport default withMDX({});\n`, ...installedNextMdx });
   assert.match(dropped.find((d) => d.key === "withMDX")!.why, /converted/);

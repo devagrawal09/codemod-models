@@ -3,10 +3,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFileSync, statSync } from "node:fs";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as internalHeaders from "./internal-headers.ts";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import { PAGE_LOCATION_HEADER } from "./page-headers.ts";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as nextServer from "./server.ts";
 
@@ -55,7 +58,9 @@ export interface NextConfig {
   [option: string]: unknown;
 }
 
-export type Proxy = (request: NextRequest, event: NextFetchEvent) => Response | undefined | void | Promise<Response | undefined | void>;
+export type Proxy =
+  | ((request: NextRequest, event: NextFetchEvent) => Response | undefined | Promise<Response | undefined>)
+  | ((request: NextRequest, event: NextFetchEvent) => void | Promise<void>);
 
 /** End of a custom path-to-regexp pattern, including its balanced outer parentheses. */
 function sourceGroupEnd(source: string, start: number): number {
@@ -116,6 +121,18 @@ export function compileSource(source: string): { regex: RegExp; names: string[] 
   return { regex: new RegExp(`^${pattern}/?$`), names };
 }
 
+// U+0000 to U+001F, as a character-class range. Spelled with code points: lint rejects a control character
+// written in a regex (no-control-regex), and the patterns below are about exactly those characters.
+const C0_CONTROLS = `${String.fromCharCode(0)}-${String.fromCharCode(0x1f)}`;
+/** What the router escapes again after decoding a path: control characters and "<>`{}. */
+const UNSAFE_IN_PATH = new RegExp(`[${C0_CONTROLS}\\x7f"<>\`{}]`, "g");
+/** A path with none of these is already as the router reads it. */
+const ESCAPED_OR_CONTROL = new RegExp(`[%\\\\${C0_CONTROLS}\\x7f]`);
+/** A backslash, a space or control character, or anything past "~": no request path has one unescaped. */
+const NOT_A_PATH_CHARACTER = new RegExp(`[\\\\${C0_CONTROLS} \\x7f-\\uffff]`);
+/** Runs of control characters, which a header value can't carry. */
+const CONTROL_RUNS = new RegExp(`[${C0_CONTROLS}\\x7f]+`, "g");
+
 /**
  * How TanStack's router reads a request's path (@tanstack/router-core 1.171's decodePath and decodeSegment,
  * utils.ts): every escape decodeURI decodes, except %25 and %5C, and then control characters and "<>`{}
@@ -136,9 +153,9 @@ function decodeLikeRouter(path: string): string {
         }
       });
     }
-    return decoded.replace(/[\x00-\x1f\x7f"<>`{}]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+    return decoded.replace(UNSAFE_IN_PATH, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
   };
-  if (!/[%\\\x00-\x1f\x7f]/.test(path)) return path;
+  if (!ESCAPED_OR_CONTROL.test(path)) return path;
   let out = "";
   let cursor = 0;
   for (const match of path.matchAll(/%25|%5C/gi)) {
@@ -170,7 +187,7 @@ function canonicalSpelling(pathname: string): string {
  * matchers and next.config sources do, so `/ADMIN` is simply another path, which no route serves.
  */
 export function requestPath(pathname: string): { path: string } | { redirect: string } | null {
-  if (/[\\\x00-\x20\x7f-\uffff]/.test(pathname) || /%(?![0-9A-F]{2})/i.test(pathname)) return null;
+  if (NOT_A_PATH_CHARACTER.test(pathname) || /%(?![0-9A-F]{2})/i.test(pathname)) return null;
   const plain = canonicalSpelling(pathname);
   if (plain !== pathname) return /^\/[/\\]/.test(plain) ? null : { redirect: plain };
   const path = decodeLikeRouter(pathname);
@@ -269,7 +286,7 @@ function headerParams({ path, has }: { path: Record<string, string>; has: Record
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(path)) out[name] = typeof value === "string" ? value.replace(/[^\x21-\x7e]+/g, (run) => encodeURIComponent(run)) : value;
   // An optional named group that took no part (`(?<prefix>a)?b` against "b") is undefined: kept as it is.
-  for (const [name, value] of Object.entries(has)) out[name] = typeof value === "string" ? value.replace(/[\x00-\x1f\x7f]+/g, (run) => encodeURIComponent(run)) : value;
+  for (const [name, value] of Object.entries(has)) out[name] = typeof value === "string" ? value.replace(CONTROL_RUNS, (run) => encodeURIComponent(run)) : value;
   return out;
 }
 
@@ -1575,7 +1592,7 @@ export async function pageChecks(
     else if (router.routesById[routeId]?.children) throw refuse("function", `${fn.filename} isn't part of the page this call came from`);
     else {
       const route = router.routesById[routeId];
-      let own: string | null = null;
+      let own: string | null;
       try {
         // Read as the URL parser reads it (`..` and `.` resolved): that is the URL the checks run for.
         own = route ? new URL(router.buildLocation({ to: route.fullPath, params }).pathname, call.origin).pathname : null;

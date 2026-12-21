@@ -74,7 +74,7 @@ export function hiddenPublicFileResponse(dev = false): Response {
  */
 export function assetIdentity(pathname: string): string {
   const path = withoutTrailingSlash(pathname);
-  let decoded = path;
+  let decoded: string;
   try {
     decoded = path.includes("%") ? decodeURIComponent(path.replace(/%2f/gi, "%252F")) : path;
   } catch {

@@ -8,9 +8,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runWorkflow, type FileTree } from "codemod/testing";
+import type { FileTree } from "codemod/testing";
 
-import { LAYOUT, PAGE, manifest } from "./harness.ts";
+import { LAYOUT, PAGE, manifest, runWorkflow } from "./harness.ts";
 
 const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 const NPM_VERSION = "10.9.2";
@@ -137,6 +137,9 @@ test("installs run at the workspace root with lifecycle scripts skipped, the for
     const [formatter] = tools.calls().filter(([name]) => name === "oxfmt");
     const files = formatter!.slice(2);
     assert.ok(files.includes("apps/my app/vite.config.ts"), files.join(" | "));
+    // The report is written after the marker's list: the app's formatter gets it too, each file once.
+    for (const file of ["apps/my app/src/start/REPORT.md", "apps/my app/src/start/report.json", "apps/my app/src/start/migration.json"])
+      assert.equal(files.filter((given) => given === file).length, 1, `${file} in ${files.join(" | ")}`);
     assert.ok(files.every((file) => existsSync(join(r.dir, file))), "each path is one argument, spaces and all");
     assert.equal(marker(r.dir).finalized, true);
     const report = JSON.parse(readFileSync(join(r.dir, "apps/my app/src/start/report.json"), "utf8")) as {

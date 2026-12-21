@@ -212,6 +212,13 @@ npm run typecheck -w @codemod-models/next-16-to-tanstack-start-1
 "$CLI" workflow validate -w "$WORKFLOW" --disable-analytics
 ```
 
+`npm test` ends by linting and format-checking what its fixtures generated (in the
+source repository: `tests/tools/lint-generated.mjs`, with the rule sets in its
+`ESLINT_CONFIG`). A route file must import and bind only what it uses, and a
+stand-in must pass at the rules' default options without a disable comment
+where a rewrite does it; `npm run lint:generated` checks the stand-ins alone
+in a few seconds.
+
 For route emission, stand-ins, or HTTP behavior changes, also run
 `npm run test:built -w @codemod-models/next-16-to-tanstack-start-1`
 and paired loopback checks for the affected behavior. Run

@@ -25,7 +25,7 @@ export function isInternalRequestHeader(name: string): boolean {
 /** `from` without any internal request header. */
 export function withoutInternalHeaders(from: Headers): Headers {
   const headers = new Headers(from);
-  for (const key of [...headers.keys()]) if (isInternalRequestHeader(key)) headers.delete(key);
+  for (const key of Array.from(headers.keys())) if (isInternalRequestHeader(key)) headers.delete(key);
   return headers;
 }
 

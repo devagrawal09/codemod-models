@@ -1,7 +1,7 @@
 "use client";
 
 // next/script as a script element the browser loads once. Written by the Next.js to TanStack Start codemod.
-import { useEffect, type ScriptHTMLAttributes } from "react";
+import { useEffect, useRef, type ScriptHTMLAttributes } from "react";
 
 export interface ScriptProps extends Omit<ScriptHTMLAttributes<HTMLScriptElement>, "onLoad" | "onError"> {
   strategy?: "beforeInteractive" | "afterInteractive" | "lazyOnload" | "worker";
@@ -12,8 +12,11 @@ export interface ScriptProps extends Omit<ScriptHTMLAttributes<HTMLScriptElement
 
 const loaded = new Set<string>();
 
-export default function Script({ src, id, strategy = "afterInteractive", onLoad, onReady, onError, children, dangerouslySetInnerHTML, ...rest }: ScriptProps) {
+export default function Script(props: ScriptProps) {
+  // Load once per mount, like next/script: the effect reads the props the component mounted with.
+  const mounted = useRef(props);
   useEffect(() => {
+    const { src, id, strategy = "afterInteractive", onLoad, onReady, onError, children, dangerouslySetInnerHTML, ...rest } = mounted.current;
     const key = src ?? id;
     if (key && loaded.has(key)) {
       onReady?.();
@@ -40,8 +43,6 @@ export default function Script({ src, id, strategy = "afterInteractive", onLoad,
     };
     if (strategy === "lazyOnload" && "requestIdleCallback" in window) window.requestIdleCallback(start);
     else start();
-    // Load once per mount, like next/script.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return null;
 }

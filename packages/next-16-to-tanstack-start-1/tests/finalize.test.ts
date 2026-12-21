@@ -6,9 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { runWorkflow, type FileTree } from "codemod/testing";
+import type { FileTree } from "codemod/testing";
 
-import { LAYOUT, PAGE, manifest } from "./harness.ts";
+import { LAYOUT, PAGE, manifest, runWorkflow } from "./harness.ts";
 
 const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
 

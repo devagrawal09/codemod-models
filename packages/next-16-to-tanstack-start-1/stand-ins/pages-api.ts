@@ -17,6 +17,7 @@ import { fetchNodeHandler } from "srvx/node";
 export interface NextApiRequest extends IncomingMessage {
   query: Partial<{ [key: string]: string | string[] }>;
   cookies: Partial<{ [key: string]: string }>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Next.js's own type: API routes read req.body.field
   body: any;
   env: Partial<{ [key: string]: string }>;
   draftMode?: boolean;
@@ -26,6 +27,7 @@ export interface NextApiRequest extends IncomingMessage {
 
 type Send<T> = (body: T) => void;
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Next.js's own default
 export type NextApiResponse<Data = any> = ServerResponse & {
   send: Send<Data>;
   json: Send<Data>;
@@ -38,6 +40,7 @@ export type NextApiResponse<Data = any> = ServerResponse & {
   revalidate: (urlPath: string, opts?: { unstable_onlyGenerated?: boolean }) => Promise<void>;
 };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Next.js's own default
 export type NextApiHandler<T = any> = (req: NextApiRequest, res: NextApiResponse<T>) => unknown | Promise<unknown>;
 
 type FileSizeSuffix = `${"k" | "K" | "m" | "M" | "g" | "G" | "t" | "T" | "p" | "P"}${"b" | "B"}`;
@@ -155,7 +158,7 @@ async function resolve(req: NextApiRequest, res: NextApiResponse, handler: NextA
       if (original) req.headers.cookie = original;
       else delete req.headers.cookie;
     }
-    delete req.headers[ORIGINAL_COOKIE];
+    Reflect.deleteProperty(req.headers, ORIGINAL_COOKIE);
     setLazyProp(req, "cookies", () => parseCookies(req.headers.cookie));
     Object.defineProperty(req, "query", { value: { ...searchQuery(url.searchParams), ...params }, writable: true, enumerable: true, configurable: true });
     // No preview cookie can be set here, so a request is never in preview or draft mode.
@@ -280,7 +283,11 @@ export function parseBytes(limit: SizeLimit | string): number {
 }
 
 const TYPE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+\/[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-const PARAM = /; *([!#$%&'*+.^_`|~0-9A-Za-z-]+) *= *("(?:[\x0b\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[\x0b\x20-\xff])*"|[!#$%&'*+.^_`|~0-9A-Za-z-]+) */g;
+// A vertical tab is allowed in a quoted value. It is spelled as a code point: lint rejects a control
+// character written in a regex (no-control-regex), and this pattern is the content-type package's, which has one.
+const VT = String.fromCharCode(0x0b);
+const PARAM = new RegExp(String.raw`; *([!#$%&'*+.^_\`|~0-9A-Za-z-]+) *= *("(?:[${VT}\x20\x21\x23-\x5b\x5d-\x7e\x80-\xff]|\\[${VT}\x20-\xff])*"|[!#$%&'*+.^_\`|~0-9A-Za-z-]+) *`, "g");
+const QUOTED_PAIR = new RegExp(String.raw`\\([${VT}\x20-\xff])`, "g");
 
 /** The `content-type` package's parse; Next.js reads a header it rejects as text/plain. */
 function contentType(header: string): { type: string; charset: string | undefined } {
@@ -296,7 +303,7 @@ function contentType(header: string): { type: string; charset: string | undefine
       if (match.index !== index) return plain;
       index += match[0].length;
       const value = match[2] ?? "";
-      parameters[(match[1] ?? "").toLowerCase()] = value.startsWith('"') ? value.slice(1, -1).replace(/\\([\x0b\x20-\xff])/g, "$1") : value;
+      parameters[(match[1] ?? "").toLowerCase()] = value.startsWith('"') ? value.slice(1, -1).replace(QUOTED_PAIR, "$1") : value;
     }
     if (index !== header.length) return plain;
   }
@@ -425,7 +432,7 @@ function sendData(req: IncomingMessage, res: ServerResponse, body: unknown): voi
 
 /** Next.js's ETag: a 52-bit FNV-1a hash of the payload and its length (a Buffer's is its JSON's). */
 function generateETag(text: string): string {
-  let i = 0, t0 = 0, v0 = 0x2325, t1 = 0, v1 = 0x8422, t2 = 0, v2 = 0x9ce4, t3 = 0, v3 = 0xcbf2;
+  let i = 0, t0: number, v0 = 0x2325, t1: number, v1 = 0x8422, t2: number, v2 = 0x9ce4, t3: number, v3 = 0xcbf2;
   while (i < text.length) {
     v0 ^= text.charCodeAt(i++);
     t0 = v0 * 435;

@@ -58,15 +58,17 @@ function RenderRedirect({ error, fallback }: { error: AnyRedirect; fallback?: Re
       chain.input = input;
       chain.count = 0;
     }
-    if (chain.count >= redirectLimit) {
-      setFailure(redirectLoopError);
-      return;
+    // A refused redirect fails as a navigation does, from a promise: an effect that sets state as it runs
+    // is one more render in the same commit, which React's lint rules reject (react-hooks/set-state-in-effect).
+    const refused = chain.count >= redirectLimit;
+    if (!refused) {
+      chain.count++;
+      chain.pending++;
     }
-    chain.count++;
-    chain.pending++;
-    void router.navigate({ ...options, replace: options.replace ?? true })
-      .catch(reason => setFailure(reason instanceof Error ? reason : new Error("Render redirect failed")))
-      .finally(() => { chain.pending--; });
+    void (refused
+      ? Promise.reject(redirectLoopError)
+      : router.navigate({ ...options, replace: options.replace ?? true }).finally(() => { chain.pending--; }))
+      .catch((reason: unknown) => setFailure(reason instanceof Error ? reason : new Error("Render redirect failed")));
   }, [error, options, router]);
   if (failure === redirectLoopError) return <><p role="alert">{redirectLoopError.message}</p>{fallback}</>;
   return failure ? fallback ?? <ErrorComponent error={failure} /> : null;

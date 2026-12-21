@@ -52,7 +52,12 @@ function isExternal(href: string): boolean {
   return /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
 }
 
-export default function Link({ href, replace, scroll, prefetch, shallow: _shallow, passHref: _passHref, legacyBehavior: _legacy, locale: _locale, ref, onNavigate, onClick, ...rest }: LinkProps) {
+/** next/link's own props that an <a> doesn't take. */
+const NOT_FORWARDED = ["shallow", "passHref", "legacyBehavior", "locale"] as const;
+
+export default function Link({ href, replace, scroll, prefetch, ref, onNavigate, onClick, ...given }: LinkProps) {
+  const rest: Omit<typeof given, (typeof NOT_FORWARDED)[number]> = { ...given };
+  for (const name of NOT_FORWARDED) Reflect.deleteProperty(rest, name);
   const target = formatUrl(href);
   // Outside a router (a component rendered on its own, as in a test), next/link renders a plain anchor.
   const router = useRouter({ warn: false });

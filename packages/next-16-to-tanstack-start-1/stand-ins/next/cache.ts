@@ -51,7 +51,8 @@ export function updateTag(tag: string): void {
 }
 
 /** Paths aren't recorded with entries, so a path revalidates everything unstable_cache holds. */
-export function revalidatePath(_path: string, _type?: "layout" | "page"): void {
+export function revalidatePath(path: string, type?: "layout" | "page"): void;
+export function revalidatePath(): void {
   invalidate(() => true);
 }
 
@@ -81,9 +82,11 @@ export function unstable_cache<Args extends unknown[], Result>(
 
 export function unstable_noStore(): void {}
 export const noStore = unstable_noStore;
-export function cacheLife(_profile: string | { stale?: number; revalidate?: number; expire?: number }): void {}
+export function cacheLife(profile: string | { stale?: number; revalidate?: number; expire?: number }): void;
+export function cacheLife(): void {}
 export const unstable_cacheLife = cacheLife;
-export function cacheTag(..._tags: string[]): void {}
+export function cacheTag(...tags: string[]): void;
+export function cacheTag(): void {}
 export const unstable_cacheTag = cacheTag;
 export function unstable_expirePath(path: string): void {
   revalidatePath(path);

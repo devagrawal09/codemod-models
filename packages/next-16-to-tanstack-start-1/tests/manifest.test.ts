@@ -3,8 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { LAYOUT, PAGE, manifest, migrate, outputOf } from "./harness.ts";
-import { runWorkflow } from "codemod/testing";
+import { LAYOUT, PAGE, manifest, migrate, outputOf, runWorkflow } from "./harness.ts";
 import { fileURLToPath } from "node:url";
 
 const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));

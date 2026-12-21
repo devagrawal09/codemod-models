@@ -30,6 +30,9 @@ export function sortReport(sort: ReturnType<typeof importSortOutcome> | null | u
 /** The files the format step gives the formatter: code and JSON (and CSS, to the formatters in FORMATS_CSS), not Dockerfiles. */
 export const FORMATTED_FILE = /\.(m|c)?[jt]sx?$|\.json$/;
 
+/** Formatters that format Markdown, so the written REPORT.md passes their check under the app's own options too. Biome has no Markdown formatter. */
+export const FORMATS_MARKDOWN = new Set(["oxfmt", "prettier"]);
+
 /** Formatters that format CSS out of the box, so the written CSS (fonts.css) passes their check too. Biome's CSS formatter is opt-in. */
 export const FORMATS_CSS = new Set(["oxfmt", "prettier"]);
 

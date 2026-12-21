@@ -134,7 +134,8 @@ function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitCo
   let base: string;
   if (!readsSegments(matched)) base = paramsExpression(matched.params, from);
   else {
-    imports.add(ctx.support(route.routeFile, "next/route-params"), "nextParams");
+    // The caller may drop this expression (a page that takes no props): imported when the file's text calls it.
+    imports.addWhenUsed(ctx.support(route.routeFile, "next/route-params"), "nextParams");
     base = `nextParams(${from}, ${path}, ${paramSpec(matched)}, ${JSON.stringify(form)})`;
   }
   if (!fixed.length) return base;
@@ -146,6 +147,9 @@ function nextParamsExpression(route: PlannedRoute, imports: Imports, ctx: EmitCo
     const values = (p.parts ?? []).map(item);
     return `${JSON.stringify(p.name)}: ${p.array ? `[${values.join(", ")}]` : values[0] ?? "undefined"}`;
   });
+  // An object literal (no URL segment is read) takes the fields directly; spreading a literal fails lint.
+  const literal = /^\{(.*)\}$/s.exec(base)?.[1]?.trim();
+  if (literal !== undefined) return `{ ${[...(literal ? [literal] : []), ...fields].join(", ")} }`;
   return `{ ...${base}, ${fields.join(", ")} }`;
 }
 
@@ -906,6 +910,7 @@ class Imports {
   private named = new Map<string, Set<string>>();
   private defaults: string[] = [];
   private optional = new Map<string, string>();
+  private optionalDefaults = new Map<string, string>();
   add(from: string, ...names: string[]) {
     const set = this.named.get(from) ?? new Set<string>();
     for (const n of names) set.add(n);
@@ -913,6 +918,10 @@ class Imports {
   }
   addWhenUsed(from: string, name: string) {
     this.optional.set(name, from);
+  }
+  /** A default import for a component only some emitters render (`<NotFound />` in a deferred result). */
+  addDefaultWhenUsed(name: string, from: string) {
+    this.optionalDefaults.set(name, from);
   }
   addDefault(name: string, from: string) {
     this.defaults.push(`import ${name} from ${JSON.stringify(from)};`);
@@ -924,11 +933,14 @@ class Imports {
   text(body = ""): string {
     for (const [name, from] of this.optional)
       if (new RegExp(`\\b${name}\\(`).test(body)) this.add(from, name);
+    const optionalDefaults = [...this.optionalDefaults]
+      .filter(([name]) => new RegExp(`<${name}\\b`).test(body))
+      .map(([name, from]) => `import ${name} from ${JSON.stringify(from)};`);
     const named = [...this.named].map(
       ([from, names]) =>
         `import { ${[...names].sort().join(", ")} } from ${JSON.stringify(from)};`,
     );
-    return [...named, ...this.defaults].join("\n");
+    return [...named, ...this.defaults, ...optionalDefaults].join("\n");
   }
 }
 
@@ -981,8 +993,10 @@ function boundaries(
   add(route.error, "RouteError", "errorComponent");
   const attached = !route.notFoundTarget || route.notFoundTarget === route.id;
   add(attached ? route.notFound : null, "NotFound", "notFoundComponent");
+  // A not-found boundary that belongs to another route is rendered here only by a deferred result's
+  // `missing={<NotFound />}` (server pages and layouts that stream); a client page or layout has no use for it.
   if (!attached && route.notFound && (route.pending || route.outletSuspenseAncestor))
-    imports.addDefault("NotFound", relativeImport(route.routeFile, route.notFound));
+    imports.addDefaultWhenUsed("NotFound", relativeImport(route.routeFile, route.notFound));
   return options;
 }
 
@@ -1005,7 +1019,12 @@ function propsAlias(source: string, code: string): string {
 
 /** A server function handler's parameter list, naming `data` only when the body reads it. */
 function handlerArgs(code: string): string {
-  return /\bdata\b/.test(code) ? "{ data }" : "";
+  return readsData(code) ? "{ data }" : "";
+}
+
+/** Whether emitted code reads `data`. A quoted route id ("/data/") or a property (`error.data`) isn't a read. */
+function readsData(code: string): boolean {
+  return /(?<![.\w$])data\b/.test(code.replace(/"(?:[^"\\\n]|\\.)*"/g, '""'));
 }
 
 /**
@@ -1279,16 +1298,19 @@ function emitClientPage(route: PlannedRoute, ctx: EmitContext): string {
     const readsPath = props.text.includes("data.path");
     if (readsPath) imports.add(ROUTER_PACKAGE, "useLocation");
     component = "RouteComponent";
+    // Only what the props read: an unread hook value is an unused binding and an unnecessary memo dependency.
+    const read = [
+      ...(props.text.includes("data.params") ? ["params"] : []),
+      ...(readsPath ? ["path"] : []),
+      ...(props.text.includes("data.search") ? ["search"] : []),
+    ];
     body = `
 type Props = (Parameters<typeof Page> extends [infer P, ...unknown[]] ? P : unknown) & Record<string, unknown>;
 
 function RouteComponent() {
-  const params = Route.useParams() as Record<string, string>;
-${readsPath ? "  const path = useLocation({ select: (location) => location.pathname });\n" : ""}  const search = Route.useSearch() as Record<string, unknown>;
-  const props = useMemo(() => {
-    const data = { params, ${readsPath ? "path, " : ""}search };
-    return ${props.text};
-  }, [params, ${readsPath ? "path, " : ""}search]);
+${read.includes("params") ? "  const params = Route.useParams() as Record<string, string>;\n" : ""}${readsPath ? "  const path = useLocation({ select: (location) => location.pathname });\n" : ""}${read.includes("search") ? "  const search = Route.useSearch() as Record<string, unknown>;\n" : ""}  const props = useMemo(() => {
+    ${read.length ? `const data = { ${read.join(", ")} };\n    ` : ""}return ${props.text};
+  }, [${read.join(", ")}]);
   return <Page {...(props as Props)} />;
 }
 `;
@@ -2492,6 +2514,7 @@ function namedOrDefault(
 }
 
 const rscHandlerLoader = (from: string, source: string) => `async function loadHandler(): Promise<typeof import(${JSON.stringify(relativeImport(from, source))})> {
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an app that loads Vite RSC's types has no error here for @ts-expect-error
   // @ts-ignore Vite RSC replaces this cross-environment import; no app-wide ambient types needed.
   const entry = await import.meta.viteRsc.loadModule("rsc", ${JSON.stringify(RSC_REQUEST_ENTRY)});
   return entry.handlers[${JSON.stringify(source)}]();

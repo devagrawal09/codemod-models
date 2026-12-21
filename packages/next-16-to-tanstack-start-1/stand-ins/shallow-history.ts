@@ -174,7 +174,7 @@ function install(win: BrowserWindow) {
       unsubscribeHistory();
       underlying.destroy();
       restoreBrowser();
-      delete win[installed];
+      Reflect.deleteProperty(win, installed);
     },
   };
   return {
@@ -224,7 +224,8 @@ function install(win: BrowserWindow) {
           publishUrl();
         } else if (toLocation.publicHref === underlying.location.href && shallow(rawState())) {
           // An explicit refresh can adopt the visible path without another History API call.
-          const { [marker]: _entry, ...state } = rawState() as State;
+          const state = { ...(rawState() as State) };
+          Reflect.deleteProperty(state, marker);
           originals.replace.call(browser, state, "");
           currentIsShallow = false;
         }

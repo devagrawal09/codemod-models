@@ -21,7 +21,7 @@ This directory is published to the Codemod Registry as **`next-to-tanstack-start
    ```sh
    rm -rf node_modules package-lock.json && npm install --ignore-scripts --no-audit --no-fund   # at the repo root
    ```
-2. Gates, from this directory: `npm test`, `npm run typecheck`, `npm run test:built`; `npm test` and `npm run typecheck` in `packages/next/16`; `../../node_modules/.bin/codemod workflow validate -w .`.
+2. Gates, from this directory: `npm test` (it ends with the generated-output lint and format gate, `tests/tools/lint-generated.mjs --suite`), `npm run typecheck`, `npm run test:built`; `npm test` and `npm run typecheck` in `packages/next/16`; `../../node_modules/.bin/codemod workflow validate -w .`.
 3. Version: the same new version in `registry/codemod.yaml` and `package.json` (the test checks they match). Don't republish a version with different contents.
 4. Read `registry/README.md` as a stranger would: it's the registry page.
 5. Settle the open questions below (licence, repository, scope).

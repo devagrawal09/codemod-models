@@ -6,7 +6,7 @@ import { next, readPageExtensions, getRootLockfiles, stringValue, unreadSentryWr
 import type { Flag, AppRouterApp as NextApp, NextConfigObject } from "@codemod-models/next-16";
 import { dependencies } from "codemod/deps";
 import type { DependencyGraph } from "codemod/deps";
-import { STAND_INS_DIR, fingerprint, fromApp, inApp, markerPath } from "./shared.ts";
+import { STAND_INS_DIR, fingerprint, fromApp, inApp, jsonFileText, markerPath } from "./shared.ts";
 import type { FromStep, Params } from "./shared.ts";
 import { pathExists } from "./model-helpers.ts";
 import { ROUTES_DIR } from "@codemod-models/tanstack-router-1";
@@ -180,19 +180,15 @@ export function markerText(marker: {
   config: Record<string, string | null>;
 }): string {
   const created = new Set(marker.created);
-  return `${JSON.stringify(
-    {
-      migratedBy: MIGRATED_BY,
-      markerVersion: MARKER_VERSION,
-      app: marker.app,
-      finalized: marker.finalized,
-      changed: [...marker.written].filter((path) => !created.has(path)).sort(),
-      created: [...created].sort(),
-      config: marker.config,
-    },
-    null,
-    2,
-  )}\n`;
+  return jsonFileText({
+    migratedBy: MIGRATED_BY,
+    markerVersion: MARKER_VERSION,
+    app: marker.app,
+    finalized: marker.finalized,
+    changed: [...marker.written].filter((path) => !created.has(path)).sort(),
+    created: [...created].sort(),
+    config: marker.config,
+  });
 }
 
 export interface Marker {

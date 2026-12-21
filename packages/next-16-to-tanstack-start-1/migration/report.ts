@@ -11,7 +11,7 @@ import { checkConventionSources, inventoryNextApp, startFilesTaken, workspaceChi
 import { multipleDocuments } from "./multiple-documents.ts";
 import { planFileRoutes, planRootParams } from "./route-plan.ts";
 import { pathExists } from "./model-helpers.ts";
-import { fingerprint, inApp, markerPath, STAND_INS_DIR } from "./shared.ts";
+import { fingerprint, inApp, jsonFileText, markerPath, STAND_INS_DIR } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
 import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY } from "./config.ts";
@@ -636,12 +636,12 @@ export function checkReportDestination(value: string): string {
 }
 
 export function saveExplicitReport(path: string, report: FromStep<MigrationReport>) {
-  commitChanges([createFile(checkReportDestination(path), JSON.stringify(report, null, 2) + "\n")]);
+  commitChanges([createFile(checkReportDestination(path), jsonFileText(report))]);
 }
 
 export function writeNextReport(app: AppRouterApp, report: FromStep<MigrationReport>, explicit: string | null) {
   const target = nextReportPaths(app);
-  const json = JSON.stringify(report, null, 2) + "\n";
+  const json = jsonFileText(report);
   const sidecars = [json, renderReport(report as MigrationReport)];
   const extra = explicit && explicit !== target[0] ? checkReportDestination(explicit) : null;
   if (target.some(pathExists)) throw new Error("A migration report output path already exists");
@@ -653,7 +653,7 @@ export function writeNextReport(app: AppRouterApp, report: FromStep<MigrationRep
   commitChanges([
     ...target.map((path, i) => createFile(path, sidecars[i]!)),
     ...(extra ? [createFile(extra, json)] : []),
-    parse({ text, path: marker }).root().replace(JSON.stringify(data, null, 2) + "\n"),
+    parse({ text, path: marker }).root().replace(jsonFileText(data)),
   ]);
   return target;
 }

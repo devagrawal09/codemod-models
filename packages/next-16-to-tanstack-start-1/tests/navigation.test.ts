@@ -380,7 +380,7 @@ test("a test's import that resolves nowhere leaves every call site on its stand-
 
 // A missing generated client keeps test-visible links on their stand-ins.
 test("unresolved generated imports are reported without installing or running lifecycle scripts during planning", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { fileURLToPath } = await import("node:url");
   const { manifest, LAYOUT, PAGE } = await import("./harness.ts");
   const run = await runWorkflow(fileURLToPath(new URL("../workflow.ts", import.meta.url)), {

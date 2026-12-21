@@ -18,7 +18,10 @@ export interface FormProps extends Omit<FormHTMLAttributes<HTMLFormElement>, "ac
   ref?: Ref<HTMLFormElement>;
 }
 
-export default function Form({ action, replace, scroll, prefetch: _prefetch, onSubmit, ref, ...rest }: FormProps) {
+export default function Form({ action, replace, scroll, onSubmit, ref, ...given }: FormProps) {
+  // next/form's prefetch stops here: a <form> doesn't take it.
+  const rest: Omit<typeof given, "prefetch"> = { ...given };
+  Reflect.deleteProperty(rest, "prefetch");
   const router = useRouter({ warn: false });
   if (typeof action !== "string") return <form ref={ref} action={action} onSubmit={onSubmit} {...rest} />;
   const handleSubmit = (event: SubmitEvent) => {

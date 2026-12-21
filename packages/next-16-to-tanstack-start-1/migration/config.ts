@@ -735,6 +735,14 @@ function configDeclarations(root: SgNode): Map<string, SgNode> {
   return out;
 }
 
+/** next.config's @next/mdx options with the plugin's own fields. Options written as an object literal take them directly: spreading a literal fails lint. */
+function mdxOptions(options: string, fields: string): string {
+  const literal = /^\{(.*)\}$/s.exec(options.trim())?.[1]?.trim().replace(/,$/, "");
+  // A comment on the literal's last line would take the added fields with it.
+  if (literal === undefined || /\/\/[^\n]*$/.test(literal)) return `{ ...${options}, ${fields} }`;
+  return `{ ${[...(literal ? [literal] : []), fields].join(", ")} }`;
+}
+
 /** vite.config's @mdx-js/rollup plugin for next.config's @next/mdx, or a commented stub saying why not. */
 export function mdxPlugin(mdx: FromStep<MdxFacts>): string {
   const provider = mdx.provider ? `, providerImportSource: fileURLToPath(new URL(${JSON.stringify(`./${mdx.provider}`)}, import.meta.url))` : "";
@@ -746,12 +754,12 @@ export function mdxPlugin(mdx: FromStep<MdxFacts>): string {
       enforce: "pre",
       ...mdx((() => {
         ${mdx.prelude.join("\n").replace(/\n/g, "\n        ")}
-        return { ...${mdx.options}, ${include}${provider} };
+        return ${mdxOptions(mdx.options, `${include}${provider}`)};
       })()),
     }`;
   if (mdx.options)
     return `// next.config's @next/mdx: .mdx modules compile with the same options; mdx-components is the provider, as in Next.js.
-    { enforce: "pre", ...mdx({ ...${mdx.options}, ${include}${provider} }) }`;
+    { enforce: "pre", ...mdx(${mdxOptions(mdx.options, `${include}${provider}`)}) }`;
   return `// next.config's @next/mdx options weren't converted (${mdx.why}). Add @mdx-js/rollup with them:
     // { enforce: "pre", ...mdx({ remarkPlugins: [/* ... */], rehypePlugins: [/* ... */], ${include}${provider ? `, providerImportSource: "./${mdx.provider}"` : ""} }) },`;
 }

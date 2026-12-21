@@ -260,7 +260,7 @@ test("an app with JSX in .js files gets a Vite plugin that compiles it, as Next.
 });
 
 test("inherited Next config drives route and convention inventory but is never written or deleted", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { fileURLToPath } = await import("node:url");
   const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
   const params = { app: "apps/web", install: false, finalize: false };
@@ -579,7 +579,7 @@ test("hoisted CommonJS bindings stop for a non-default proxy, but wire and flag 
 });
 
 test("mutated pageExtensions stop before a frozen install can touch the app", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { fileURLToPath } = await import("node:url");
   const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
   const install = "Install dependencies from the lockfile, so the modules tests import resolve";
@@ -602,7 +602,7 @@ test("mutated pageExtensions stop before a frozen install can touch the app", as
 });
 
 test("the convention check rejects a boundary made ambiguous by source config before any install", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { fileURLToPath } = await import("node:url");
   const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
   const target = {
@@ -624,7 +624,7 @@ test("the convention check rejects a boundary made ambiguous by source config be
 
 // The final audit is independent of how the inventory chose the files.
 test("an inventory that plans no proxy or instrumentation for an app that has them stops the run before the write", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { fileURLToPath } = await import("node:url");
   const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
   const INVENTORY = "Inventory the Next.js app: routes, config, fonts, assets";
@@ -650,7 +650,7 @@ test("an inventory that plans no proxy or instrumentation for an app that has th
 });
 
 test("the pre-write audit rejects wrong proxy imports and missing Nitro startup wiring even with a correct inventory", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { fileURLToPath } = await import("node:url");
   const workflow = fileURLToPath(new URL("../workflow.ts", import.meta.url));
   const setupStep = "Write vite.config, app.config, server.ts and router.tsx from next.config";
@@ -697,7 +697,7 @@ test("the pre-write audit also checks the generated vite.config.mts in a CommonJ
 });
 
 test("the physical audit sees symlink candidates the file inventory doesn't list", async () => {
-  const { runWorkflow } = await import("codemod/testing");
+  const { runWorkflow } = await import("./harness.ts");
   const { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { dirname, join } = await import("node:path");

@@ -293,7 +293,7 @@ export function wrapStaticHandler(
             } catch (error) {
               onError(error);
               if (!failed) throw error;
-              for (const name of [...headers.keys()]) headers.delete(name);
+              for (const name of Array.from(headers.keys())) headers.delete(name);
               return failed();
             }
             return new Response(event.req.method === "HEAD" ? null : answer.body, { status: answer.status, statusText: answer.statusText, headers: answerHeaders });
@@ -312,7 +312,7 @@ export function wrapStaticHandler(
       } catch (error) {
         onError(error);
         // Nothing of the file's (or the rules') goes out with a failed answer.
-        for (const name of [...headers.keys()]) headers.delete(name);
+        for (const name of Array.from(headers.keys())) headers.delete(name);
         if (!failed) throw error;
         return failed();
       }

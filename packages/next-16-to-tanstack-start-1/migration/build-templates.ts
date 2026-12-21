@@ -252,7 +252,7 @@ function rscProxy(): Plugin {
 }
 
 ` : ""}\
-${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${inlinedReads.length || facts.runtimeFiles ? SYNTAX_MATCHES : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}${markdownInterop ? MARKDOWN_RSC_INTEROP : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
+${facts.workflow ? WORKFLOW_ONCE : ""}${facts.jsxInJs ? JSX_IN_JS : ""}${inlinedReads.length ? inlineAssetReadsText(inlinedReads) : ""}${inlinedReads.length || facts.runtimeFiles ? syntaxMatchesText(Boolean(facts.runtimeFiles)) : ""}${facts.runtimeFiles ? runtimeFileReadsText(runtimeAssets, workspaceDepth, traceRoutes) : ""}${markdownInterop ? MARKDOWN_RSC_INTEROP : ""}// webpack gives server modules their source file as import.meta.url, so packages that read files next to
 // their source (fonts, images, with outputFileTracingIncludes) keep working. Vite gives the chunk's URL.
 function sourceModuleUrls(): Plugin {
   return {
@@ -945,9 +945,10 @@ export function __nextToStartLoadPackage(request, files, sync) {
 /**
  * Emitted with the plugins that rewrite reads the migration planned (inlined assets, runtime files): they
  * find each read by its syntax, so the app's formatter (quotes, spacing, line breaks, trailing commas,
- * redundant parentheses) can't hide it.
+ * redundant parentheses) can't hide it. Only the runtime-files plugin reads a call's arguments (`callArguments`):
+ * a config without it doesn't get those two helpers, which nothing there would use.
  */
-const SYNTAX_MATCHES = String.raw`
+const syntaxMatchesText = (callArguments: boolean) => String.raw`
 // Reads the migration planned, found by their syntax rather than their text: the app's formatter may have
 // changed a module's quotes, spacing, line breaks or parentheses since the migration read it.
 type SyntaxNode = { type: string; start: number; end: number; arguments?: unknown; source?: unknown; callee?: unknown; expression?: unknown; [key: string]: unknown };
@@ -955,10 +956,10 @@ type SyntaxParse = (code: string, options: { lang: "js" | "jsx" | "ts" | "tsx" }
 type SyntaxEdit = { start: number; end: number; text: string };
 // Next.js compiles JSX in .js and .mjs modules too, so every JavaScript module is read as JSX.
 const syntaxLang = (file: string) => (/\.[cm]?tsx$/.test(file) ? "tsx" : /\.[cm]?ts$/.test(file) ? "ts" : "jsx");
-// import(...) is an ImportExpression in ESTree: its argument is source, not arguments.
+${callArguments ? String.raw`// import(...) is an ImportExpression in ESTree: its argument is source, not arguments.
 const syntaxArguments = (node: SyntaxNode): SyntaxNode[] =>
   node.type === "ImportExpression" ? [node.source as SyntaxNode] : ((node.arguments as SyntaxNode[] | undefined) ?? []);
-const unparenthesized = (node: SyntaxNode): SyntaxNode =>
+` : ""}const unparenthesized = (node: SyntaxNode): SyntaxNode =>
   node.type === "ParenthesizedExpression" ? unparenthesized(node.expression as SyntaxNode) : node;
 function syntaxKey(node: SyntaxNode): string {
   return JSON.stringify(unparenthesized(node), (key, value) => {
@@ -996,14 +997,14 @@ function syntaxMatches(parse: SyntaxParse, code: string, file: string, snippets:
   visit(parse(code, { lang: syntaxLang(file) }));
   return found;
 }
-/** Which argument of the call (snippet) is the expression (argument), or -1. */
+${callArguments ? String.raw`/** Which argument of the call (snippet) is the expression (argument), or -1. */
 function syntaxArgumentIndex(parse: SyntaxParse, snippet: string, argument: string, file: string): number {
   const call = syntaxExpression(parse, snippet, file);
   const target = syntaxExpression(parse, argument, file);
   if (!call || !target) return -1;
   return syntaxArguments(call).findIndex((arg) => syntaxKey(arg) === syntaxKey(target));
 }
-function applySyntaxEdits(code: string, edits: SyntaxEdit[]): string {
+` : ""}function applySyntaxEdits(code: string, edits: SyntaxEdit[]): string {
   let out = code;
   let last = Infinity;
   for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
@@ -1186,6 +1187,7 @@ export const staticProxyCallText = (publicMime?: PublicMimeProfile) =>
   `export default staticProxy(inventory, staticHandler, globalMiddleware, headerRules, pipeline, request, filesServedElsewhere${publicMime ? ", " + JSON.stringify(publicMime) : ""});`;
 
 export const staticProxyEntryText = (publicMime?: PublicMimeProfile) => `import inventory from "#nitro/virtual/public-assets-data";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- typed where Nitro or the plugin declares the module, so @ts-expect-error can fail
 // @ts-ignore Nitro's registered global middleware, where its static handler is.
 import { globalMiddleware } from "#nitro/virtual/routing";
 import staticHandler from "virtual:next-to-start/nitro-static";
@@ -1203,7 +1205,8 @@ ${staticProxyCallText(publicMime)}
 `;
 
 /** The headers-only public-file plugin for an app without proxy.ts (static-headers.ts). */
-export const staticHeadersEntryText = (configImport: string, publicMime?: PublicMimeProfile) => `// @ts-ignore Nitro's registered global middleware, where its static handler is.
+export const staticHeadersEntryText = (configImport: string, publicMime?: PublicMimeProfile) => `// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- typed where Nitro or the plugin declares the module, so @ts-expect-error can fail
+// @ts-ignore Nitro's registered global middleware, where its static handler is.
 import { globalMiddleware } from "#nitro/virtual/routing";
 import staticHandler from "virtual:next-to-start/nitro-static";
 import config, { headerRules } from ${JSON.stringify(configImport)};
@@ -1221,7 +1224,7 @@ export const RSC_PROXY = "virtual:next-to-start/rsc-proxy";
 
 export const rscRequestsText = (entry: string, handlers: readonly string[], proxyFile: string | null) =>
   `// Next runs App Router handlers and proxy.ts with react-server conditions. Keep them out of Start's SSR graph.
-${proxyFile ? `// @ts-ignore Keep the exact filename Next selected.\nexport * as proxyModule from ${JSON.stringify(relativePath(entry, proxyFile))};\n` : ""}
+${proxyFile ? `// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the app's tsconfig disallows the extension\n// @ts-ignore Keep the exact filename Next selected.\nexport * as proxyModule from ${JSON.stringify(relativePath(entry, proxyFile))};\n` : ""}
 export const handlers = {
 ${[...new Set(handlers)].map(source => `  ${JSON.stringify(source)}: () => import(${JSON.stringify(relativeImport(entry, source))}),`).join("\n")}
 };
@@ -1231,6 +1234,7 @@ export const proxyPipelineText = (
   configImport: string,
   boundary: { handler: "proxy" | "middleware"; config: string | null },
 ) => `import appConfig from ${JSON.stringify(configImport)};
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- typed where Nitro or the plugin declares the module, so @ts-expect-error can fail
 // @ts-ignore Resolved by the generated Vite plugin in both the Start and Nitro builds.
 import { proxyModule } from ${JSON.stringify(RSC_PROXY)};
 import { type Pipeline, type Proxy${boundary.config === null ? "" : ", type ProxyMatcher"} } from "./next/request";

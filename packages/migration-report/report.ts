@@ -118,11 +118,16 @@ export function buildReport(input: ReportInput) {
 }
 export type MigrationReport = ReturnType<typeof buildReport>;
 export function renderReport(report: MigrationReport): string {
-  const md = (value: string) => clean(value).replace(/[&<>`]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "`": "&#96;" })[char] ?? char);
+  // Text as Markdown shows it and as Prettier leaves it: a path like __tests__/a.ts would read as bold (and be
+  // rewritten to **tests**), a run of spaces would be joined. An underscore inside a word is only a character.
+  const html = (value: string) => clean(value).replace(/[&<>`]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "`": "&#96;" })[char] ?? char);
+  const md = (value: string) => html(value).replace(/ {2,}/g, " ")
+    .replace(/[*_]/g, (char, at: number, text: string) =>
+      char === "_" && /[A-Za-z0-9]/.test(text.charAt(at - 1)) && /[A-Za-z0-9]/.test(text.charAt(at + 1)) ? char : `\\${char}`);
   const lines = ["# Migration report", "",
     `**${md(report.workflow)}**: ${report.status}. ${report.issues.length} issue kinds.`, ""];
   if (report.source?.commit) lines.push(`Source commit: \`${report.source.commit}\`.`, "");
-  if (report.source?.marker) lines.push(`Marker: \`${md(report.source.marker)}\`.`, "");
+  if (report.source?.marker) lines.push(`Marker: \`${html(report.source.marker)}\`.`, "");
   for (const severity of severities) {
     const issues = report.issues.filter(issue => issue.severity === severity);
     if (!issues.length) continue;

@@ -1,8 +1,56 @@
 // Runs the package's workflow on an inline Next.js 16 app, as `codemod workflow run` does.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runWorkflow, type FileTree, type RunWorkflowOptions } from "codemod/testing";
+import { runWorkflow as runCodemodWorkflow, type FileTree, type RunWorkflowOptions } from "codemod/testing";
 
 const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
+
+/** Set by tests/tools/lint-generated.mjs: where every run's generated files are kept for its lint and format check. */
+const GENERATED_OUTPUT_DIR = process.env.NEXT_START_GENERATED_OUTPUT_DIR;
+
+/**
+ * Keep what a run generated: the files its marker lists as created (routes, stand-ins, config), the marker and
+ * the report. One directory per distinct file text and extension, holding the file at its path in the app, so
+ * the stand-ins every fixture gets are kept once. Files the migration edited in place are the fixture's own code.
+ */
+function keepGenerated(changes: Record<string, string | null>): void {
+  if (!GENERATED_OUTPUT_DIR) return;
+  const marker = Object.keys(changes).find((path) => /(^|\/)src\/start\/migration\.json$/.test(path));
+  if (!marker || typeof changes[marker] !== "string") return;
+  let created: unknown;
+  try {
+    created = JSON.parse(changes[marker]).created;
+  } catch {
+    return;
+  }
+  if (!Array.isArray(created)) return;
+  const beside = (name: string) => marker.replace(/migration\.json$/, name);
+  for (const path of new Set([...created, marker, beside("report.json"), beside("REPORT.md")])) {
+    const text = typeof path === "string" ? changes[path] : null;
+    const extension = typeof path === "string" ? /\.(?:[cm]?[jt]sx?|json|md)$/.exec(path)?.[0] : undefined;
+    if (typeof text !== "string" || !extension) continue;
+    const kept = join(GENERATED_OUTPUT_DIR, createHash("sha256").update(extension).update("\0").update(text).digest("hex").slice(0, 20));
+    if (existsSync(kept)) continue;
+    // Test files run in parallel processes: write aside, then rename into place.
+    const aside = `${kept}.${process.pid}`;
+    mkdirSync(dirname(join(aside, path as string)), { recursive: true });
+    writeFileSync(join(aside, path as string), text);
+    try {
+      renameSync(aside, kept);
+    } catch {
+      rmSync(aside, { recursive: true, force: true });
+    }
+  }
+}
+
+/** `runWorkflow` of codemod/testing. Every test runs the workflow through this one, so the generated-output gate sees each fixture. */
+export const runWorkflow: typeof runCodemodWorkflow = async (workflow, options) => {
+  const run = await runCodemodWorkflow(workflow, options);
+  if (run.changes) keepGenerated(run.changes as Record<string, string | null>);
+  return run;
+};
 
 /** The migration alone: no install before it and no finalize after it (tests/finalize.test.ts covers those). */
 export const MIGRATION_ONLY = { install: false, finalize: false };

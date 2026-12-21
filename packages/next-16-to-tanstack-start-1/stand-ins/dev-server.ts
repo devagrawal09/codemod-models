@@ -6,6 +6,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
 import { parseSync, type DevEnvironment, type Plugin } from "vite";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import { fillForwardedHeaders } from "./forwarded-headers.ts";
 
@@ -40,7 +41,7 @@ export function basePathDev(basePath: string): Plugin {
       server.middlewares.use((req, res, next) => {
         const path = req.url?.split(/[?#]/, 1)[0];
         if (!path || path === basePath || path.startsWith(`${basePath}/`) || /^\/@(?:vite|fs|id)\//.test(path)) return next();
-        void Promise.resolve(handle(req, res)).catch(next);
+        void Promise.resolve(handle(req, res)).catch((error: unknown) => setImmediate(next, error));
       });
     },
   };

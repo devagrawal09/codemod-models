@@ -40,6 +40,76 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
+/** Columns `text` takes, as Prettier counts them: wide East Asian characters and emoji take two, combining marks none. */
+function columns(text: string): number {
+  if (/^[\x20-\x7e]*$/.test(text)) return text.length;
+  let width = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || (code >= 0x300 && code <= 0x36f)) continue;
+    width += (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0x303e) || (code >= 0x3041 && code <= 0x33ff) ||
+      (code >= 0x3400 && code <= 0x4dbf) || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0xa000 && code <= 0xa4cf) ||
+      (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) ||
+      (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x1f300 && code <= 0x1faff) ||
+      (code >= 0x20000 && code <= 0x3fffd) ? 2 : 1;
+  }
+  return width;
+}
+
+/**
+ * A value as the text of a .json file, laid out as Prettier's defaults lay JSON out (80 columns, two
+ * spaces), so `prettier --check` passes on the marker and the report as written. JSON.stringify(value,
+ * null, 2) puts every array item on its own line; Prettier joins an array that fits on one line, fills
+ * a long array of numbers, and keeps an object open.
+ */
+export function jsonFileText(value: unknown): string {
+  const WIDTH = 80;
+  type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+  const filled = (value: Json) => typeof value === "object" && value !== null && (Array.isArray(value) ? value.length : Object.keys(value).length) > 0;
+  // On one line, or null: an object with properties is always open.
+  const flat = (value: Json): string | null => {
+    if (!Array.isArray(value)) return filled(value) ? null : JSON.stringify(value);
+    if (alwaysOpen(value)) return null;
+    const items = value.map(flat);
+    return items.includes(null) ? null : `[${items.join(", ")}]`;
+  };
+  // Prettier opens an array of several objects (or several arrays) that each have more than one entry.
+  const alwaysOpen = (items: Json[]) => items.length > 1 && items.every((item) =>
+    typeof item === "object" && item !== null && Array.isArray(item) === Array.isArray(items[0]) &&
+    (Array.isArray(item) ? item.length : Object.keys(item).length) > 1);
+  // `before` and `after` are the columns the value's first line has in front and its last line has behind it.
+  const print = (value: Json, indent: string, before: number, after: number): string => {
+    if (!filled(value)) return JSON.stringify(value);
+    const inner = `${indent}  `;
+    if (!Array.isArray(value)) {
+      const entries = Object.entries(value as { [key: string]: Json });
+      return `{\n${entries.map(([key, item], i) => {
+        const name = `${JSON.stringify(key)}: `;
+        return `${inner}${name}${print(item, inner, columns(inner + name), i < entries.length - 1 ? 1 : 0)}`;
+      }).join(",\n")}\n${indent}}`;
+    }
+    const line = flat(value);
+    if (line !== null && before + columns(line) + after <= WIDTH) return line;
+    if (value.length > 1 && value.every((item) => typeof item === "number")) {
+      const lines: string[] = [];
+      let current = inner;
+      value.forEach((item, i) => {
+        const text = JSON.stringify(item);
+        if (i === 0) current += text;
+        else if (columns(`${current}, ${text}`) <= WIDTH) current += `, ${text}`;
+        else {
+          lines.push(`${current},`);
+          current = inner + text;
+        }
+      });
+      return `[\n${[...lines, current].join("\n")}\n${indent}]`;
+    }
+    return `[\n${value.map((item, i) => `${inner}${print(item, inner, columns(inner), i < value.length - 1 ? 1 : 0)}`).join(",\n")}\n${indent}]`;
+  };
+  // What JSON.stringify would write: no undefined, functions or toJSON left to decide.
+  return `${print(JSON.parse(JSON.stringify(value)) as Json, "", 0, 0)}\n`;
+}
+
 /** The file the migration writes beside the stand-ins: what it wrote, and whether it was finalized. */
 export function markerPath(appDir: string): string {
   return appDir === "." || appDir === "" ? `${STAND_INS_DIR}/migration.json` : `${appDir}/${STAND_INS_DIR}/migration.json`;

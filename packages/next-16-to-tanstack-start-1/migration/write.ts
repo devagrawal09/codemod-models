@@ -4,7 +4,7 @@
 import { parse } from "codemod/ast-grep";
 import type { Edit } from "codemod/ast-grep";
 import { createFile, files } from "codemod/files";
-import { fingerprint, markerPath, utf8Length } from "./shared.ts";
+import { fingerprint, jsonFileText, markerPath, utf8Length } from "./shared.ts";
 import type { FromStep, Written } from "./shared.ts";
 import type { AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { applyManifestPlan } from "./manifests.ts";
@@ -67,7 +67,7 @@ export function recordWrittenConfig(app: NextApp) {
   const marker = JSON.parse(text);
   marker.config = config;
   commitChanges([
-    parse({ text, path }).root().replace(`${JSON.stringify(marker, null, 2)}\n`),
+    parse({ text, path }).root().replace(jsonFileText(marker)),
   ]);
   return config;
 }

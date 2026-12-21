@@ -22,7 +22,8 @@ export enum RedirectType {
 
 /** Next's incremental HTML insertion has no equivalent in Start's SSR response.
  * This compatibility hook is intentionally inert; move essential markup into the document. */
-export function useServerInsertedHTML(_callback: () => ReactNode): void {
+export function useServerInsertedHTML(callback: () => ReactNode): void;
+export function useServerInsertedHTML(): void {
   requireClientComponent("useServerInsertedHTML");
 }
 
@@ -141,7 +142,8 @@ export function useParams<T extends Record<string, string | string[]> = Record<s
  * The path segments below the layout that renders the calling component: the nearest route match
  * stands for that layout. Route groups aren't segments here, as they are in Next.js.
  */
-export function useSelectedLayoutSegments(_parallelRoutesKey?: string): string[] {
+export function useSelectedLayoutSegments(parallelRoutesKey?: string): string[];
+export function useSelectedLayoutSegments(): string[] {
   requireClientComponent("useSelectedLayoutSegments");
   const base = useMatch({ strict: false, select: (match) => match.pathname });
   const pathname = usePathname();

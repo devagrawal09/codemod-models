@@ -10,8 +10,10 @@
 import { definePlugin } from "nitro";
 import { fileURLToPath } from "node:url";
 import type * as RequestPipeline from "./next/request.ts";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as staticHandlers from "./static-handler.ts";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as publicPaths from "./static-proxy-path.ts";
 

@@ -5,8 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runWorkflow } from "codemod/testing";
-import { LAYOUT, MIGRATION_ONLY, manifest, migrate, outputOf, PAGE } from "./harness.ts";
+import { LAYOUT, MIGRATION_ONLY, manifest, migrate, outputOf, PAGE, runWorkflow } from "./harness.ts";
 
 test("boundary imports check conditional exports and flag unverified packages", async () => {
   const app = {

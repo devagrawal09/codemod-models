@@ -105,7 +105,7 @@ export class RequestCookies {
     return this;
   }
   [Symbol.iterator](): IterableIterator<[string, RequestCookie]> {
-    return [...this.#map].map(([name, value]): [string, RequestCookie] => [name, { name, value }])[Symbol.iterator]();
+    return [...this.#map].map(([name, value]): [string, RequestCookie] => [name, { name, value }]).values();
   }
   toString(): string {
     return [...this.#map].map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("; ");

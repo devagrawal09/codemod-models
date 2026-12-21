@@ -36,7 +36,12 @@ function resolve(src: ImageProps["src"]): { src: string; width?: number; height?
 /** The <img> attributes `<Image>` renders: next/image's getImageProps(). Without an optimizer there is no srcSet. */
 export type ImgProps = ImgHTMLAttributes<HTMLImageElement> & { src: string; srcSet?: string | undefined; width?: number | undefined; height?: number | undefined };
 
-export function getImageProps({ src, width, height, fill, quality, priority, preload, loading, placeholder: _placeholder, blurDataURL: _blur, unoptimized: _unoptimized, overrideSrc, loader, onLoadingComplete: _onLoadingComplete, style, ref: _ref, ...rest }: ImageProps): { props: ImgProps } {
+/** next/image's own props that an <img> doesn't take. */
+const NOT_FORWARDED = ["placeholder", "blurDataURL", "unoptimized", "onLoadingComplete", "ref"] as const;
+
+export function getImageProps({ src, width, height, fill, quality, priority, preload, loading, overrideSrc, loader, style, ...given }: ImageProps): { props: ImgProps } {
+  const rest: Omit<typeof given, (typeof NOT_FORWARDED)[number]> = { ...given };
+  for (const name of NOT_FORWARDED) Reflect.deleteProperty(rest, name);
   const resolved = resolve(src);
   const w = width !== undefined ? Number(width) : fill ? undefined : resolved.width;
   const h = height !== undefined ? Number(height) : fill ? undefined : resolved.height;

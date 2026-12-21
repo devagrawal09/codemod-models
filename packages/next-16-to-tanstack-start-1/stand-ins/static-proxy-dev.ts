@@ -4,6 +4,7 @@ import { createReadStream, readFileSync, realpathSync, statSync } from "node:fs"
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { NodeRequest, sendNodeResponse } from "srvx/node";
 import { normalizePath, type DevEnvironment, type Plugin } from "vite";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import { devPublicPath } from "./static-proxy-path.ts";
 
@@ -34,7 +35,7 @@ function publicFileAccess(root: string, dir: string, base: string, pathname: str
   const realDir = realPath(dir);
   if (realDir) publicDirs.push(fold(realDir));
   const inPublic = (file: string) => publicDirs.some(parent => contains(parent, fold(file)));
-  for (const path of [...paths]) {
+  for (const path of Array.from(paths)) {
     if (base && fold(path).startsWith(`${fold(base)}/`)) paths.add(path.slice(base.length));
   }
   for (const path of paths) {

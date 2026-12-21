@@ -13,10 +13,13 @@ import { extname, normalize, resolve, sep } from "node:path";
 import type { Nitro } from "nitro/types";
 import { staticMiddleware } from "srvx/static";
 import type { Plugin } from "vite";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as request from "./next/request.ts";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as publicPaths from "./static-proxy-path.ts";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import * as staticRange from "./static-handler.ts";
 
@@ -37,12 +40,12 @@ function hiddenViaViteRoute(dir: string, base: string, pathname: string): boolea
   const fsPath = new RegExp(`^(?:${basePrefix})?/+@fs/+(.*)$`, "i").exec(pathname)?.[1];
   if (fsPath === undefined) return false;
   let decoded = fsPath;
-  try { decoded = decodeURIComponent(fsPath); } catch {}
+  try { decoded = decodeURIComponent(fsPath); } catch { /* A broken escape: the path as it came. */ }
   const file = process.platform === "win32" && /^[A-Z]:\//i.test(decoded) ? decoded : `/${decoded}`;
   const publicDirs = new Set([fold(pathOf(dir))]);
-  try { publicDirs.add(fold(pathOf(realpathSync.native(dir)))); } catch {}
+  try { publicDirs.add(fold(pathOf(realpathSync.native(dir)))); } catch { /* No such directory: only its given path. */ }
   const candidates = new Set([fold(pathOf(file))]);
-  try { candidates.add(fold(pathOf(realpathSync.native(file)))); } catch {}
+  try { candidates.add(fold(pathOf(realpathSync.native(file)))); } catch { /* No such file: only its given path. */ }
   return [...candidates].some((candidate) => [...publicDirs].some((parent) => contains(parent, candidate)));
 }
 type NextConfig = request.NextConfig;
@@ -60,7 +63,7 @@ export function applyToHead(res: Pick<ServerResponse, "getHeader" | "hasHeader" 
   };
   const put = (key: string, value: string | string[]) => {
     const name = nameIn(key);
-    if (given && name !== undefined) delete given[name];
+    if (given && name !== undefined) Reflect.deleteProperty(given, name);
     res.setHeader(key, value);
   };
   const keys = [...add.keys()].filter((key) => !STATIC_FILE_ONLY_HEADERS.includes(key) && !(STATIC_FILE_HEADERS.includes(key) && has(key)));
@@ -111,7 +114,7 @@ export function withPublicHeaders(original: Middleware, headersFor: (req: Incomi
         const result = (writeHead as (status: number, ...rest: unknown[]) => ServerResponse).call(this, 500, { "content-length": "0", "cache-control": "no-store" });
         const end = res.end.bind(res);
         res.write = (() => true) as typeof res.write;
-        res.end = ((..._args: unknown[]) => end()) as typeof res.end;
+        res.end = (() => end()) as typeof res.end;
         return result;
       }
       return (writeHead as (status: number, ...rest: unknown[]) => ServerResponse).call(this, status, ...rest);

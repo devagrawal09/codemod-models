@@ -6,7 +6,8 @@ import { serverAction, type ActionResult } from "./actions";
 import { pageLocation } from "./next-page-request";
 import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 
-export function registerActionReference<T>(action: T, _id: string | undefined, _arity: number): T {
+export function registerActionReference<T>(action: T, id: string | undefined, arity: number): T;
+export function registerActionReference<T>(action: T): T {
   return action;
 }
 

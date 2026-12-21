@@ -72,6 +72,7 @@ import { navigationImports, standInModules } from "./migration/stand-ins.ts";
 // Combine plans and flags without using step-only APIs, so resume can replay safely.
 import {
   FORMATS_CSS,
+  FORMATS_MARKDOWN,
   FORMATTED_FILE,
   dockerfileScope,
   finishMigrationReport,
@@ -501,7 +502,7 @@ async function migrateNextApp(
   }
   // Refresh, sort/format, check a frozen install, then mark the migration finished.
   const finalize = params.finalize === false ? undefined : await finalizeMigration(
-    { app: app.dir, written, created: editedManifests.created, config: configAfterWrite },
+    { app: app.dir, written, report: reportWritten ?? [], created: editedManifests.created, config: configAfterWrite },
     params,
     installer,
   );
@@ -519,6 +520,8 @@ async function finalizeMigration(
   migration: {
     app: string;
     written: readonly string[];
+    /** report.json and REPORT.md, written after the write step: formatted with the rest (a marker read on a retry lists them itself). */
+    report?: readonly string[];
     created: readonly string[];
     /** The package manager's config as the migration's write step left it. */
     config: Record<string, string | null>;
@@ -557,10 +560,11 @@ async function finalizeMigration(
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
-      ? [...written, markerPath(appDir)].filter(
+      ? [...new Set([...written, ...(migration.report ?? []), markerPath(appDir)])].filter(
           (path) =>
             FORMATTED_FILE.test(path) ||
-            (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)),
+            (path.endsWith(".css") && FORMATS_CSS.has(formatter.name!)) ||
+            (path.endsWith(".md") && FORMATS_MARKDOWN.has(formatter.name!)),
         )
       : [];
     at = "Format the files the migration wrote";

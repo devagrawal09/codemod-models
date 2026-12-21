@@ -417,7 +417,7 @@ export function serverFunctionPages(
   const restartAllWalks = (why: string) => {
     log(`[next-to-start] the dev map's update failed (${why}); every page is walked again before the next write`);
     try {
-      for (const route of [...dev.walks.keys()]) dropWalk(route);
+      for (const route of Array.from(dev.walks.keys())) dropWalk(route);
       dev.routes.clear();
       for (const [id, f] of dev.facts) if (isPage(id, f)) dev.routes.add(id);
       dev.stale.clear();
@@ -454,7 +454,7 @@ export function serverFunctionPages(
       dropWalk(id);
     }
     const factsOf = (m: string) => dev.facts.get(m);
-    for (const route of [...(dev.reachedBy.get(id) ?? [])]) {
+    for (const route of Array.from(dev.reachedBy.get(id) ?? [])) {
       const walk = dev.walks.get(route);
       if (!walk || dev.stale.has(route)) continue;
       const asked = walk.wanted.get(id);

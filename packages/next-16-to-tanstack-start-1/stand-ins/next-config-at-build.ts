@@ -339,12 +339,12 @@ function checkedList(name: string, kind: Kind, list: unknown, basePath: string, 
             ...(destination?.startsWith("/") ? { destination: `${basePath}${destination === "/" ? "" : destination}` } : {}),
           });
         } catch (error) {
-          throw new Error(`${(error as Error).message}, with basePath ${JSON.stringify(basePath)} in front`);
+          throw new Error(`${(error as Error).message}, with basePath ${JSON.stringify(basePath)} in front`, { cause: error });
         }
       }
       return checked;
     } catch (error) {
-      throw new Error(`${where} rule ${index}: ${(error as Error).message}`);
+      throw new Error(`${where} rule ${index}: ${(error as Error).message}`, { cause: error });
     }
   });
 }
@@ -498,15 +498,14 @@ export function nextConfigAtBuild(load: () => Promise<{ default: NextConfig }>):
     },
     resolveId(id, importer, options) {
       if (id === NITRO_STATIC_ID) {
-        const context = this;
         // Always looked up: public-file Range answers and next.config headers() both wrap Nitro's own handler.
         let found: ReturnType<typeof nitroStaticHandler>;
         try {
           found = nitroStaticHandler(root);
         } catch (error) {
-          return context.error(`public-file Range answers and next.config headers() need Nitro's static handler (nitro/dist/runtime/internal/static.mjs), which wasn't found: ${String(error)}`);
+          return this.error(`public-file Range answers and next.config headers() need Nitro's static handler (nitro/dist/runtime/internal/static.mjs), which wasn't found: ${String(error)}`);
         }
-        if (found.warning && !staticWarned) context.warn(found.warning);
+        if (found.warning && !staticWarned) this.warn(found.warning);
         staticWarned = true;
         return found.file;
       }
