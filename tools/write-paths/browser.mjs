@@ -89,7 +89,10 @@ try {
   await writeFile(output, '');
   let signedInState;
   const flow = async (name, javascript, test, authenticated = false) => {
+    // A browser's User-Agent: Start answers headless Chromium's default (HeadlessChrome) as a crawler,
+    // with the whole page at once, which is not what a visitor with JavaScript off gets.
     const context = await browser.newContext({ baseURL: origin, javaScriptEnabled: javascript, serviceWorkers: 'block', locale: 'en-US',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       storageState: authenticated ? signedInState : undefined });
     const blocked = new Set();
     const network = [];

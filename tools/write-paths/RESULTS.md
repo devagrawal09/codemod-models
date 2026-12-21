@@ -14,8 +14,8 @@ build path (source/dependencies removed), then relocated `.output`.
 |---|---|---|---|---|---|
 | Email sign-up | on | works | works | works | works |
 | Email sign-in | on | works | works | works | works |
-| Email sign-up | off | fails: form hidden | fails: GET | fails: GET | fails: GET |
-| Email sign-in | off | fails: form hidden | fails: GET | fails: GET | fails: GET |
+| Email sign-up | off | fails: form hidden | fails: GET (crawler answer, see below) | fails: GET | fails: GET |
+| Email sign-in | off | fails: form hidden | fails: GET (crawler answer, see below) | fails: GET | fails: GET |
 | Create and save workout | on | works | works | works | works |
 | Enroll and start program session | on | works | works | works | works |
 | Change profile language | on | works | works | works | works |
@@ -52,6 +52,25 @@ session persisted). Those inputs include named password fields, so unrestricted
 fallback GET puts credentials in the query, not merely a failed write. The
 replay does not log URL query values. This doesn't involve native `FormData`:
 the real forms call plain-object actions or JSON endpoints from `onSubmit`.
+
+**Correction (2026-12-21): the Start columns of the two JS-off rows are the
+answer a crawler gets, not a visitor.** This replay's browser sent headless
+Chromium's default `User-Agent` (`HeadlessChrome`). Start's renderer takes
+that for a crawler (the `isbot` list) and sends the whole page at once, so the
+forms were in place and usable; Next streams to it as to any browser. On a
+fixture of the same shape (a Client Component provider that wraps the page in
+`<Suspense>` and suspends, around a client-only form with no `method`), with
+JavaScript off in Chromium:
+
+| `User-Agent` | Next | Start |
+|---|---|---|
+| Chrome | form hidden | form hidden |
+| `HeadlessChrome` (Playwright's default) | form hidden | form usable; submit is a GET with `email` and `password` in the query |
+
+With JavaScript on, the form worked on all four. The package's built suite
+keeps this (`client-suspense-form` in `tests/tools/streaming-parity.mjs`), and
+`browser.mjs` now sends a Chrome `User-Agent`. The workout-cool rows above
+were not re-run with it.
 
 Not run: OAuth, email delivery/verification/password reset, Stripe/RevenueCat
 and webhooks, and contact/feedback/sponsor forms needing Resend. The consent

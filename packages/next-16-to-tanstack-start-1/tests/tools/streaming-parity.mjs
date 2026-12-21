@@ -26,6 +26,9 @@ const suspense = `import { Suspense } from "react"; async function Inner() { ${f
 export default function Page() { return <Suspense fallback={<p data-marker="loading">loading</p>}><Inner /></Suspense>; }`;
 const browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 const bot = "Twitterbot/1.0";
+// Playwright's default headless Chromium. Start's renderer (isbot) takes it for a crawler; Next.js doesn't.
+const headless = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36";
+const agents = { browser, bot, headless };
 const cases = [];
 const dynamic = 'export const dynamic = "force-dynamic";\n';
 const nestedSignals = { redirect: 307, permanentRedirect: 308, notFound: 404 };
@@ -164,6 +167,27 @@ export default function Page() { return <Tabs panel={{ sections: [{ content: <Pa
 async function Child() { ${fail} }
 export default function Page() { return <Child />; }`);
   cases.push("client-suspense-provider");
+  // A provider from a library can hide a Suspense: a Client Component that suspends on its own data (a
+  // locale import, say) around the whole page. The page's client-only form has no method or action.
+  const form = "(matrix)/client-suspense-form";
+  add(form, "provider", `"use client";
+import { Suspense, use } from "react";
+function Loaded({ messages, children }) { return <div data-marker="provider" data-hello={use(messages).hello}>{children}</div>; }
+export default function Provider({ children }) {
+  const messages = new Promise((resolve) => setTimeout(() => resolve({ hello: "hello" }), 450));
+  return <Suspense><Loaded messages={messages}>{children}</Loaded></Suspense>;
+}`);
+  add(form, "layout", 'import Provider from "./provider"; export default function Layout({ children }) { return <section data-marker="layout"><Provider>{children}</Provider></section>; }');
+  add(form, "sign-in", `"use client";
+import { useState } from "react";
+export default function SignIn() {
+  const [sent, setSent] = useState(false);
+  return <form data-marker="form" onSubmit={(event) => { event.preventDefault(); setSent(true); }}>
+    <input name="email" type="email" /><input name="password" type="password" /><button type="submit">{sent ? "sent" : "sign in"}</button>
+  </form>;
+}`);
+  add(form, "page", `${dynamic}import SignIn from "./sign-in"; export default function Page() { return <SignIn />; }`);
+  cases.push("client-suspense-form");
   for (const signal of Object.keys(nestedSignals)) {
     for (const kind of ["page", "layout"]) {
       for (const boundary of ["none", "error", "loading", ...(kind === "layout" ? ["ancestor"] : [])]) {
@@ -219,9 +243,9 @@ async function probe(side) {
   let serverLog = "";
   await withBuiltServer(dir, { framework: side, ready: "/destination", onServerLog: (text) => { serverLog += text; } }, async (origin) => {
     for (const path of cases) {
-      for (const ua of path.includes("-meta-") ? ["browser", "bot"] : ["browser"]) {
+      for (const ua of path.includes("-meta-") ? ["browser", "bot"] : path === "client-suspense-form" ? ["browser", "headless"] : ["browser"]) {
         const { status, headers, body, chunks, first, end } = await request(origin, `/${path}`, {
-          headers: { "user-agent": ua === "bot" ? bot : browser },
+          headers: { "user-agent": agents[ua] },
         });
         write(`responses/${side}/${path}-${ua}.html`, body);
         write(`responses/${side}/${path}-${ua}.chunks.json`, JSON.stringify(chunks));
@@ -371,6 +395,30 @@ function assertResponses(side, log) {
     const digest = get("nested-child-error").body.match(/data-marker="error">([a-f0-9-]+)</)?.[1];
     assert.ok(digest, "the nested Flight error reached the route boundary with a safe digest");
     assert.ok(log.includes(`route failure ${digest}`), "nested Flight error digest is logged");
+  }
+  // What a browser with JavaScript off gets: both send the shell at once and the form later, in a section
+  // that stays hidden until an inline script reveals it. Start holds the whole page for the agents its
+  // renderer takes for crawlers (headless Chromium among them) and sends the form in place, visible, where
+  // Next.js streams to them as to a browser: the one difference, and why a JS-off replay has to send a
+  // browser's User-Agent.
+  for (const ua of ["browser", "headless"]) {
+    const view = get("client-suspense-form", ua);
+    const key = `${side}: client-suspense-form:${ua}`;
+    status("client-suspense-form", 200, ua);
+    const at = view.body.indexOf('data-marker="form"');
+    assert.ok(at > 0, `${key} has the form`);
+    assert.doesNotMatch(view.body, /<form[^>]*\s(?:method|action)=/, `${key}: the form has no method or action`);
+    const lateSection = view.body.slice(0, at).includes('<div hidden id="S:');
+    const formChunk = view.chunks.findIndex(({ text }) => text.includes('data-marker="form"'));
+    const shellChunk = view.chunks.findIndex(({ text }) => text.includes('data-marker="layout"'));
+    if (side === "start" && ua === "headless") {
+      assert.ok(!lateSection && formChunk === shellChunk, `${key}: the form is in place in the first HTML`);
+      assert.ok(view.first >= 350, `${key}: the response waits for the provider`);
+    } else {
+      assert.ok(lateSection && formChunk > shellChunk, `${key}: the form arrives after the shell, hidden until a script reveals it`);
+      assert.match(view.body.slice(at), /\$RC\(/, `${key}: revealed by an inline script`);
+      assert.ok(view.first < 350, `${key}: the shell doesn't wait for the provider`);
+    }
   }
   status("nested-child-slow", 200);
   assert.match(get("nested-child-slow").body, /data-marker="slow-child"/);
