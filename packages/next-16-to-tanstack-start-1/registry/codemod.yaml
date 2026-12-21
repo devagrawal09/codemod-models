@@ -1,0 +1,22 @@
+schema_version: "1.0"
+
+# The manifest the Codemod Registry gets. tests/tools/stage-registry.mjs copies it next to the
+# workflow as codemod.yaml; see ../PUBLISH.md. Keep version in step with ../package.json.
+name: "next-to-tanstack-start"
+version: "0.1.0"
+engine: "2.2"
+description: "Move a Next.js 16 App Router app to TanStack Start 1 (TanStack Router + Query), with no AI step. A best-effort first pass that flags what it can't move."
+author: "Dev Agrawal"
+license: "Apache-2.0"
+category: "migration"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["cross-migration", "nextjs", "tanstack-start", "v16"]
+
+registry:
+  access: "public"
+  visibility: "public"
+
+workflow: "workflow.ts"

@@ -61,7 +61,7 @@ Some older tips are superseded by ports or cherry-picks on shared; this is an in
 
 ## Run it on a Mac
 
-You need git, Node 22+, pnpm, and the `codemod` CLI 2.2 or newer (`package.json` asks for `codemod >=2.2.0-0`), which is on npm. It's tested on the published 2.2.1 and on a build of the unreleased 2.3.0, which runs the same migration with the same output about three times faster. This package isn't published yet, so run it from a checkout of this repo:
+You need git, Node 22+, pnpm, and the `codemod` CLI 2.2 or newer (`package.json` asks for `codemod >=2.2.0-0`), which is on npm. It's tested on the published 2.2.1 and on a build of the unreleased 2.3.0, which runs the same migration with the same output about three times faster. It goes to the Codemod Registry as `next-to-tanstack-start` (`npx codemod@latest next-to-tanstack-start`; [registry/README.md](registry/README.md) is its page, [PUBLISH.md](PUBLISH.md) how it's published). Until then, run it from a checkout of this repo:
 
 ```bash
 npm install -g codemod@latest   # 2.2.1 or newer; `codemod --version` to check

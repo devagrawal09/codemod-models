@@ -41,6 +41,7 @@
   },
   "scripts": {
     "embed": "node tests/tools/embed-stand-ins.mjs",
+    "stage:registry": "node tests/tools/stage-registry.mjs",
     "test": "node tests/tools/embed-stand-ins.mjs --check && node --test tests/*.test.ts && node -e \"console.log('npm test builds no app: after changing route emission or stand-ins/, run npm run test:built (README, Developing)')\"",
     "test:built": "node tests/tools/streaming-parity.mjs && npm run test:stand-ins && npm run test:action-isolation",
     "test:action-isolation": "node tests/tools/action-isolation.mjs",
