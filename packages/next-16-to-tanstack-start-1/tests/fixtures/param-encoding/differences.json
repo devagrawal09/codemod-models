@@ -92,7 +92,6 @@
   "rows optional/; page layout parts": "[\"%3B\",\"tail\"] → undefined",
   "rows optional/; header rule": "\"x;tail\" → \"x;/tail\"",
   "rows optional/(none) header rule": "\"x:param*\" → \"x\"",
-  "rows optional/(none) redirect location": "\"/target\" → \"/target/\"",
   "navigation page slug": "\"..%2F..\" → undefined",
   "navigation layout slug": "\"..%2F..\" → undefined",
   "navigation hooks path": "\"/one/..%2F..\" → undefined",

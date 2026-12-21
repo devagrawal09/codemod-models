@@ -842,7 +842,8 @@ export function proxy(req: NextRequest) {
           } else assert.doesNotMatch(hidden.body, publicDotBytes, `${framework} ${key}: the file's bytes must never be sent`);
           if (method === "HEAD") assert.equal(hidden.body, "", `${framework} ${key}: HEAD has no body`);
           if (framework === "next") nextDot.set(key, hidden.status);
-          else assert.equal(hidden.status, nextDot.get(key), `${framework} ${key}: Next.js's status`);
+          // `next dev` answers a hidden public file 400 where `next start` answers 500 (measured on 16.4.6); vite dev answers as next dev does.
+          else assert.equal(hidden.status, framework === "dev" && path !== publicDotServed ? 400 : nextDot.get(key), `${framework} ${key}: Next.js's status`);
         }
         const asRedirect = (r: Response, head = false) =>
           assert.deepEqual([r.status, r.headers.location, r.body], [307, login, head ? "" : login]);
@@ -3098,7 +3099,8 @@ ${extra}`;
   const checkHiddenPublic = async (where: string, origin: string, base: string) => {
     for (const path of publicDotPaths) for (const method of ["GET", "HEAD"] as const) {
       const dot = await fetchFile(origin, `${base}${path}`, { method });
-      assert.equal(dot.response.status, nextDot.get(`${method} ${path}`), `${where} ${method} ${path}: Next.js's status`);
+      // `next dev` answers a hidden public file 400 where `next start` answers 500 (measured on 16.4.6); vite dev answers as next dev does.
+      assert.equal(dot.response.status, where.startsWith("vite dev") && path !== publicDotServed ? 400 : nextDot.get(`${method} ${path}`), `${where} ${method} ${path}: Next.js's status`);
       if (path === publicDotServed) assert.equal(dot.body, method === "HEAD" ? "" : "DOT-WELLKNOWN-BYTES\n", `${where} ${method} ${path}: the dot directory's file is served`);
       else assert.doesNotMatch(dot.body, publicDotBytes, `${where} ${method} ${path}: the file's bytes must never be sent`);
       if (method === "HEAD") assert.equal(dot.body, "", `${where} ${method} ${path}: HEAD has no body`);
