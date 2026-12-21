@@ -57,6 +57,8 @@ const DROPPED: Record<string, string> = {
  * before src/server.ts, so only what wraps the whole server reaches them (next.config's headers(): README).
  */
 export const PLUGIN_SERVED_ROUTES = "plugin-served routes:";
+/** A dependency this package now declares at another range than a package beside it in the workspace. */
+export const WORKSPACE_VERSION_SPLIT = "two versions in the workspace:";
 export const pluginServedRoutesGap = (wrapper: string, plugin: string) =>
   `${PLUGIN_SERVED_ROUTES} ${wrapper}'s endpoints were route handlers on Next.js; the ${plugin} plugin now registers them with Nitro, which answers them before src/server.ts. next.config's headers() are on their responses (built server and vite dev). proxy.ts and next.config's redirects() and rewrites() don't run for them, and a method an endpoint doesn't implement gets the plugin handler's own answer, not Next.js's 405 or its automatic OPTIONS 204. The plugin decides the paths (the migration doesn't read them): take them from the plugin's documentation, and guard them at the endpoint or a front proxy if proxy.ts protected them`;
 

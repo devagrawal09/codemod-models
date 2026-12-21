@@ -116,3 +116,39 @@ test("a catalog ref to React 18 isn't kept: the app declares the React Start nee
   const flagged = (run.output as { flagged: { file: string; why: string }[] }).flagged;
   assert.ok(flagged.some((f) => f.file === "apps/web/package.json" && /^react: its catalog entry is \^18\.3\.1, older than TanStack Start needs/.test(f.why)));
 });
+
+// A package beside the app declares a dependency the migration adds, at another major. The generated files need
+// the version written, so nothing is aligned; a one-version-per-dependency check (often the root's postinstall)
+// then fails, and the report says so as a finding that breaks the build.
+test("a dependency the migration adds at another range than a package beside the app is reported, and only then", async () => {
+  const workspace = (other: Record<string, string>) => ({
+    "package.json": JSON.stringify({ name: "root", private: true, packageManager: "pnpm@9.15.0" }),
+    "pnpm-workspace.yaml": "packages:\n  - apps/*\n",
+    "apps/other/package.json": JSON.stringify({ name: "other", dependencies: other }),
+    "apps/web/package.json": JSON.stringify({ name: "web", type: "module", dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" } }),
+    "apps/web/app/layout.tsx": LAYOUT,
+    "apps/web/app/page.tsx": PAGE,
+  });
+  type Out = { flagged: { file: string; why: string }[]; report: { issues: { id: string; severity: string; locations: { file: string }[] }[] } };
+  const split = await runWorkflow(WORKFLOW, { host: "quickjs", target: workspace({ srvx: "^0.12.5" }), params: { install: false, finalize: false } });
+  assert.equal(split.status, "succeeded", split.error ?? "");
+  const added = JSON.parse(split.changes["apps/web/package.json"]!).dependencies.srvx as string;
+  const out = split.output as Out;
+  const flag = out.flagged.find((f) => f.why.startsWith("two versions in the workspace:"));
+  assert.equal(flag?.file, "apps/web/package.json");
+  assert.ok(flag.why.includes(`srvx ${added} (apps/other/package.json has ^0.12.5)`), flag.why);
+  assert.match(flag.why, /the install exits with an error/);
+  const issue = out.report.issues.find((candidate) => candidate.id === "workspace-dependency-versions");
+  assert.deepEqual([issue?.severity, issue?.locations.map((location) => location.file)], ["breaks-build", ["apps/web/package.json"]]);
+  // The other package is left as it was.
+  assert.equal(split.changes["apps/other/package.json"], undefined);
+
+  // Controls: the same range beside the app, and a package that has none of the added dependencies.
+  for (const other of [{ srvx: added }, { "left-pad": "^1.3.0" }]) {
+    const control = await runWorkflow(WORKFLOW, { host: "quickjs", target: workspace(other), params: { install: false, finalize: false } });
+    assert.equal(control.status, "succeeded", control.error ?? "");
+    const output = control.output as Out;
+    assert.ok(!output.flagged.some((f) => f.why.startsWith("two versions in the workspace:")), JSON.stringify(other));
+    assert.ok(!output.report.issues.some((candidate) => candidate.id === "workspace-dependency-versions"), JSON.stringify(other));
+  }
+});

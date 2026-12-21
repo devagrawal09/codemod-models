@@ -14,7 +14,7 @@ import { pathExists } from "./model-helpers.ts";
 import { fingerprint, inApp, jsonFileText, markerPath, STAND_INS_DIR } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
-import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY } from "./config.ts";
+import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY, WORKSPACE_VERSION_SPLIT } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
 
 const workflow = "next-16-to-tanstack-start-1";
@@ -200,6 +200,11 @@ const details = {
     appChange: "An explicit deployment-level region policy is an alternative when the platform can express the app's routing requirements.",
     verify: "Compare configured deployment placement and actual request execution on the intended target. A local 200 does not verify placement.",
   },
+  "workspace-dependency-versions": {
+    bucket: "verify", severity: "breaks-build",
+    appChange: "Allow the named dependencies to differ in the workspace's version check (its ignore list), or move the other packages to the range written here. Lowering the range in the migrated app isn't an option the generated files were tested with.",
+    verify: "Run the workspace's dependency check and a clean install with its install scripts on the migrated checkout.",
+  },
   "plugin-served-routes": {
     bucket: "verify", severity: "changes-behavior",
     appChange: "Checks proxy.ts made for these endpoints (a session, an origin, a redirect) can live in the endpoint's own handler or a front proxy; a method the endpoint must refuse can be refused there too.",
@@ -333,6 +338,7 @@ const observed: Record<Kind, string> = {
   "retained-next-asset-url": "An untouched file retains a /_next/ URL or rule. Its effect on deployed Start assets is not verified.",
   "preferred-region": "The Next preferredRegion declaration has no proved equivalent in this Start route.",
 
+  "workspace-dependency-versions": "The app's package.json now declares a dependency at another range than a package beside it in the workspace. A one-version-per-dependency check fails on that, and fails the install where an install script runs it.",
   "plugin-served-routes": "A config wrapper's endpoints are now served by its package's Vite plugin through Nitro, ahead of src/server.ts: next.config headers() reach them, but proxy.ts, redirects(), rewrites() and Next's route-handler method answers (405, automatic OPTIONS) do not.",
   "route-skipped": "The source route convention was not carried in the plan.",
   "parallel-slot-skipped": "A parallel route slot (an @folder) was left out whole: its layout gets null for it.",
@@ -398,6 +404,7 @@ function reportKind(text: string, file = ""): Kind {
   if (text.startsWith("still refers to /_next/; review URLs and cache rules")) return "retained-next-asset-url";
   if (text.startsWith("runtime file read:")) return "runtime-file-input";
   if (text.startsWith(PLUGIN_SERVED_ROUTES)) return "plugin-served-routes";
+  if (text.startsWith(WORKSPACE_VERSION_SPLIT)) return "workspace-dependency-versions";
   if (/^export const preferredRegion(?:[: ]|$)/.test(text)) return "preferred-region";
   if (/(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/.test(file)) return "docker-deployment-input";
   if (/^(?:[^\n]+ launches this script; it still starts Next's standalone server|copies [^\n]+, which the migration removed; update the Docker build context inputs)/.test(text)) return "docker-deployment-input";
