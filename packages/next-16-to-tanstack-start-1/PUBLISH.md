@@ -25,7 +25,7 @@ This directory is published to the Codemod Registry as **`next-to-tanstack-start
 3. Version: the same new version in `registry/codemod.yaml` and `package.json` (the test checks they match). Don't republish a version with different contents.
 4. Read `registry/README.md` as a stranger would: it's the registry page.
 5. Settle the open questions below (licence, repository, scope).
-6. The name is free: `curl -s https://app.codemod.com/api/v1/registry/packages/next-to-tanstack-start` says `Package not found` (checked 2026-12-20).
+6. 0.1.0 is published under this name. A new version only needs the version bump of step 3.
 
 ## Publish
 
@@ -55,7 +55,14 @@ npx codemod@latest next-to-tanstack-start --param install=false --param finalize
 git add -A && git write-tree
 ```
 
-Expect exit 0, `Moved the target to TanStack Start (29 routes): 26 flags to review, 1 install script not run.`, no compatibility-mode notice, and tree `be52d7c5acf1a3e815a65df8f17364dd58a3cedf`. That is the tree the monorepo, the staged package and a local stand-in registry all produced for 0.1.0 on CLI 2.2.1 (and the small-app tree matched on 2.2.0). A full run (without the two `false` params) installs from npm, so its tree can drift with the npm registry. It was `e816f4218db6e8b3dfe7e9585e6333e3d7afa24e` on 2026-12-20, also the same on all three.
+Expect exit 0, `Moved the target to TanStack Start (29 routes): 26 flags to review, 1 install script not run.`, no compatibility-mode notice, and this tree:
+
+| Version | Tree | |
+|---|---|---|
+| 0.1.0 (published 2026-12-21 from `bbc05a08`) | `081171c400f8adb7247cbeaa88e0ecb5cc18f453` | the published package, the staged copy and the monorepo at `bbc05a08` all give it on CLI 2.2.1 |
+| 0.1.1 (candidate) | `c87183bc0e37ad1d25a7beabbe64378bc48c62f5` | the monorepo and the staged copy on CLI 2.2.1; check the published package against it |
+
+With `install=false finalize=false` the tree depends only on the app and the package: nothing is read from the npm registry, the clock or the machine, and two runs give the same tree. This file used to record `be52d7c5acf1a3e815a65df8f17364dd58a3cedf` for 0.1.0. That was the tree at `a539f43f`, where the check was first written; the four commits after it reworded report text (`report.json`, `REPORT.md`, the fingerprint in `migration.json`) and one stand-in, and the hash here wasn't recorded again. Record the tree again after the last commit before a publish. A full run (without the two `false` params) installs from npm, so its tree can drift with the npm registry. It was `e816f4218db6e8b3dfe7e9585e6333e3d7afa24e` on 2026-12-20, also the same on all three.
 
 ## If something is wrong
 
@@ -69,7 +76,6 @@ Copies already downloaded stay downloaded, and a later version can't make a publ
 
 ## Not done
 
-- **Not published.** No login, no upload. The publish above is Dev's.
 - **No `repository` in the manifest**, because this repo isn't public. Add `repository: "https://…"` to `registry/codemod.yaml` if the source goes public. Its README then can link to it.
 - **Licence:** `package.json` says Apache-2.0 and the development `codemod.yaml` says MIT. `registry/codemod.yaml` says Apache-2.0. The bundle also inlines the TanStack model packages, whose `package.json` says MIT. No LICENSE file is staged.
 - **No GitHub Actions trusted publishing.** That needs a public repository whose owner matches the scope. The name is unscoped.
