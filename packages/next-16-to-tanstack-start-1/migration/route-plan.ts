@@ -529,17 +529,17 @@ function dirName(
   const { routeSegment } = router();
   switch (segment.kind) {
     case "static":
-      return spelled(routeSegment.literal(segment.name));
+      return spelled(routeSegment.formatLiteral(segment.name));
     case "dynamic":
-      return spelled(routeSegment.param(segment.name));
+      return spelled(routeSegment.formatParam(segment.name));
     case "catchAll":
     case "optionalCatchAll":
-      return routeSegment.splat();
+      return routeSegment.formatSplat();
     case "group":
       return spelled(
         layoutDirs.has(appDir)
-          ? routeSegment.pathlessLayout(segment.name)
-          : routeSegment.group(segment.name),
+          ? routeSegment.formatPathlessLayout(segment.name)
+          : routeSegment.formatGroup(segment.name),
       );
     default:
       throw new Error(`no TanStack segment for ${segment.raw}`);
@@ -844,11 +844,11 @@ function pagesApiFolderOrThrow(segment: Segment): string | null {
   switch (segment.kind) {
     case "dynamic":
       return /^[A-Za-z_][\w]*$/.test(segment.name)
-        ? spelled(routeSegment.param(segment.name))
+        ? spelled(routeSegment.formatParam(segment.name))
         : null;
     case "catchAll":
     case "optionalCatchAll":
-      return routeSegment.splat();
+      return routeSegment.formatSplat();
     default: {
       // The pages router has no groups, slots or private folders: `(x)`, `@x` and `_x` are plain text there.
       const raw = segment.raw;
@@ -860,7 +860,7 @@ function pagesApiFolderOrThrow(segment: Segment): string | null {
         raw === "lazy"
       )
         return null;
-      return spelled(routeSegment.literal(raw));
+      return spelled(routeSegment.formatLiteral(raw));
     }
   }
 }

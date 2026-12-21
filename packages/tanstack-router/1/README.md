@@ -108,7 +108,7 @@ For a codemod that writes routes where no router project is declared yet. These 
 
 | Piece | Gives |
 | --- | --- |
-| `routeSegment.literal`, `.param`, `.splat`, `.pathlessLayout`, `.group` | how a folder or file name spells each kind of segment: `robots[.]txt`, `$id`, `$`, `_auth`, `(marketing)`. Literal segments escape generator tokens such as `index`. Check for `{ kind: "unknown", name, why }` instead of a string before building a route: those spellings cannot reliably round-trip through the model's route IDs. |
+| `routeSegment.formatLiteral`, `.formatParam`, `.formatSplat`, `.formatPathlessLayout`, `.formatGroup` | how a folder or file name spells each kind of segment: `robots[.]txt`, `$id`, `$`, `_auth`, `(marketing)`. Literal segments escape generator tokens such as `index`. Check for `{ kind: "unknown", name, why }` instead of a string before building a route: those spellings cannot reliably round-trip through the model's route IDs. |
 | `routeFilePath(routesDir, folders, role, extension?)` | a folder's `index`, `route` or `splat` file |
 | `routeIdOfFolders(folders, role?)` | the id `createFileRoute` takes for it |
 | `fileRouteStatement(id, options)`, `rootRouteStatement(contextType, options)` | the `export const Route = ...` statement, from route options as code (`loader`, `component`, `pendingComponent`, `server`, ...) and notes |

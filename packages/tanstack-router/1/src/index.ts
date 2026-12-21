@@ -119,7 +119,7 @@ export function tanstackRouter(options: TanstackRouterOptions) {
     canRemoveRoute: (id: string, opts: { project?: string } = {}) => canRemoveRoute(target(opts.project), id),
     removeRoute: (id: string, opts: { project?: string } = {}): CommitChange[] => removeRoute(target(opts.project), id),
     setRouteOption,
-    /** How route folders and files spell path segments: `routeSegment.param("id")` is `$id`. */
+    /** How route folders and files spell path segments: `routeSegment.formatParam("id")` is `$id`. */
     routeSegment,
     routeFilePath,
     routeIdOfFolders,

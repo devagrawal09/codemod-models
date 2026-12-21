@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "../src/file-routes.ts";
 
 test("segments are spelled as the generator reads them", () => {
-  const { literal, param, splat, pathlessLayout, group } = routeSegment;
-  assert.deepEqual([literal("users"), literal("robots.txt"), param("id"), splat(), pathlessLayout("auth"), group("marketing")], ["users", "robots[.]txt", "$id", "$", "_auth", "(marketing)"]);
+  const { formatLiteral, formatParam, formatSplat, formatPathlessLayout, formatGroup } = routeSegment;
+  assert.deepEqual([formatLiteral("users"), formatLiteral("robots.txt"), formatParam("id"), formatSplat(), formatPathlessLayout("auth"), formatGroup("marketing")], ["users", "robots[.]txt", "$id", "$", "_auth", "(marketing)"]);
 });
 
 test("a folder's index, own and splat routes have their files and ids", () => {
@@ -22,18 +22,18 @@ test("a folder's index, own and splat routes have their files and ids", () => {
 });
 
 test("literal route spellings match the generator for escaped, unicode and nested names", () => {
-  const folders = ["café au lait", "-draft", "a.b", "money$here"].map(routeSegment.literal);
+  const folders = ["café au lait", "-draft", "a.b", "money$here"].map(routeSegment.formatLiteral);
   assert.ok(folders.every(folder => typeof folder === "string"));
   assert.equal(routeFilePath("src/routes", folders, "route"), "src/routes/café au lait/[-]draft/a[.]b/money$here/route.tsx");
   assert.equal(routeIdOfFolders(folders), "/café au lait/-draft/a.b/money$here");
   assert.equal(routeIdOfFolders(["[index]", "(blog)", "$id", "中"], "index"), "/index/(blog)/$id/中/");
-  assert.deepEqual(["index", "route", "lazy"].map(routeSegment.literal), ["[index]", "[route]", "[lazy]"]);
+  assert.deepEqual(["index", "route", "lazy"].map(routeSegment.formatLiteral), ["[index]", "[route]", "[lazy]"]);
   for (const ambiguous of ["$price", "_foo", "literal_", "(group)", "[value]"]) {
-    assert.deepEqual(routeSegment.literal(ambiguous), {
+    assert.deepEqual(routeSegment.formatLiteral(ambiguous), {
       kind: "unknown", name: ambiguous, why: `no unambiguous TanStack file-route id for ${JSON.stringify(ambiguous)}`,
     });
   }
-  for (const unknown of [routeSegment.param("a.b"), routeSegment.group("g)"), routeSegment.pathlessLayout("x_")]) {
+  for (const unknown of [routeSegment.formatParam("a.b"), routeSegment.formatGroup("g)"), routeSegment.formatPathlessLayout("x_")]) {
     assert.ok(typeof unknown !== "string" && unknown.kind === "unknown");
   }
 });
@@ -44,10 +44,10 @@ test("route notes spanning multiple lines remain comments", () => {
 });
 
 test("dots in generated group and pathless layout labels don't introduce route segments", () => {
-  const group = routeSegment.group("shop.v2");
+  const group = routeSegment.formatGroup("shop.v2");
   assert.equal(group, "(shop[.]v2)");
   assert.ok(typeof group === "string");
-  assert.equal(routeSegment.pathlessLayout("shop.v2"), "_shop[.]v2");
+  assert.equal(routeSegment.formatPathlessLayout("shop.v2"), "_shop[.]v2");
   assert.equal(routeIdOfFolders([group, "products"], "index"), "/(shop.v2)/products/");
 });
 

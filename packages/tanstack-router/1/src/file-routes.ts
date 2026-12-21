@@ -30,32 +30,32 @@ function escapeLabel(name: string, prefix: string, suffix = ""): RouteSegmentSpe
  * How a folder or file name of the routes directory spells each kind of path segment.
  *
  * ```ts
- * const { param, splat, pathlessLayout } = routeSegment;
- * const folders = [pathlessLayout("auth"), "users", param("id"), splat()];
+ * const { formatParam, formatSplat, formatPathlessLayout } = routeSegment;
+ * const folders = [formatPathlessLayout("auth"), "users", formatParam("id"), formatSplat()];
  * if (folders.every(folder => typeof folder === "string")) folders.join("/"); // "_auth/users/$id/$"
  * ```
  */
 export const routeSegment = {
   /** A literal segment with a round-trippable route id. Dot and leading dash need escaping. */
-  literal: (name: string): RouteSegmentSpelling => {
+  formatLiteral: (name: string): RouteSegmentSpelling => {
     if (!name || name === "." || name === ".." || /^[_$]|_$|^\(.*\)$|[\\/#?[\]{}]/.test(name)) {
       return unknownSegment(name, "file-route id");
     }
     return ["index", "route", "lazy"].includes(name) ? `[${name}]` : name.replace(/\./g, "[.]").replace(/^-/, "[-]");
   },
   /** A path param: `$id`. */
-  param: (name: string): RouteSegmentSpelling => {
+  formatParam: (name: string): RouteSegmentSpelling => {
     if (!name || /[.\\/#?[\]{}$]/.test(name) || name.endsWith("_")) {
       return unknownSegment(name, "file-route parameter");
     }
     return `$${name}`;
   },
   /** The rest of the path, read as `params._splat`: `$`. */
-  splat: (): string => "$",
+  formatSplat: (): string => "$",
   /** A layout route that adds nothing to the URL: `_auth`. */
-  pathlessLayout: (name: string): RouteSegmentSpelling => escapeLabel(name, "_"),
+  formatPathlessLayout: (name: string): RouteSegmentSpelling => escapeLabel(name, "_"),
   /** A folder that only groups routes: `(marketing)`. It stays in route ids, not in URLs. */
-  group: (name: string): RouteSegmentSpelling => escapeLabel(name, "(", ")"),
+  formatGroup: (name: string): RouteSegmentSpelling => escapeLabel(name, "(", ")"),
 };
 
 /** What a route file is to its folder: the index route, the folder's own route (a layout or a server route), or the splat route beside it. */
@@ -63,7 +63,7 @@ export type RouteFileRole = "index" | "route" | "splat";
 
 /** The route file for a folder of the routes directory: `index.tsx`, `route.tsx`, or `$.tsx` in the folder above. */
 export function routeFilePath(routesDir: string, folders: readonly string[], role: RouteFileRole, extension: "tsx" | "ts" = "tsx"): string {
-  const name = role === "splat" ? routeSegment.splat() : role;
+  const name = role === "splat" ? routeSegment.formatSplat() : role;
   return [routesDir, ...folders, `${name}.${extension}`].join("/");
 }
 

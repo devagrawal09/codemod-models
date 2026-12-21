@@ -113,7 +113,7 @@ function paramSpec(route: PlannedRoute): string {
   return JSON.stringify(route.params.filter((p) => p.from !== "fixed").map((p) => {
     if (p.from === "none") return [p.name, p.from, -1];
     // Spelled as dirName and idSegments spell it in the id.
-    const token = (p.from === "param" ? spelled(router().routeSegment.param(p.name)) : router().routeSegment.splat()).replace(/\[\.\]/g, ".");
+    const token = (p.from === "param" ? spelled(router().routeSegment.formatParam(p.name)) : router().routeSegment.formatSplat()).replace(/\[\.\]/g, ".");
     const index = url.indexOf(token);
     if (index < 0) throw new Error(`${route.source}: no segment ${token} in route ${route.id} for the param ${p.name}`);
     return [p.name, p.from, index];
