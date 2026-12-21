@@ -1,5 +1,5 @@
 import { files } from "codemod/files";
-import { Minimatch } from "minimatch";
+import { gitignoreGlob } from "./gitignore-glob.ts";
 
 function trimUnescapedSpaces(line: string): string {
   while (line.endsWith(" ")) {
@@ -23,7 +23,7 @@ function ignoreRules(text: string) {
     const glob = key.startsWith("/") ? key.slice(1) : key.includes("/") ? key : `**/${key}`;
     return [{
       ignored, directory,
-      matcher: new Minimatch(glob, { dot: true, nonegate: true, nocomment: true, nobrace: true, noext: true, platform: "linux" }),
+      matcher: gitignoreGlob(glob),
     }];
   });
 }
@@ -52,7 +52,7 @@ export function runtimeIgnoredPaths(): (file: string) => boolean {
         for (const { index: root, rules } of inherited) {
           const relative = parts.slice(root, index + 1).join("/");
           for (const rule of rules)
-            if ((!rule.directory || directory) && rule.matcher.match(relative)) ignored = rule.ignored;
+            if ((!rule.directory || directory) && rule.matcher(relative)) ignored = rule.ignored;
         }
         inclusion.set(path, ignored);
       }
