@@ -75,7 +75,7 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", readyTimeout, onServerLog, cwd = dir, exactNextNetwork = false }, check) {
+export async function withBuiltServer(dir, { framework, ready = "/", readyTimeout, onServerLog, onServerOutput, cwd = dir, exactNextNetwork = false }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
@@ -104,6 +104,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
   server.stdout.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
     serverLog += text;
+    onServerOutput?.(text);
   });
   server.stderr.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);

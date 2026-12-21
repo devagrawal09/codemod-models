@@ -13,7 +13,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import * as nodePath from "node:path";
-import type { Plugin } from "vite";
+import type { Plugin, ResolvedConfig } from "vite";
 
 /**
  * The hand-over this plugin fills in: server-function-pages-runtime.ts names it, and the map carries it, so a
@@ -101,6 +101,15 @@ const serverActionOf = (init: unknown, fallback: string): string | null => {
   const call = init as Node | null;
   if (call?.type !== "CallExpression" || nameOf(call.callee) !== "serverAction") return null;
   return nameOf((call.arguments as Node[])?.[0]) ?? fallback;
+};
+
+type PlainResolve = ReturnType<typeof import("vite").createIdResolver>;
+type PluginEnvironment = Parameters<PlainResolve>[0];
+
+/** Whether resolving a package in this environment registers it with a dependency optimizer (vite dev's browser environment). */
+const discoversDependencies = (environment: PluginEnvironment): boolean => {
+  const optimizer = (environment as { depsOptimizer?: { options?: { noDiscovery?: boolean } } }).depsOptimizer;
+  return Boolean(optimizer) && optimizer?.options?.noDiscovery !== true;
 };
 
 /** A declaration TypeScript erases (an interface, a type alias, a namespace of types, anything `declare`d); an enum is a value. */
@@ -290,6 +299,7 @@ export function serverFunctionPages(
   const actionFiles = new Set<string>();
   let root = process.cwd();
   let serving = false;
+  let viteConfig: ResolvedConfig | undefined;
   let scanned = false;
   let devFile: string | null = null;
   let devWrite: ReturnType<typeof setTimeout> | null = null;
@@ -568,12 +578,36 @@ export function serverFunctionPages(
     }, Math.min(250, Math.max(30, 3 * lastWriteMs)));
   };
 
+  // In vite dev, resolving a package from a browser module registers it with Vite's dependency optimizer,
+  // whether or not the browser will import it. This plugin reads the source, so it also sees the imports
+  // TypeScript erases (`import { type T } from "pkg"`, a name used only as a type); Vite's scan compiles
+  // the module and never has them. Registered after the scan, such a package is bundled late, and when
+  // that changes a bundle the page already runs, Vite reloads the document under the user. An installed
+  // package is never part of the graph (only the app's and its workspace's modules are), so it is
+  // recognised with Vite's own resolver (the config's aliases and tsconfig paths, no optimizer) and left
+  // unresolved. Anything else (a workspace package, a specifier only a plugin resolves) goes through
+  // this.resolve as before.
+  let plainResolve: PlainResolve | null | undefined;
+  const installedDependency = async (environment: PluginEnvironment | undefined, specifier: string, importer: string): Promise<boolean> => {
+    if (!serving || !viteConfig || !environment || !discoversDependencies(environment)) return false;
+    if (/^[./\\#]/.test(specifier) || specifier.charCodeAt(0) === 0 || /^[a-z][a-z\d+.-]*:/i.test(specifier)) return false;
+    try {
+      if (plainResolve === undefined) plainResolve = (await import("vite")).createIdResolver(viteConfig);
+      const target = (await plainResolve?.(environment, specifier, importer))?.split("?")[0];
+      return Boolean(target && nodePath.isAbsolute(target) && target.split(/[\\/]/).includes("node_modules"));
+    } catch {
+      if (plainResolve === undefined) plainResolve = null;
+      return false;
+    }
+  };
+
   return {
     name: "next-to-start:server-function-pages",
     enforce: "pre",
     api: { devPages, computedPages: () => compute().pages, failNextDevUpdate: () => { failNextUpdate = true; } },
     configResolved(config) {
       root = config.root;
+      viteConfig = config;
       if (options.routeFileIgnorePrefix === undefined && options.routeFileIgnorePattern === undefined) {
         try {
           const tsr = JSON.parse(readFileSync(nodePath.join(root, "tsr.config.json"), "utf8")) as { routeFileIgnorePrefix?: string; routeFileIgnorePattern?: string };
@@ -664,6 +698,7 @@ export function serverFunctionPages(
           }
           const read = moduleFacts(program);
           const resolve = async (specifier: string) => {
+            if (await installedDependency(this.environment, specifier, module)) return null;
             // Reading the graph must never break a transform: a specifier that doesn't resolve here (some
             // resolvers refuse to run from another plugin's transform in vite dev) is left out.
             const resolved = await this.resolve(specifier, module, { skipSelf: true }).catch(() => null);

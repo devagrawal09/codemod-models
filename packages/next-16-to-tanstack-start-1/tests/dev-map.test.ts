@@ -2,12 +2,13 @@
 // continued, or redone when a module it reached lost something) instead of being recomputed on every write.
 // These tests hold it to the map computed from scratch over the same modules, after every step of random
 // sessions, and hold its cost to the size of the app.
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAst } from "rolldown/parseAst";
+import { createServer } from "vite";
 
 import { serverFunctionPages, type ServerFunctionPages } from "../stand-ins/server-function-pages.ts";
 import { coldDev, scalingApp } from "./tools/dev-map-scaling.mjs";
@@ -182,6 +183,77 @@ test("an update that fails part-way leaves no page with its old reach: every pag
     assert.deepEqual(api.devPages().actions["app/actions.ts#remove$fn"], [], "after the failed update, the page no longer reaches the action");
     assert.deepEqual(api.devPages(), api.computedPages());
     await writesSettled(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("vite dev: reading a module's imports registers no package with the dependency optimizer; aliased and workspace modules are still followed", async () => {
+  // Resolving a package from a browser module registers it with Vite's optimizer. An import TypeScript erases
+  // is one Vite's scan never has, so a package registered for it is bundled late, and Vite reloads the page
+  // when that changes a bundle already served (tests/tools/cold-dev-reload.mjs, in a browser).
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "dev-map-optimizer-")));
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const installed = (name: string, source: string) => {
+    write(`node_modules/${name}/package.json`, JSON.stringify({ name, version: "1.0.0", main: "index.js" }));
+    write(`node_modules/${name}/index.js`, source);
+  };
+  try {
+    write("package.json", JSON.stringify({ name: "app", private: true, type: "module" }));
+    write("node_modules/@tanstack/react-router/package.json", JSON.stringify({ name: "@tanstack/react-router", version: "1.0.0", type: "module", exports: "./index.js" }));
+    write("node_modules/@tanstack/react-router/index.js", "export const createFileRoute = () => (options) => options;\n");
+    installed("types-dep", "exports.shape = 1;\n");
+    installed("unused-name-dep", "exports.Widget = class Widget {};\n");
+    installed("used-dep", "exports.used = 1;\n");
+    // Installed, but the config's alias points the name at one of the app's modules.
+    installed("shadowed-dep", "exports.shadowAction = 1;\n");
+    write("app/shadow.ts", "export const shadowAction = serverAction(shadow$fn, 1);\n");
+    // A workspace package: linked into node_modules, its files outside it.
+    write("packages/linked/package.json", JSON.stringify({ name: "linked", version: "1.0.0", type: "module", exports: "./index.ts" }));
+    write("packages/linked/index.ts", "export const linkedAction = serverAction(linked$fn, 1);\n");
+    symlinkSync(join(root, "packages/linked"), join(root, "node_modules/linked"), "dir");
+    write("src/routes/r/index.tsx", `import { createFileRoute } from "@tanstack/react-router";
+import { type Shape } from "types-dep";
+import { Widget } from "unused-name-dep";
+import { used } from "used-dep";
+import { shadowAction } from "shadowed-dep";
+import { linkedAction } from "linked";
+export const Route = createFileRoute("/r/")({});
+export const sides = (shape: Shape, widget?: Widget) => [shape, widget, used, shadowAction, linkedAction];
+`);
+    const plugin = serverFunctionPages({ log: () => {} });
+    const server = await createServer({
+      root, configFile: false, logLevel: "silent", appType: "custom",
+      cacheDir: join(root, "node_modules/.vite"),
+      server: { middlewareMode: true, ws: false, watch: null },
+      optimizeDeps: { entries: [] },
+      resolve: { alias: [{ find: /^shadowed-dep$/, replacement: join(root, "app/shadow.ts") }] },
+      plugins: [plugin],
+    });
+    try {
+      const client = server.environments.client;
+      // As the browser loads them: the route, then what it imports.
+      await client.transformRequest("/src/routes/r/index.tsx");
+      await client.transformRequest("/app/shadow.ts");
+      await client.transformRequest("/packages/linked/index.ts");
+      const metadata = client.depsOptimizer?.metadata;
+      assert.ok(metadata, "the browser environment has a dependency optimizer");
+      const registered = [...Object.keys(metadata.optimized), ...Object.keys(metadata.discovered)].sort();
+      // What the module imports once compiled, and nothing else.
+      assert.deepEqual(registered, ["@tanstack/react-router", "used-dep"]);
+      const pages = (plugin as unknown as { api: Api }).api.devPages();
+      assert.deepEqual(pages.routes, { "src/routes/r/index.tsx": "/r/" });
+      assert.deepEqual(pages.actions, {
+        "app/shadow.ts#shadow$fn": ["src/routes/r/index.tsx"],
+        "packages/linked/index.ts#linked$fn": ["src/routes/r/index.tsx"],
+      });
+    } finally {
+      await server.close();
+      await writesSettled(root);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
