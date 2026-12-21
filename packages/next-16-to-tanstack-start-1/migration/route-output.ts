@@ -413,7 +413,7 @@ export function fileRoutes(
     const found = inventory.routeModules[file];
     if (!found)
       throw new Error(
-        `${file}: no route module facts for it; pass the Next.js model's routeModules(app)`,
+        `${file}: no route module facts for it; pass the Next.js model's getRouteModules(app)`,
       );
     return found as RouteModuleFacts;
   };

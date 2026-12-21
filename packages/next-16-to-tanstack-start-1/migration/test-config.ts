@@ -60,7 +60,7 @@ export function readAppTsconfig(app: NextApp) {
 /**
  * tsconfig.json without Next.js's plugin and generated types, with the stand-ins as `paths`; and
  * an existing vitest config with the same next/* aliases as vite.config.ts, running the packages
- * that import next/* themselves (the Next.js model's `packagesImportingNext()`) through Vite so
+ * that import next/* themselves (the Next.js model's `getPackagesImportingNext()`) through Vite so
  * the aliases reach them.
  */
 export function typeAndTestSetup(
