@@ -102,12 +102,21 @@ the root layout that owns them, and refuses ambiguous ownership before writing.
 
 `migration/route-plan.ts`: `planFileRoutes` decides which Start route file each
 `app/` file becomes; `migration/multiple-documents.ts` (`multipleDocuments`)
-decides whether more than one root document can move.
+decides whether more than one root document can move. `planSlots` in the same
+module decides which parallel route slots (`@modal`) are carried and why the
+others are left out: a slot's pages are not routes, they go in `Plan.slots`
+with the URL each serves and, for an intercepting route, the URL of the folder
+it intercepts from.
 
 ### Rewrite each page, layout and route handler as a TanStack Router file route
 
 `migration/route-output.ts`: `fileRoutes` writes the route files;
 `emitServerPage` and the boundary emitters write the response and the UI.
+`emitSlotModule` writes a layout's carried slots as the `-slots.tsx` table
+beside its route, and the layout emitters pass the outlets
+(`stand-ins/slots.tsx`). A new slot shape needs a step in
+`tests/tools/parallel-slots-parity.mjs` that holds on Next.js first, and a
+left-out control in `tests/parallel-slots.test.ts`.
 
 ### Write vite.config, app.config, server.ts and router.tsx from next.config
 

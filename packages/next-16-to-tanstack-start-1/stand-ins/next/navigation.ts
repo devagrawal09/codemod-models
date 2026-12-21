@@ -14,6 +14,7 @@ import {
 import { requireClientComponent } from "./client-hook";
 import { nextParams, type ParamSpec } from "./route-params";
 import { refreshVisiblePage } from "../shallow-history";
+import { interceptedHref, interceptedNavigation, useSlotParams } from "../slots";
 
 export enum RedirectType {
   push = "push",
@@ -61,8 +62,9 @@ export function useRouter(): AppRouterInstance {
   const router = useTanStackRouter();
   return useMemo<AppRouterInstance>(
     () => ({
-      push: (href, options) => void router.navigate({ href, ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) }),
-      replace: (href, options) => void router.navigate({ href, replace: true, ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) }),
+      // A URL an intercepting route of a mounted slot serves from here opens in that slot (src/start/slots.tsx).
+      push: (href, options) => void router.navigate({ ...(interceptedNavigation(router, href) ?? { href }), ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) } as never),
+      replace: (href, options) => void router.navigate({ ...(interceptedNavigation(router, href) ?? { href }), replace: true, ...(options?.scroll === undefined ? {} : { resetScroll: options.scroll }) } as never),
       back: () => router.history.back(),
       forward: () => router.history.forward(),
       refresh: () => void refreshVisiblePage(router),
@@ -79,7 +81,14 @@ export function useRouter(): AppRouterInstance {
 export function usePathname(): string {
   requireClientComponent("usePathname");
   const basepath = useTanStackRouter().basepath;
-  return useLocation({ select: (location) => publicPathname(location.publicHref, basepath) ?? location.pathname });
+  // While a slot shows an intercepting route, the URL is that route's, and the router's location the page under it.
+  return useLocation({ select: (location) => shownPart(location, 0) ?? publicPathname(location.publicHref, basepath) ?? location.pathname });
+}
+
+/** The pathname (0) or search (1) of the URL an intercepting route shows over `location` (src/start/slots.tsx). */
+function shownPart(location: { state?: unknown }, part: 0 | 1): string | undefined {
+  const href = interceptedHref(location);
+  return href?.replace(/#.*$/, "").split("?", 2)[part] ?? (href === undefined ? undefined : "");
 }
 
 function publicPathname(href: string | undefined, basepath: string | undefined): string | null {
@@ -110,7 +119,7 @@ export class ReadonlyURLSearchParams extends URLSearchParams {
 
 export function useSearchParams(): ReadonlyURLSearchParams {
   requireClientComponent("useSearchParams");
-  const searchStr = useLocation({ select: (location) => location.searchStr });
+  const searchStr = useLocation({ select: (location) => shownPart(location, 1) ?? location.searchStr });
   return useMemo(() => new ReadonlyURLSearchParams(searchStr), [searchStr]);
 }
 
@@ -134,7 +143,9 @@ export function useParams<T extends Record<string, string | string[]> = Record<s
   const routesById = router.routesById as unknown as Record<string, { options?: { staticData?: { nextToStartParams?: ParamSpec } } } | undefined>;
   const route = leaf === undefined ? undefined : routesById[leaf];
   const spec = route?.options?.staticData?.nextToStartParams;
-  return useMemo(() => (spec ? nextParams(params, path, spec, "page") : params), [params, path, spec]) as unknown as T;
+  // Next.js reads every parallel route's params: the pages the layouts' slots show add theirs.
+  const slots = useSlotParams();
+  return useMemo(() => ({ ...(spec ? nextParams(params, path, spec, "page") : params), ...slots }), [params, path, spec, slots]) as unknown as T;
 }
 
 /**

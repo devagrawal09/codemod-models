@@ -76,14 +76,15 @@ export interface NavigationFacts {
 
 /** The `to` paths links and navigations can name: the plan's pages, as TanStack Router spells them. */
 export function pagePaths(plan: {
-  readonly routes: readonly Pick<PlannedRoute, "kind" | "id" | "routeFile">[];
+  readonly routes: readonly Pick<PlannedRoute, "kind" | "id" | "routeFile" | "intercepted">[];
 }): string[] {
   // An id can't say a folder was escaped (`[_]x` reads as a pathless `_x`), so toOfId can't give
   // such a page's path back: links to it keep the stand-in. `[.]` comes back as a dot, which is right.
   const paths = plan.routes
     .filter(
       (route) =>
-        route.kind === "page" && !/\[(?!\.\])/.test(route.routeFile),
+        // A page an intercepting route also serves: next/link's stand-in asks the slot first (src/start/slots.tsx).
+        route.kind === "page" && !route.intercepted && !/\[(?!\.\])/.test(route.routeFile),
     )
     .map((route) => toOfId(route.id));
   return [...new Set(paths)].sort();
