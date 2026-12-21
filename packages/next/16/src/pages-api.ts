@@ -29,7 +29,7 @@ export interface PagesApiRoute {
 }
 
 /** The app's pages API routes (under `pages/api` or `src/pages/api`), sorted by file: `api/x.ts` before `api/x/index.ts`, as Next.js lists them. */
-export function pagesApiRoutes(app: Pick<AppRouterApp, "dir">): PagesApiRoute[] {
+export function getPagesApiRoutes(app: Pick<AppRouterApp, "dir">): PagesApiRoute[] {
   return findRoutes(inApp(app, "package.json"), { checkVersion: false, kinds: ["api"] })
     .filter((route) => route.app === app.dir && route.router === "pages" && route.kind === "api")
     .sort((a, b) => a.file.localeCompare(b.file))

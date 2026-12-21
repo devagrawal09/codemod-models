@@ -77,7 +77,7 @@ test("interceptions count URL segments, skipping groups and slots, and replace p
   });
   const routes = await inStep(() => {
     const n = next();
-    return n.appRouterFiles(n.appRouterApp()).map((r) => [r.path, r.params, r.slot]);
+    return n.getAppRouterFiles(n.getAppRouterApp()).map((r) => [r.path, r.params, r.slot]);
   }, target);
   assert.deepEqual(routes, [
     ["/[tenant]/feed/photo/[id]", ["tenant", "id"], "modal"],
@@ -100,10 +100,10 @@ test("only the App Router hides groups, slots and private folders; its escaped p
   });
   const got = await inStep(() => {
     const n = next();
-    const app = n.appRouterApp();
+    const app = n.getAppRouterApp();
     return {
-      app: n.appRouterFiles(app).map((r) => r.path).sort(),
-      pages: n.pagesApiRoutes(app).map((r) => r.path),
+      app: n.getAppRouterFiles(app).map((r) => r.path).sort(),
+      pages: n.getPagesApiRoutes(app).map((r) => r.path),
       link: n.routeForLink(parseFile("app/page.tsx").root(), "/_public")?.file ?? null,
     };
   }, target);

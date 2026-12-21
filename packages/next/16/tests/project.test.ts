@@ -39,13 +39,13 @@ test("proxy and instrumentation use Next's app directory level and configured ex
   });
   assert.deepEqual(await inStep(() => {
     const n = next();
-    const a = n.appRouterApp();
-    return [n.proxyFile(a), n.instrumentationFile(a)];
+    const a = n.getAppRouterApp();
+    return [n.getProxyFile(a), n.getInstrumentationFile(a)];
   }, target), ["src/proxy.tsx", "src/instrumentation.js"]);
 });
 
 test("app and pages routers can't split between the package root and src", async () => {
-  assert.match(await errorOf(() => next().appRouterApp(), app({
+  assert.match(await errorOf(() => next().getAppRouterApp(), app({
     "app/page.tsx": "",
     "src/pages/api/index.ts": "",
   })), /requires app and pages directories at the same level/);
@@ -55,8 +55,8 @@ test("competing convention files report candidates without aborting route invent
   const target = app({ ...page, "proxy.ts": "", "middleware.ts": "", "instrumentation.ts": "", "instrumentation.js": "" });
   const found = await inStep(() => {
     const n = next();
-    const a = n.appRouterApp();
-    return [n.proxyFile(a), n.instrumentationFile(a), n.appRouterFiles(a).map(r => r.file)];
+    const a = n.getAppRouterApp();
+    return [n.getProxyFile(a), n.getInstrumentationFile(a), n.getAppRouterFiles(a).map(r => r.file)];
   }, target);
   assert.deepEqual(found, [
     { kind: "unknown", file: "proxy.ts", line: 1, why: "Next.js only allows one request boundary", candidates: ["proxy.ts", "middleware.ts"] },

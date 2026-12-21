@@ -114,7 +114,7 @@ export function unresolvedAssetWorkspaces(appDir: string): Flag[] {
 }
 
 /** Direct and transitive local package directories, including the selected app. */
-export function workspaceDependencyDirs(appDir: string): string[] {
+export function getWorkspaceDependencyDirs(appDir: string): string[] {
   return codeDirs(appDir, true).dirs;
 }
 

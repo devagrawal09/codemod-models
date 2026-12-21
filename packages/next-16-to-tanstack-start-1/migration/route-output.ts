@@ -356,7 +356,7 @@ function slotFlags(plan: Plan): Flag[] {
   }));
 }
 
-/** What the Next.js model read of the app's routes: `routeModules()`, `parallelSlots()`, `metadataFiles()`, `imageFiles()` and `fonts()`. */
+/** What the Next.js model read of the app's routes: `getRouteModules()`, `getParallelSlots()`, `getMetadataFiles()`, `getImageFiles()` and `getFonts()`. */
 interface RouteFacts {
   routeModules: Record<string, RouteModuleFacts>;
   parallelSlots: Record<string, string[]>;
@@ -2147,7 +2147,7 @@ function aliasedBodyExport(
   if (/[%\\*]/.test(candidate) || candidate.split("/").slice(1).some(part => !part || part === "." || part === "..")) return null;
   const base = normalizePath(inApp(app, candidate));
   // A custom TypeScript path can change alias resolution; do not guess.
-  const config = next().nextConfig(app);
+  const config = next().getNextConfig(app);
   if (config) {
     if (config.kind !== "object") return null;
     const configRoot = parse({ text: files.read(config.file), path: config.file }).root();

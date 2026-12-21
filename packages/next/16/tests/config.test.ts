@@ -17,8 +17,8 @@ test("effective config finds the nearest supported ancestor before unsupported n
   };
   const probe = () => {
     const n = next();
-    const a = n.appRouterApp("apps/web");
-    return [a.configFile, a.inheritedConfigFile ?? null, n.nextConfig(a)?.file, n.proxyFile(a), n.appRouterFiles(a).map(r => r.file)];
+    const a = n.getAppRouterApp("apps/web");
+    return [a.configFile, a.inheritedConfigFile ?? null, n.getNextConfig(a)?.file, n.getProxyFile(a), n.getAppRouterFiles(a).map(r => r.file)];
   };
   assert.deepEqual(await inStep(probe, workspace), [null, "next.config.js", "next.config.js", "src/proxy.page.ts", ["apps/web/src/app/page.page.tsx"]]);
   assert.deepEqual(await inStep(probe, {
@@ -30,7 +30,7 @@ test("effective config finds the nearest supported ancestor before unsupported n
 });
 
 test("the whole top-level scope must not shadow CommonJS names or redeclare a config binding", async () => {
-  const probe = () => next().appRouterApp().pageExtensionsUnknown;
+  const probe = () => next().getAppRouterApp().pageExtensionsUnknown;
   const define = `module.exports = { pageExtensions: ["page.ts", "tsx"] };`;
   for (const [source, reason] of [
     [`${define} function module() {}`, /shadows module/],
@@ -65,8 +65,8 @@ test("the whole top-level scope must not shadow CommonJS names or redeclare a co
 test("erased TypeScript declarations and use strict don't obscure literal pageExtensions", async () => {
   const probe = () => {
     const n = next();
-    const config = n.appRouterApp();
-    return [config.pageExtensionsUnknown, n.proxyFile(config)];
+    const config = n.getAppRouterApp();
+    return [config.pageExtensionsUnknown, n.getProxyFile(config)];
   };
   for (const source of [
     `"use strict"; const config = { pageExtensions: ["page.ts"] }; module.exports = config;`,
@@ -84,7 +84,7 @@ const config = { pageExtensions: ["page.ts"] } satisfies NextConfig; export defa
       [null, "proxy.page.ts"], source);
   }
   // An ordinary import whose local name happens to be `type` is not erased.
-  assert.match((await inStep(() => next().appRouterApp().pageExtensionsUnknown, withConfig(
+  assert.match((await inStep(() => next().getAppRouterApp().pageExtensionsUnknown, withConfig(
     `import type from "missing-runtime-package"; export default { pageExtensions: ["page.ts"] };`,
   )))?.why ?? "", /cannot prove pageExtensions/);
 });
@@ -92,8 +92,8 @@ const config = { pageExtensions: ["page.ts"] } satisfies NextConfig; export defa
 test("pageExtensions uses cooked literals and fully static concatenations to select the convention", async () => {
   const read = () => {
     const n = next();
-    const a = n.appRouterApp();
-    return { file: n.proxyFile(a), uncertain: a.pageExtensionsUnknown?.why ?? null };
+    const a = n.getAppRouterApp();
+    return { file: n.getProxyFile(a), uncertain: a.pageExtensionsUnknown?.why ?? null };
   };
   for (const expression of [
     `"page.ts"`,
@@ -116,7 +116,7 @@ test("pageExtensions uses cooked literals and fully static concatenations to sel
 });
 
 test("an unproved config never establishes pageExtensions (odd spellings, effects and scopes)", async () => {
-  const probe = () => next().appRouterApp().pageExtensionsUnknown;
+  const probe = () => next().getAppRouterApp().pageExtensionsUnknown;
   const init = `const config = { pageExtensions: ["tsx"] };`;
   const done = `export default config;`;
   const writes = [
@@ -205,7 +205,7 @@ test("a config function's own return is the config, not a return inside one of i
 test("Next accepts CommonJS in .js and ESM in .mjs or .ts, and missing config is null", async () => {
   const probe = () => {
     const n = next();
-    const config = n.nextConfig(n.appRouterApp());
+    const config = n.getNextConfig(n.getAppRouterApp());
     return config?.kind === "object" ? [config.file, config.wrappers, files.read(config.file).slice(config.start, config.end)] : config;
   };
   assert.deepEqual(await inStep(probe, withConfig(`module.exports = { output: "standalone" };`, "next.config.js")),
@@ -226,7 +226,7 @@ export { config as default };`)), ["next.config.ts", ["pluginA", "pluginB"], `{ 
 test("config functions with multiple possible results and imported config are unknown", async () => {
   const probe = () => {
     const n = next();
-    return n.nextConfig(n.appRouterApp());
+    return n.getNextConfig(n.getAppRouterApp());
   };
   for (const input of [`export default phase => {
   if (phase === "dev") return { basePath: "/dev" };
@@ -250,8 +250,8 @@ export default { ...base, [process.env.KEY!]: true, poweredByHeader: Boolean(pro
   });
   const found = await inStep(() => {
     const n = next();
-    const a = n.appRouterApp();
-    return [n.appRouterFiles(a).map(r => r.file), n.nextConfig(a)?.unknownOptions];
+    const a = n.getAppRouterApp();
+    return [n.getAppRouterFiles(a).map(r => r.file), n.getNextConfig(a)?.unknownOptions];
   }, target);
   assert.deepEqual(found, [["app/page.jsx"], [
     { line: 3, why: "spread options are not evaluated (...base)" },
@@ -262,8 +262,8 @@ export default { ...base, [process.env.KEY!]: true, poweredByHeader: Boolean(pro
 test("an imported config object with static keys: empty under every condition sets nothing; otherwise it only overrides the options it names, and sets pageExtensions only if it names it", async () => {
   const probe = () => {
     const n = next();
-    const a = n.appRouterApp();
-    return { proxy: n.proxyFile(a), unknown: n.nextConfig(a)?.unknownOptions, flag: a.pageExtensionsUnknown };
+    const a = n.getAppRouterApp();
+    return { proxy: n.getProxyFile(a), unknown: n.getNextConfig(a)?.unknownOptions, flag: a.pageExtensionsUnknown };
   };
   // nodejs.org: a #platform/* import whose default condition is `export default {}`.
   const empty = await inStep(probe, app({
@@ -312,8 +312,8 @@ test("an imported config object with static keys: empty under every condition se
 test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's code can set them, assumed when it isn't installed", async () => {
   const probe = () => {
     const n = next();
-    const a = n.appRouterApp();
-    return { proxy: n.proxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null, assumed: a.pageExtensionsAssumed?.why ?? null };
+    const a = n.getAppRouterApp();
+    return { proxy: n.getProxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null, assumed: a.pageExtensionsAssumed?.why ?? null };
   };
   const pkg = (name: string, main: string, files: Record<string, string>) => ({
     [`node_modules/${name}/package.json`]: JSON.stringify({ name, version: "1.0.0", main }),
@@ -356,8 +356,8 @@ test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's
 test("a plugin loaded with require() is read as an import: PeaNUT's bundle analyzer, its .default, and one written inline", async () => {
   const probe = () => {
     const n = next();
-    const a = n.appRouterApp();
-    return { proxy: n.proxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null, assumed: a.pageExtensionsAssumed?.why ?? null };
+    const a = n.getAppRouterApp();
+    return { proxy: n.getProxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null, assumed: a.pageExtensionsAssumed?.why ?? null };
   };
   const analyzer = {
     "node_modules/@next/bundle-analyzer/package.json": JSON.stringify({ name: "@next/bundle-analyzer", version: "16.4.6", main: "index.js" }),
@@ -387,7 +387,7 @@ test("a plugin loaded with require() is read as an import: PeaNUT's bundle analy
 });
 
 test("a readable wrapper that delegates or computes a key cannot prove pageExtensions", async () => {
-  const result = await inStep(() => next().appRouterApp().pageExtensionsUnknown, app({
+  const result = await inStep(() => next().getAppRouterApp().pageExtensionsUnknown, app({
     "next.config.js": 'const wrap = require("./wrapper.js"); module.exports = wrap({ pageExtensions: ["ts"] });',
     "wrapper.js": 'const key = ["page", "Extensions"].join(""); module.exports = config => ({ ...config, [key]: ["page.ts"] });',
     "app/page.tsx": "",
@@ -396,7 +396,7 @@ test("a readable wrapper that delegates or computes a key cannot prove pageExten
 });
 
 test("a config reference that can mutate pageExtensions makes the initializer provisional", async () => {
-  const probe = () => next().appRouterApp().pageExtensionsUnknown;
+  const probe = () => next().getAppRouterApp().pageExtensionsUnknown;
   const start = `const config = { pageExtensions: ["tsx"] };`;
   for (const source of [
     `${start}\nexport default config;\nconfig.pageExtensions = ["page.ts"];`,
@@ -417,10 +417,10 @@ test("dynamic pageExtensions flags provisional inventory without aborting app di
 export default { pageExtensions: [...base, "mdx"] };`);
   const got = await inStep(() => {
     const n = next();
-    const a = n.appRouterApp();
+    const a = n.getAppRouterApp();
     return {
-      apps: n.appRouterApps(), routes: n.appRouterFiles(a).map(r => r.file),
-      flag: a.pageExtensionsUnknown, config: n.nextConfig(a), proxy: n.proxyFile(a),
+      apps: n.getAppRouterApps(), routes: n.getAppRouterFiles(a).map(r => r.file),
+      flag: a.pageExtensionsUnknown, config: n.getNextConfig(a), proxy: n.getProxyFile(a),
     };
   }, target);
   assert.deepEqual(got.apps, ["."]);
@@ -437,8 +437,8 @@ export default { pageExtensions: [...base, "mdx"] };`);
 test("environment-conditioned literal config values are proved data, but pageExtensions still needs a literal array", async () => {
   const probe = () => {
     const n = next();
-    const a = n.appRouterApp();
-    return { proxy: n.proxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null };
+    const a = n.getAppRouterApp();
+    return { proxy: n.getProxyFile(a), unknown: a.pageExtensionsUnknown?.why ?? null };
   };
   const base = {
     "proxy.test.ts": "export function proxy() {}",
@@ -471,12 +471,12 @@ test("Turbopack script PostCSS configs include TS, MTS, CTS, and nested rc varia
       [file]: file === ".postcssrc" ? `{"plugins":{"@tailwindcss/postcss":{}}}`
         : `const config = { plugins: { "@tailwindcss/postcss": {} } } satisfies object;\nexport default config;`,
     };
-    assert.equal(await inStep(() => next().postcssTailwind(next().appRouterApp()), target), "^4.1.18", file);
+    assert.equal(await inStep(() => next().getPostcssTailwind(next().getAppRouterApp()), target), "^4.1.18", file);
   }
 });
 
 test("unreadable PostCSS configs are flagged instead of falling through to another config or null", async () => {
-  const probe = () => next().postcssTailwind(next().appRouterApp());
+  const probe = () => next().getPostcssTailwind(next().getAppRouterApp());
   const config = `export default { plugins: opts };`;
   for (const [file, text, reason] of [
     [".postcssrc.yaml", "plugins:\n  '@tailwindcss/postcss': {}", /JSON/],

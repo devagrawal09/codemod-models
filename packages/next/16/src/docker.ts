@@ -114,7 +114,7 @@ function standaloneServer(dockerfile: Dockerfile, stage: Stage, found: { copy: C
  * neither Next.js's output nor its CLI. `appDir` is the app's directory in the repository, which
  * the Dockerfile's paths are assumed to follow.
  */
-export function nextImage(file: string, dockerfile: Dockerfile, appDir: string): NextImage | null {
+export function getNextImage(file: string, dockerfile: Dockerfile, appDir: string): NextImage | null {
   const app = appPrefix(appDir);
   const instructions = dockerfile.instructions.filter(i => i.keyword !== "#");
   if (/(^|\/)node_modules\//.test(file) || (!file.startsWith(app) && !instructions.some(i => i.text.includes(`${app}.next`)))) return null;

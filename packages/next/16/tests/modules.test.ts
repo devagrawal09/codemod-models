@@ -170,7 +170,7 @@ test("entry point rules make pages and route handlers entry points", async () =>
     "app/api/route.ts": `export function GET() {}`,
   });
   const kinds = await inStep(() => {
-    const rules = next().entryPointRules();
+    const rules = next().getEntryPointRules();
     const page = parseFile("app/page.tsx").root().find({ rule: { kind: "function_declaration" } })!;
     const get = parseFile("app/api/route.ts").root().find({ rule: { kind: "function_declaration" } })!;
     return [page, get].map((fn) => (entryPoints("tsx", { rules }).get(fn) ?? []).map((e) => e.kind));

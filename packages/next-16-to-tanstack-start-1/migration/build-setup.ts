@@ -152,7 +152,7 @@ export interface BuildSetup {
   flagged: Flag[];
 }
 
-/** What the Next.js model read for the build: `nextConfig()`, `proxyFile()`, `postcssTailwind()`, `tracedAssetReads()`, `serverExternalPackages()` and `fonts()`. */
+/** What the Next.js model read for the build: `getNextConfig()`, `getProxyFile()`, `getPostcssTailwind()`, `getTracedAssetReads()`, `getServerExternalPackages()` and `getFonts()`. */
 interface BuildFacts {
   config: ReadConfig | null;
   /** next.config the Next.js model can't read without running it: it stays, flagged. */
@@ -333,7 +333,7 @@ export function buildSetup(
       );
     if (!object)
       throw new Error(
-        `${config.file}: no object at ${config.start}..${config.end}; pass the Next.js model's nextConfig(app)`,
+        `${config.file}: no object at ${config.start}..${config.end}; pass the Next.js model's getNextConfig(app)`,
       );
     const migrated = migrateNextConfig(
       configRoot,
@@ -427,7 +427,7 @@ export function buildSetup(
     changes.push(createFile(entry, rscRequestsText(entry, rscHandlers, proxyFile ? at(proxyFile) : null)));
     written.push(entry);
   }
-  const boundary = proxyFile ? next().proxyModule(at(proxyFile)) : null;
+  const boundary = proxyFile ? next().getProxyModule(at(proxyFile)) : null;
   changes.push(
     createFile(
       viteConfig,

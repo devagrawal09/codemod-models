@@ -58,9 +58,9 @@ function nextAppRouterApps() {
 
 /**
  * The directories of the target's Next.js 16 app router apps (`.` or `apps/web`), sorted. Counts
- * the same apps as `appRouterApp()`, so a workflow can pick one when there are several.
+ * the same apps as `getAppRouterApp()`, so a workflow can pick one when there are several.
  */
-export function appRouterApps(): string[] {
+export function getAppRouterApps(): string[] {
   return nextAppRouterApps().map((a) => a.dir).sort();
 }
 
@@ -69,7 +69,7 @@ export function appRouterApps(): string[] {
  * can't be read counts: inside a pnpm workspace it may declare `next: "catalog:"`, and the
  * catalog is outside a target that is the app's own directory.
  */
-export function appRouterApp(wanted?: string): AppRouterApp {
+export function getAppRouterApp(wanted?: string): AppRouterApp {
   const apps = nextAppRouterApps();
   const dir = typeof wanted === "string" && wanted ? wanted.replace(/^\.\/|\/$/g, "") : undefined;
   const found = dir ? apps.find((a) => a.dir === dir) : apps.length === 1 ? apps[0] : undefined;
@@ -87,15 +87,15 @@ export function appRouterApp(wanted?: string): AppRouterApp {
     appDir: found.appDir!, hasSrc: found.appDir === inApp(found, "src/app"), pageExtensionsUnknown: found.pageExtensionsUnknown, pageExtensionsAssumed: found.pageExtensionsAssumed ?? null };
 }
 
-export function appRouterFiles(app: AppRouterApp): AppRouterFile[] {
+export function getAppRouterFiles(app: AppRouterApp): AppRouterFile[] {
   return findRoutes(app.manifest, { checkVersion: false })
     .filter((route) => route.app === app.dir && route.router === "app")
     .map(({ node: _node, app: _app, ...route }: { node?: unknown; app: string } & AppRouterFile) => route);
 }
 
 /** Layout modules containing an actual JSX `<html>` element, not a comment or string. */
-export function documentLayouts(app: AppRouterApp): string[] {
-  return appRouterFiles(app)
+export function getDocumentLayouts(app: AppRouterApp): string[] {
+  return getAppRouterFiles(app)
     .filter((route) => {
       if (route.kind !== "layout" || !/\.[jt]sx?$/.test(route.file)) return false;
       const text = files.read(route.file);
@@ -219,12 +219,12 @@ function boundaryPackages(app: AppRouterApp, flags: Flag[]) {
  * re-exports its component (`export { default } from "../projects/page"`) takes the component's
  * facts from the module that declares it; its metadata and the rest are its own.
  */
-export function routeModules(app: AppRouterApp): Record<string, RouteModule> {
-  return routeModuleInventory(app).modules;
+export function getRouteModules(app: AppRouterApp): Record<string, RouteModule> {
+  return getRouteModuleInventory(app).modules;
 }
 
 /** The same module facts, plus diagnostics from any browser-boundary package scan. */
-export function routeModuleInventory(app: AppRouterApp): { modules: Record<string, RouteModule>; boundaryFlags: Flag[] } {
+export function getRouteModuleInventory(app: AppRouterApp): { modules: Record<string, RouteModule>; boundaryFlags: Flag[] } {
   const boundaryFlags: Flag[] = [];
   const packageBoundary = boundaryPackages(app, boundaryFlags);
   const roots = new Map<string, ReturnType<ReturnType<typeof parse>["root"]>>();
@@ -242,7 +242,7 @@ export function routeModuleInventory(app: AppRouterApp): { modules: Record<strin
     return file ? { file, root: rootOf(file) } : null;
   };
   const modules: Record<string, RouteModule> = {};
-  for (const route of appRouterFiles(app)) {
+  for (const route of getAppRouterFiles(app)) {
     if (!RENDERED_KINDS.includes(route.kind)) continue;
     const file = route.file;
     if (!/\.[cm]?[jt]sx?$/.test(file)) {
@@ -257,9 +257,9 @@ export function routeModuleInventory(app: AppRouterApp): { modules: Record<strin
 }
 
 /** The parallel route slots next to each layout, by layout file: `modal` for an `@modal` folder. */
-export function parallelSlots(app: AppRouterApp): Record<string, string[]> {
+export function getParallelSlots(app: AppRouterApp): Record<string, string[]> {
   const slots: Record<string, string[]> = {};
-  for (const route of appRouterFiles(app)) {
+  for (const route of getAppRouterFiles(app)) {
     if (route.kind !== "layout") continue;
     const dir = route.file.split("/").slice(0, -1).join("/");
     slots[route.file] = [...new Set(files.list(`${dir}/@*/**`).map((f) => f.slice(dir.length + 2).split("/")[0]!))];
@@ -289,7 +289,7 @@ const METADATA_FILES = [
   { name: "manifest", path: "/manifest.webmanifest", contentType: "application/manifest+json" },
 ] as const;
 
-export function metadataFiles(app: AppRouterApp): MetadataFile[] {
+export function getMetadataFiles(app: AppRouterApp): MetadataFile[] {
   const { pageExtensions } = appOf(app.manifest, { checkVersion: false });
   const root = METADATA_FILES.flatMap((route): MetadataFile[] => {
     const staticPaths = route.name === "manifest" ? [route.path, "/manifest.json"] : [route.path];
@@ -381,7 +381,7 @@ function metadataImageLeaf(dirs: string[], stem: string, ext: string): string {
   return `${stem}-${(hash >>> 0).toString(36).slice(0, 6)}.${ext}`;
 }
 
-export function imageFiles(app: AppRouterApp): ImageFile[] {
+export function getImageFiles(app: AppRouterApp): ImageFile[] {
   const out: ImageFile[] = [];
   const { pageExtensions } = appOf(app.manifest, { checkVersion: false });
   const extensions = pageExtensions.filter(ext => /\b[jt]sx?$/.test(ext));
@@ -421,7 +421,7 @@ export function imageFiles(app: AppRouterApp): ImageFile[] {
  * The app's own modules: JS and TS under the app, without
  * installed packages, build output, next.config, and anything under the directories in `outside`.
  */
-export function sourceFiles(app: AppRouterApp, options: { outside?: readonly string[] } = {}): string[] {
+export function getSourceFiles(app: AppRouterApp, options: { outside?: readonly string[] } = {}): string[] {
   const descendants = dependencies().packages({ all: true })
     .map(pkg => pkg.dir)
     .filter(dir => dir !== app.dir && (app.dir === "." || dir.startsWith(`${app.dir}/`)));
@@ -441,7 +441,7 @@ export function usesEsModules(app: AppRouterApp): boolean {
 export type ConventionFile = string | (UnknownFact & { candidates: string[] }) | null;
 
 /** The request boundary file, relative to the app, at the same level as its app directory. */
-export function proxyFile(app: AppRouterApp): ConventionFile {
+export function getProxyFile(app: AppRouterApp): ConventionFile {
   const found = conventionFiles(app, ["proxy", "middleware"]);
   return selectConvention(app, found, "Next.js only allows one request boundary");
 }
@@ -495,7 +495,7 @@ function staticConst(node: SgNode | null): string | null {
 }
 
 /** The selected request module's handler name and static config; never read its runtime config. */
-export function proxyModule(file: string): { handler: "proxy" | "middleware"; config: string | null; flag: Flag | null } {
+export function getProxyModule(file: string): { handler: "proxy" | "middleware"; config: string | null; flag: Flag | null } {
   const handler = file.split("/").at(-1)!.startsWith("middleware.") ? "middleware" : "proxy";
   const root = parse({ path: file, text: files.read(file), language: languageOfPath(file) ?? "tsx" }).root();
   // Let the app's compiler diagnose invalid syntax rather than claiming the export is absent.
@@ -537,7 +537,7 @@ export function proxyModule(file: string): { handler: "proxy" | "middleware"; co
 }
 
 /** The instrumentation file, relative to the target; null without one. */
-export function instrumentationFile(app: AppRouterApp): ConventionFile {
+export function getInstrumentationFile(app: AppRouterApp): ConventionFile {
   const found = conventionFiles(app, ["instrumentation"]);
   const file = selectConvention(app, found, "multiple instrumentation files; cannot select one");
   return typeof file === "string" ? inApp(app, file) : file;
@@ -568,7 +568,7 @@ export type NextConfigObject = {
 } & ({ kind: "object"; start: number; end: number; members: { start: number; end: number }[] } | { kind: "unknown"; start: null; end: null });
 
 /** next.config's exported object; null without a config file. */
-export function nextConfig(app: AppRouterApp): NextConfigObject | null {
+export function getNextConfig(app: AppRouterApp): NextConfigObject | null {
   const file = app.configFile ?? app.inheritedConfigFile;
   if (!file) return null;
   const config = supportedNextConfig(file) ? readConfig(parseFile(file).root(), file) : null;
@@ -622,7 +622,7 @@ export function nextConfig(app: AppRouterApp): NextConfigObject | null {
  * `nextPeers` when a lockfile step read them, else read from installed packages, the app's
  * node_modules then the root's.
  */
-export function packagesImportingNext(app: AppRouterApp, nextPeers?: readonly string[]): string[] {
+export function getPackagesImportingNext(app: AppRouterApp, nextPeers?: readonly string[]): string[] {
   const pkg = JSON.parse(files.read(app.manifest));
   const deps: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
   const names = Object.keys(deps).filter((name) => name !== "next" && !/^(workspace|link|file):/.test(deps[name]!));
@@ -646,7 +646,7 @@ const POSTCSS_CONFIG_NAMES = [
 ];
 
 /** The enabled Tailwind PostCSS plugin's range, null for absence, or why it couldn't be determined. */
-export function postcssTailwind(app: AppRouterApp): string | UnknownFact | null {
+export function getPostcssTailwind(app: AppRouterApp): string | UnknownFact | null {
   const name = "@tailwindcss/postcss";
   const manifest = JSON.parse(files.read(app.manifest));
   const dirs = [app.dir];
@@ -695,7 +695,7 @@ export function postcssTailwind(app: AppRouterApp): string | UnknownFact | null 
  * The fonts the app loads through next/font and geist/font, in its own modules (`sources`) and in
  * the workspace packages it uses, whose shared brand font reaches the app's pages too.
  */
-export function fonts(app: AppRouterApp, sources: readonly string[]): FontScan {
+export function getFonts(app: AppRouterApp, sources: readonly string[]): FontScan {
   const geist = dependencies().packages({ all: true }).find((p) => p.dir === app.dir)?.declaration("geist");
   const scan = scanFonts([...sources, ...workspacePackageSources(app.dir)], { geistFiles: geistPackaged(geist && { minVersion: geist.minVersion(), acceptsNextMajor: geist.accepts("2.0.0") }) });
   scan.flagged.push(...unresolvedAssetWorkspaces(app.dir));
@@ -703,6 +703,6 @@ export function fonts(app: AppRouterApp, sources: readonly string[]): FontScan {
 }
 
 /** Runtime files Next.js can trace, in the app and the workspace packages it uses. */
-export function tracedAssetReads(app: AppRouterApp): ReturnType<typeof findAssetReads> {
+export function getTracedAssetReads(app: AppRouterApp): ReturnType<typeof findAssetReads> {
   return findAssetReads(app.dir);
 }

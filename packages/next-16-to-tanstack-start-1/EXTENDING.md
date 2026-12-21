@@ -143,7 +143,7 @@ snapshot to refresh. After editing a model fact, update its exports/types,
 README and model fixture, then test consumers. For stand-ins, refresh the
 checked-in embedding and update the hand-maintained coverage list,
 `tests/stand-in-inventory.ts`, for new runtime exports. Next route facts
-come from `appRouterFiles` and `routeModules` in the model and are recomputed
+come from `getAppRouterFiles` and `getRouteModules` in the model and are recomputed
 on each source run; update model fixtures when their shapes change. In the
 migrated fixture, run its install and `npm run build`; the generated Vite
 configuration produces `src/routeTree.gen.ts` from the emitted route files.

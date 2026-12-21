@@ -3,7 +3,7 @@
 
 import { docker } from "@codemod-models/docker-1";
 import type { Dockerfile, Rewritten } from "@codemod-models/docker-1";
-import { next, workspaceDependencyDirs } from "@codemod-models/next-16";
+import { next, getWorkspaceDependencyDirs } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { inApp, normalizePath, utf8Length } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
@@ -115,7 +115,7 @@ function workspaceVersions(app: NextApp): {
   const versions: Record<string, string> = {};
   const raise: CatalogRaise[] = [];
   const deps = dependencies();
-  for (const dir of workspaceDependencyDirs(app.dir)) {
+  for (const dir of getWorkspaceDependencyDirs(app.dir)) {
     const pkg = deps.package(dir);
     if (!pkg || pkg.dir !== dir) continue;
     for (const [name, version] of Object.entries(wanted)) {
@@ -629,7 +629,7 @@ function startDependencies(
 export function rewriteDockerfile(file: { path: string; text: string }, app: NextApp, deletedConfig: string | null) {
   const dockerfile = docker();
   const parsed = dockerfile.read(file.text);
-  const image = next().dockerImage(file.path, parsed, app.dir);
+  const image = next().getDockerImage(file.path, parsed, app.dir);
   const nitro = nitroServer(image?.servers ?? [], {
     workdirNote: RUNS_FROM_APP_DIR,
   });

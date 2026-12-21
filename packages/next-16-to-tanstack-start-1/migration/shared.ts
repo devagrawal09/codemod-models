@@ -138,10 +138,10 @@ export function parseJsonc(text: string): any {
 }
 
 export interface AppCodeFacts {
-  /** The app's own modules: the Next.js model's `sourceFiles()`. */
+  /** The app's own modules: the Next.js model's `getSourceFiles()`. */
   sources: readonly string[];
   jsWithJsx: readonly Flag[];
-  /** The Next.js model's `instrumentationFile()`. */
+  /** The Next.js model's `getInstrumentationFile()`. */
   instrumentationFile: string | null;
 }
 

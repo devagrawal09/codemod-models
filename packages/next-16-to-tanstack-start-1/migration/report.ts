@@ -501,7 +501,7 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
       add(kind, places);
     }
   };
-  const app = checked("app-selection", () => next().appRouterApp(wanted ?? undefined), "select-app");
+  const app = checked("app-selection", () => next().getAppRouterApp(wanted ?? undefined), "select-app");
   if (app) {
     const config = app.configFile ?? app.inheritedConfigFile;
     const at = [{ file: config ?? app.manifest }];
@@ -541,7 +541,7 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
       }
       const sentry = unreadSentryWrapper(root);
       if (sentry) add("sentry-request-integration", [{ file: config, line: sentry.range().start.line + 1 }]);
-      const model = next().nextConfig(app);
+      const model = next().getNextConfig(app);
       if (model?.kind !== "object") return;
       // Reuse the same wrapper binding and option proof as actual migration.
       // Report-only deliberately never starts the installed Vite entry probe.
@@ -564,9 +564,9 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
     // useful when either integration is unsupported.
     checked("request-conventions", () => checkConventionSources(app, undefined, false), "request-conventions", at);
 
-    const routeFiles = checked("route-inventory", () => next().appRouterFiles(app), "source-review", at);
+    const routeFiles = checked("route-inventory", () => next().getAppRouterFiles(app), "source-review", at);
 
-    const documents = checked("document-inventory", () => next().documentLayouts(app), "multiple-documents", at);
+    const documents = checked("document-inventory", () => next().getDocumentLayouts(app), "multiple-documents", at);
     const full = checked("migration-inventory", () => inventoryNextApp(app, { names: [], lockfiles: [] }), "source-review", at);
     if (routeFiles && documents) {
       if (full) {
@@ -585,7 +585,7 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
 
     // Independent source pass, even if config/layout planning refused.
     checked("source-review", () => {
-      const sources = next().sourceFiles(app, { outside: [inApp(app, STAND_INS_DIR)] });
+      const sources = next().getSourceFiles(app, { outside: [inApp(app, STAND_INS_DIR)] });
       for (const file of sources) {
         const text = files.read(file);
         if (!/next\/dist\/|<style\b/.test(text)) continue;

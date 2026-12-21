@@ -2,14 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { docker } from "@codemod-models/docker-1";
-import { leftInImage, nextImage } from "@codemod-models/next-16/docker";
+import { leftInImage, getNextImage } from "@codemod-models/next-16/docker";
 import { nitroServer } from "@codemod-models/tanstack-start-1/docker";
 import { outputOf } from "./harness.ts";
 
 /** The workflow's Dockerfile step on one file: the new text when it changed, and what is left for a person. */
 function migrateDockerfileAt(path: string, text: string, appDir: string) {
   const { read, apply } = docker();
-  const image = nextImage(path, read(text), appDir);
+  const image = getNextImage(path, read(text), appDir);
   if (!image) return null;
   const rewritten = apply(image.dockerfile, nitroServer(image.servers, { workdirNote: "Preserve Next.js's app working directory for application code." }));
   return { ...(rewritten.text !== text ? { text: rewritten.text } : {}), flagged: leftInImage(image, rewritten) };

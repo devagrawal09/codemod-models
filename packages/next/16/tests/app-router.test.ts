@@ -5,7 +5,7 @@ import { app, inStep } from "./harness.ts";
 test("route module facts follow explicit aliases and unambiguous star re-exports", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.routeModules(n.appRouterApp());
+    return n.getRouteModules(n.getAppRouterApp());
   }, app({
     "app/page.tsx": `export { Home as default } from "./home.tsx";
 export { meta as metadata, view as viewport } from "./home.tsx";
@@ -68,7 +68,7 @@ export const viewport = () => ({});`,
 test("unresolved, cyclic and ambiguous exports never invent route handlers", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.routeModules(n.appRouterApp());
+    return n.getRouteModules(n.getAppRouterApp());
   }, app({
     "app/page.tsx": `export { default } from "./loop";`,
     "app/loop.tsx": `export { default } from "./page";`,
@@ -85,7 +85,7 @@ test("unresolved, cyclic and ambiguous exports never invent route handlers", asy
 test("a configured MDX page is a route but its compiled exports are unknown", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.routeModules(n.appRouterApp());
+    return n.getRouteModules(n.getAppRouterApp());
   }, app({
     "next.config.mjs": `export default { pageExtensions: ["js", "ts", "tsx", "mdx"] };`,
     "app/page.mdx": "# Home\n",
@@ -96,14 +96,14 @@ test("a configured MDX page is a route but its compiled exports are unknown", as
 test("inventory reads src apps, adjacent libraries, document JSX, slots and metadata modules", async () => {
   const got = await inStep(() => {
     const n = next();
-    const a = n.appRouterApp();
+    const a = n.getAppRouterApp();
     return {
-      apps: n.appRouterApps(),
-      sources: n.sourceFiles(a),
-      documents: n.documentLayouts(a),
-      slots: n.parallelSlots(a),
-      metadata: n.metadataFiles(a),
-      images: n.imageFiles(a),
+      apps: n.getAppRouterApps(),
+      sources: n.getSourceFiles(a),
+      documents: n.getDocumentLayouts(a),
+      slots: n.getParallelSlots(a),
+      metadata: n.getMetadataFiles(a),
+      images: n.getImageFiles(a),
       esm: n.usesEsModules(a),
     };
   }, app({
@@ -143,13 +143,13 @@ test("inventory reads src apps, adjacent libraries, document JSX, slots and meta
 test("source and font inventory reaches declared workspace packages; opaque font options are flagged", async () => {
   const got = await inStep(() => {
     const n = next();
-    const a = n.appRouterApp("apps/web");
+    const a = n.getAppRouterApp("apps/web");
     return {
-      apps: n.appRouterApps(),
-      fonts: n.fonts(a, n.sourceFiles(a)),
-      tailwind: n.postcssTailwind(a),
-      nextPeers: n.packagesImportingNext(a, ["next", "nuqs", "dev-addon", "@demo/ui"]),
-      externals: n.serverExternalPackages(),
+      apps: n.getAppRouterApps(),
+      fonts: n.getFonts(a, n.getSourceFiles(a)),
+      tailwind: n.getPostcssTailwind(a),
+      nextPeers: n.getPackagesImportingNext(a, ["next", "nuqs", "dev-addon", "@demo/ui"]),
+      externals: n.getServerExternalPackages(),
     };
   }, {
     "package.json": JSON.stringify({ name: "root", private: true }),
@@ -194,7 +194,7 @@ export const brand = local({ src: [{ path: "./regular.woff2" }, { path: "./bold.
 test("asset inventory proves Node imports and path origins, and flags uncertain reads", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.tracedAssetReads(n.appRouterApp());
+    return n.getTracedAssetReads(n.getAppRouterApp());
   }, app({
     "app/page.tsx": "",
     "assets/cwd.woff2": "",
@@ -228,7 +228,7 @@ export const opaque = readFile(join(process.cwd(), "assets/cwd.woff2"));`,
 test("runtime asset inventory groups helper reads and distinguishes traceable content from manual deployment work", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.tracedAssetReads(n.appRouterApp());
+    return n.getTracedAssetReads(n.getAppRouterApp());
   }, app({
     "app/page.tsx": `import { readContent } from "./reader";
 export default async function Page() { return await readContent("hello", "en"); }`,
@@ -275,7 +275,7 @@ export const loadLocale = (locale: string) => import(\`@test/i18n/locales/\${loc
 test("pages API config forwarded or computed elsewhere is unknown rather than absent", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.pagesApiRoutes(n.appRouterApp());
+    return n.getPagesApiRoutes(n.getAppRouterApp());
   }, app({
     "app/page.tsx": "",
     "pages/api/star.ts": `export { default } from "../../shared";\nexport * from "../../shared";`,
@@ -292,7 +292,7 @@ test("pages API config forwarded or computed elsewhere is unknown rather than ab
 test("runtime content skips gitignored files and names the selected JSON", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.tracedAssetReads(n.appRouterApp());
+    return n.getTracedAssetReads(n.getAppRouterApp());
   }, app({
     ".gitignore": "data/generated/\ndata/*.json\n!data/public.json\n",
     "data/private/.gitignore": "/ignored.json\n",
@@ -314,7 +314,7 @@ function readData(name: string) { return readFile(join(process.cwd(), "data", \`
 test("runtime file diagnostics never suggest shipping the app root, hidden files or create probes", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.tracedAssetReads(n.appRouterApp());
+    return n.getTracedAssetReads(n.getAppRouterApp());
   }, app({
     "app/page.tsx": `import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -338,7 +338,7 @@ export default function Page(name: string) {
 test("filesystem reads trace literal route-group/bracket paths without matching look-alikes", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.tracedAssetReads(n.appRouterApp());
+    return n.getTracedAssetReads(n.getAppRouterApp());
   }, app({
     "content/docs/(group)/[language]/index.mdx": "# Hello",
     "content/docs/(group)/[language]/.env": "fixture-secret",
@@ -358,7 +358,7 @@ export default function Page() { return [readdirSync(dir), readFileSync("content
 test("local schema data comes only from bound explicit server loader inputs", async () => {
   const got = await inStep(() => {
     const n = next();
-    return n.tracedAssetReads(n.appRouterApp());
+    return n.getTracedAssetReads(n.getAppRouterApp());
   }, app({
     "app/page.tsx": "export default function Page() { return null; }",
     "app/reader.ts": `import { createOpenAPI as open } from "fumadocs-openapi/server";

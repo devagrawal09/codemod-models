@@ -176,7 +176,7 @@ export function rewriteHrefs(app: NextApp, fromUrl: string, toUrl: string): Edit
 }
 
 /** Why a pages router page can't move to the app router as it is; empty when it can. */
-export function pagesRouteBlockers(node: SgNode, options: NextOptions = {}): string[] {
+export function getPagesRouteBlockers(node: SgNode, options: NextOptions = {}): string[] {
   const route = routeOf(node, options);
   const reasons: string[] = [];
   if (!route || route.router !== "pages") return [`${fileOf(node)} is not a pages router file`];
@@ -198,10 +198,10 @@ export function pagesRouteBlockers(node: SgNode, options: NextOptions = {}): str
  * `app/blog/[slug]/page.tsx`, imports fixed both ways, `"use client"` added
  * (a pages router page runs on the client as well as the server, as a client
  * component does). Throws, with every reason, when the page uses what the
- * app router doesn't have (see `pagesRouteBlockers`).
+ * app router doesn't have (see `getPagesRouteBlockers`).
  */
 export function movePagesRouteToApp(node: SgNode, options: NextOptions & { appDir?: string } = {}): Change[] {
-  const blockers = pagesRouteBlockers(node, options);
+  const blockers = getPagesRouteBlockers(node, options);
   if (blockers.length) throw new Error(`${fileOf(node)} can't move to the app router:\n- ${blockers.join("\n- ")}`);
   const route = routeOf(node, options)!;
   const app = appOf(fileOf(node), options);

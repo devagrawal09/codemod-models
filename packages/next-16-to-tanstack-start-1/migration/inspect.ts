@@ -2,7 +2,7 @@
 // Discover apps and markers, check installs, and snapshot the selected Next app.
 
 import { files } from "codemod/files";
-import { next, readPageExtensions, rootLockfiles, stringValue, unreadSentryWrapper } from "@codemod-models/next-16";
+import { next, readPageExtensions, getRootLockfiles, stringValue, unreadSentryWrapper } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp, NextConfigObject } from "@codemod-models/next-16";
 import { dependencies } from "codemod/deps";
 import type { DependencyGraph } from "codemod/deps";
@@ -310,7 +310,7 @@ export function inventoryAppManifests(wanted: string | null): { apps: string[]; 
   const required = manifestFlags.find(flag => flag.file === "package.json" || flag.file === wantedFile);
   if (required)
     throw new Error(`${required.file}: ${required.why}. Make the manifest visible and rerun; nothing was installed or written.`);
-  return { apps: next().appRouterApps(), manifestFlags };
+  return { apps: next().getAppRouterApps(), manifestFlags };
 }
 
 /**
@@ -389,7 +389,7 @@ function readProxyFile(app: NextApp): {
   proxyFile: string | null;
   proxyFlag: Flag | null;
 } {
-  const { file, flag } = conventionFileToMove(app, next().proxyFile(app), REQUEST_BOUNDARIES, "request boundary", "a proxy Next.js might not have run only fails closed, while leaving one out would serve every route ungated");
+  const { file, flag } = conventionFileToMove(app, next().getProxyFile(app), REQUEST_BOUNDARIES, "request boundary", "a proxy Next.js might not have run only fails closed, while leaving one out would serve every route ungated");
   return { proxyFile: file, proxyFlag: flag };
 }
 
@@ -398,7 +398,7 @@ function readInstrumentationFile(app: NextApp): {
   instrumentationFile: string | null;
   instrumentationFlag: Flag | null;
 } {
-  const { file, flag } = conventionFileToMove(app, next().instrumentationFile(app), INSTRUMENTATION, "instrumentation file", "leaving it out would skip register() (often what sets up auth, tracing or the database) without a sign");
+  const { file, flag } = conventionFileToMove(app, next().getInstrumentationFile(app), INSTRUMENTATION, "instrumentation file", "leaving it out would skip register() (often what sets up auth, tracing or the database) without a sign");
   return { instrumentationFile: file, instrumentationFlag: flag };
 }
 
@@ -432,7 +432,7 @@ function matchesConvention(app: Pick<NextApp, "dir">, path: string, names: reado
 
 function conventionFileToMove(
   app: NextApp,
-  found: ReturnType<ReturnType<typeof next>["proxyFile"]>,
+  found: ReturnType<ReturnType<typeof next>["getProxyFile"]>,
   names: readonly string[],
   what: string,
   failOpen: string,
@@ -521,7 +521,7 @@ export function checkConventionSources(app: ConventionApp, physical: string | un
     if (file && !conventionCandidates(app, names).includes(file))
       throw new Error(`${file}: Next.js runs this convention file but the migration cannot read it. Nothing was written`);
   }
-  if (proxy) next().proxyModule(proxy);
+  if (proxy) next().getProxyModule(proxy);
   return { proxy, hook, configFile };
 }
 
@@ -530,7 +530,7 @@ function readTailwind(app: NextApp): {
   tailwind: string | null;
   tailwindFlag: Flag | null;
 } {
-  const found = next().postcssTailwind(app);
+  const found = next().getPostcssTailwind(app);
   if (found === null || typeof found === "string")
     return { tailwind: found, tailwindFlag: null };
   return {
@@ -558,7 +558,7 @@ function readNextConfig(app: NextApp): {
   // an opaque shared wrapper (or rerun it in another directory).
   if (app.inheritedConfigFile && (app.pageExtensionsUnknown || app.pageExtensionsAssumed))
     return { config: null, configUnreadable: null };
-  const config = next().nextConfig(app);
+  const config = next().getNextConfig(app);
   if (!config || config.kind === "object")
     return { config, configUnreadable: null };
   if (app.inheritedConfigFile) return { config: null, configUnreadable: null };
@@ -619,7 +619,7 @@ export function readPriorMigrations(wantedDir: string | null, apps: readonly str
 }
 
 export function findNextApp(wanted: string | null, manifestFlags: readonly FromStep<Flag>[]) {
-  try { return next().appRouterApp(wanted ?? undefined); }
+  try { return next().getAppRouterApp(wanted ?? undefined); }
   catch (error) {
     if (!manifestFlags.length) throw error;
     throw new Error(`${error instanceof Error ? error.message : String(error)}. The engine omitted ${manifestFlags.map(flag => flag.file).join(", ")} from its package inventory. Make these manifests visible (check Git ignore rules and JSON syntax) and rerun.`);
@@ -642,10 +642,10 @@ export function nextPeersOf(graph: DependencyGraph) {
 
 export function inventoryNextApp(app: NextApp, nextPeers: FromStep<ReturnType<typeof nextPeersOf>>) {
   const nextjs = next();
-  const sources = nextjs.sourceFiles(app, { outside: writtenDirs(app) });
-  const { modules, boundaryFlags } = nextjs.routeModuleInventory(app);
+  const sources = nextjs.getSourceFiles(app, { outside: writtenDirs(app) });
+  const { modules, boundaryFlags } = nextjs.getRouteModuleInventory(app);
   const lockfileFlags = new Map(boundaryFlags.map(flag => [flag.file, flag]));
-  for (const file of rootLockfiles()) {
+  for (const file of getRootLockfiles()) {
     if (nextPeers.lockfiles.includes(file)) continue;
     const peerGap = "dependency graph did not read this lockfile: the installed Next.js version and packages declaring Next.js as a peer could not be fully checked";
     const why = lockfileFlags.get(file)?.why;
@@ -656,29 +656,29 @@ export function inventoryNextApp(app: NextApp, nextPeers: FromStep<ReturnType<ty
     jsWithJsx: jsFilesWithJsx(sources),
     // next/web-vitals gets a stand-in on the web-vitals package, which the app then depends on.
     webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),
-    routeFiles: nextjs.appRouterFiles(app),
-    documentLayouts: nextjs.documentLayouts(app),
+    routeFiles: nextjs.getAppRouterFiles(app),
+    documentLayouts: nextjs.getDocumentLayouts(app),
     routeModules: modules,
     lockfileFlags: [...lockfileFlags.values()],
     incompleteSafetyChecks: boundaryFlags.length,
-    parallelSlots: nextjs.parallelSlots(app),
-    metadataFiles: nextjs.metadataFiles(app),
-    imageFiles: nextjs.imageFiles(app),
-    fonts: nextjs.fonts(app, sources),
+    parallelSlots: nextjs.getParallelSlots(app),
+    metadataFiles: nextjs.getMetadataFiles(app),
+    imageFiles: nextjs.getImageFiles(app),
+    fonts: nextjs.getFonts(app, sources),
     ...readInstrumentationFile(app),
     ...readNextConfig(app),
     esModules: nextjs.usesEsModules(app),
     ...readProxyFile(app),
     ...readTailwind(app),
-    assetReads: nextjs.tracedAssetReads(app),
-    serverExternals: nextjs.serverExternalPackages(),
-    serverFileAssetPackages: nextjs.serverFileAssetPackages(),
-    packagesImportingNext: nextjs.packagesImportingNext(
+    assetReads: nextjs.getTracedAssetReads(app),
+    serverExternals: nextjs.getServerExternalPackages(),
+    serverFileAssetPackages: nextjs.getServerFileAssetPackages(),
+    packagesImportingNext: nextjs.getPackagesImportingNext(
       app,
       nextPeers.names,
     ),
-    ownPackages: nextjs.ownPackages(),
-    pagesApiRoutes: nextjs.pagesApiRoutes(app),
+    ownPackages: nextjs.getOwnPackages(),
+    pagesApiRoutes: nextjs.getPagesApiRoutes(app),
   };
 }
 
