@@ -25,14 +25,41 @@ export function publicRouteError(digest: string): Error & { digest: string } {
   return Object.assign(new Error(ROUTE_FAILURE_MESSAGE), { digest });
 }
 
+/**
+ * A page's head for its own 404. Next.js resolves a page's metadata apart from its render, so a page
+ * that calls notFound() still shows its title and tags; here the loader that would return the head
+ * has thrown. `head` computes it again (undefined when the metadata fails or calls notFound() itself:
+ * that 404 has the layouts' head, as on Next.js), and routeHead() (metadata.ts) reads it from the error.
+ */
+export async function headForNotFound(head: (() => unknown) | undefined): Promise<unknown> {
+  if (!head) return undefined;
+  try {
+    return await head();
+  } catch {
+    return undefined;
+  }
+}
+
+async function keepHead(error: NotFoundError, head: (() => unknown) | undefined): Promise<void> {
+  const kept = await headForNotFound(head);
+  if (kept === undefined) return;
+  const data: unknown = error.data;
+  error.data = { ...(typeof data === "object" && data !== null ? data : {}), notFoundHead: kept };
+}
+
 /** Uncommitted work still fails the router's loader and sets the HTTP status. */
-export async function blockingRouteWork<T>(work: () => Promise<T>, notFoundTarget?: NotFoundError["routeId"]): Promise<T> {
+export async function blockingRouteWork<T>(
+  work: () => Promise<T>,
+  notFoundTarget?: NotFoundError["routeId"],
+  notFoundHead?: () => unknown,
+): Promise<T> {
   try {
     return await work();
   } catch (error) {
     if (isRedirect(error)) { defaultPageRedirectType(error.headers, error.status); throw error; }
     if (isNotFound(error)) {
       if (notFoundTarget !== undefined) error.routeId ??= notFoundTarget;
+      await keepHead(error, notFoundHead);
       throw error;
     }
     throw publicRouteError(failure(error).digest);
@@ -129,7 +156,12 @@ async function finishFlight<T>(rendered: T): Promise<T> {
 }
 
 /** After the shell, send a renderable outcome, not a rejected Await promise. */
-export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: boolean, notFoundTarget?: NotFoundError["routeId"]): Promise<Result<T>> {
+export async function recoverRouteWork<T>(
+  work: () => Promise<T>,
+  deferred: boolean,
+  notFoundTarget?: NotFoundError["routeId"],
+  notFoundHead?: () => unknown,
+): Promise<Result<T>> {
   try {
     return { ok: true, value: await work() };
   } catch (error) {
@@ -141,6 +173,7 @@ export async function recoverRouteWork<T>(work: () => Promise<T>, deferred: bool
     if (isNotFound(error)) {
       if (!deferred) {
         if (notFoundTarget !== undefined) error.routeId ??= notFoundTarget;
+        await keepHead(error, notFoundHead);
         throw error;
       }
       return { ok: false, failure: { kind: "not-found" } };

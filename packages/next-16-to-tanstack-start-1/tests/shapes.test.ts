@@ -772,3 +772,31 @@ test("an ES next.config's next/constants import goes to the stand-in, not away",
   assert.match(out["app.config.ts"]!, /\nimport \{ PHASE_PRODUCTION_BUILD \} from "\.\/src\/start\/next\/constants";/);
   assert.match(out["app.config.ts"]!, /= function config\(phase\) \{/);
 });
+
+test("a page keeps its own head on its 404, and a static one on the 404 of a layout guard above it", async () => {
+  const out = await migrate({
+    "app/not-found.tsx": page("Missing"),
+    "app/plain/page.tsx": `import { notFound } from "next/navigation";\nexport const metadata = { title: "Plain" };\nexport default async function Plain() { if (await Promise.resolve(true)) notFound(); return <p>plain</p>; }\n`,
+    "app/made/[id]/page.tsx": `import { notFound } from "next/navigation";\nexport async function generateMetadata() { return { title: "Made" }; }\nexport default async function Made() { if (await Promise.resolve(true)) notFound(); return <p>made</p>; }\n`,
+    "app/bare/page.tsx": `import { notFound } from "next/navigation";\nexport default async function Bare() { if (await Promise.resolve(true)) notFound(); return <p>bare</p>; }\n`,
+    "app/gate/layout.tsx": `import { notFound } from "next/navigation";\nexport default async function Gate({ children }) { if (await Promise.resolve(true)) notFound(); return <section>{children}</section>; }\n`,
+    "app/gate/fixed/page.tsx": `export const metadata = { title: "Fixed" };\nexport default function Fixed() { return <p>fixed</p>; }\n`,
+    "app/gate/made/page.tsx": `export async function generateMetadata() { return { title: "Made" }; }\nexport default function Made() { return <p>made</p>; }\n`,
+    "app/open/layout.tsx": `export default function Open({ children }) { return <section>{children}</section>; }\n`,
+    "app/open/fixed/page.tsx": `export const metadata = { title: "Fixed" };\nexport default function Fixed() { return <p>fixed</p>; }\n`,
+  });
+  const route = (path: string) => out[`src/routes/${path}`] ?? "";
+  // The page's loader throws before it returns a head: the work computes it again for the 404.
+  assert.match(route("plain/index.tsx"), /blockingRouteWork\(async \(\) => \{[\s\S]+\}, "__root__", \(\) => metadataToHead\(metadata, undefined\)\);/);
+  assert.match(route("made/$id/index.tsx"), /, "__root__", async \(\) => metadataToHead\(await \(generateMetadata as [^\n]+, undefined\)\);/);
+  // Nothing to keep without metadata.
+  assert.match(route("bare/index.tsx"), /blockingRouteWork\(async \(\) => \{[\s\S]+\}, "__root__"\);/);
+  // Behind a layout guard the page never loads: static metadata gets a loader the guard's beforeLoad calls.
+  assert.match(route("gate/fixed/index.tsx"), /const loadStaticHead = createServerFn\(\{ method: "GET" \}\)[\s\S]+metadataToHead\(metadata, undefined\)/);
+  assert.match(route("gate/fixed/index.tsx"), /staticData: \{ nextToStartPage: true, nextToStartHead: loadStaticHead \}/);
+  assert.match(route("gate/route.tsx"), /return guardWithPageHead\(guardLayout\(\{ data: \{ params: params as Record<string, string> \} \}\), matches\);/);
+  // generateMetadata doesn't run behind a failed guard, and a layout with no guard needs no loader.
+  assert.doesNotMatch(route("gate/made/index.tsx"), /loadStaticHead|nextToStartHead/);
+  assert.doesNotMatch(route("open/fixed/index.tsx"), /loadStaticHead|nextToStartHead/);
+  assert.doesNotMatch(route("open/route.tsx"), /guardWithPageHead/);
+});

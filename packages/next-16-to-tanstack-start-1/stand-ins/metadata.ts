@@ -198,28 +198,82 @@ export interface RouteHead {
   titleTemplate?: string;
 }
 
-/** The head a layout guard attached to its notFound() (the guard in the layout's route file). */
+/** The head a 404 carries: the throwing layout's (its guard, in the layout's route file) or the page's own (route-work.ts). */
 function notFoundHead(error: unknown): RouteHead | undefined {
+  return asHead(notFoundData(error)?.notFoundHead);
+}
+
+function notFoundData(error: unknown): { notFoundHead?: unknown; notFoundHeadMerged?: boolean } | undefined {
   if (typeof error !== "object" || error === null || !("isNotFound" in error) || error.isNotFound !== true) return undefined;
   const data = "data" in error ? error.data : undefined;
-  if (typeof data !== "object" || data === null || !("notFoundHead" in data)) return undefined;
-  const head = data.notFoundHead;
+  return typeof data === "object" && data !== null ? data : undefined;
+}
+
+function asHead(head: unknown): RouteHead | undefined {
   if (typeof head !== "object" || head === null || !("meta" in head) || !("links" in head)) return undefined;
   if (!Array.isArray(head.meta) || !Array.isArray(head.links)) return undefined;
   return head as RouteHead;
 }
 
-/** `top` is a deeper segment's head: its tags replace the same tags of `base`, as Next.js merges metadata. */
+/** The head a route's loader returned, alone or in a streamed route's result. */
+function loadedHead(loaderData: unknown): RouteHead | undefined {
+  const loader = loaderData as { head?: unknown; value?: { head?: unknown }; ok?: boolean } | undefined;
+  return asHead(loader?.ok ? loader.value?.head : loader?.head);
+}
+
+/** `meta` with its title tag set to `title`. Empty is specified, not missing: Next's Metadata renderer omits an empty result. */
+const withTitle = (meta: Meta[], title: string): Meta[] => {
+  if (meta.some((tag) => "title" in tag)) return meta.flatMap((tag) => ("title" in tag ? (title ? [{ title }] : []) : [tag]));
+  return title ? [...meta, { title }] : meta;
+};
+
+/**
+ * `top` is a deeper segment's head: its tags replace the same tags of `base`, as Next.js merges
+ * metadata, and `base`'s title template applies to its title. A title a template has been applied
+ * to is final: it stays in `meta` with no `title` left for a template further up.
+ */
 function overlayHead(base: RouteHead, top: RouteHead): RouteHead {
   const key = (tag: Meta) => ("title" in tag ? "title" : tag["name"] ?? tag["property"] ?? tag["httpEquiv"] ?? JSON.stringify(tag));
   const replaced = new Set(top.meta.map(key));
   const topTitle = top.title !== undefined || top.meta.some((tag) => "title" in tag);
-  return {
-    meta: [...base.meta.filter((tag) => !replaced.has(key(tag)) && !(topTitle && "title" in tag)), ...top.meta],
-    links: [...base.links, ...top.links],
-    ...(topTitle ? (top.title === undefined ? {} : { title: top.title }) : base.title === undefined ? {} : { title: base.title }),
-    ...(base.titleTemplate === undefined ? {} : { titleTemplate: base.titleTemplate }),
-  };
+  const meta = [...base.meta.filter((tag) => !replaced.has(key(tag)) && !(topTitle && "title" in tag)), ...top.meta];
+  const links = [...base.links, ...top.links];
+  const titleTemplate = top.titleTemplate ?? base.titleTemplate;
+  const template = titleTemplate === undefined ? {} : { titleTemplate };
+  if (top.title !== undefined && base.titleTemplate)
+    return { meta: withTitle(meta, base.titleTemplate.replace("%s", top.title)), links, ...template };
+  const title = topTitle ? top.title : base.title;
+  return { meta, links, ...(title === undefined ? {} : { title }), ...template };
+}
+
+/**
+ * A layout guard's notFound() stops the page below it before its loader, and Next.js still shows
+ * that page's metadata on the 404. Where the page's metadata is static (`export const metadata`),
+ * its route carries a loader for it (`staticData.nextToStartHead`) and the guard's beforeLoad runs
+ * through this: the page's head goes on the 404, over the throwing layout's. A page's
+ * generateMetadata doesn't run behind a failed guard (Next.js runs it; README, "Behaves differently").
+ */
+export async function guardWithPageHead<T>(
+  guard: Promise<T>,
+  matches: readonly { staticData?: unknown; params?: unknown }[],
+): Promise<T> {
+  try {
+    return await guard;
+  } catch (error) {
+    const page = matches.at(-1);
+    const data: unknown = page?.staticData;
+    const load = typeof data === "object" && data !== null && "nextToStartHead" in data ? data.nextToStartHead : undefined;
+    if (typeof load === "function" && typeof error === "object" && error !== null && "isNotFound" in error && error.isNotFound === true) {
+      try {
+        const own = asHead(await (load as (input: { data: { params: unknown } }) => Promise<unknown>)({ data: { params: page?.params ?? {} } }));
+        const layout = notFoundHead(error);
+        const kept = own && layout ? overlayHead(layout, own) : own;
+        const before: unknown = "data" in error ? error.data : undefined;
+        if (kept) Object.assign(error, { data: { ...(typeof before === "object" && before !== null ? before : {}), notFoundHead: kept } });
+      } catch { /* The page's head failed to load: the 404 keeps the layout's. */ }
+    }
+    throw error;
+  }
 }
 
 /**
@@ -233,29 +287,30 @@ export function routeHead(
     match: { id: string; error?: unknown };
   },
 ): { meta: Meta[]; links: Link[] } {
-  // A layout guard's notFound() stops that layout's loader, and the router shows the not-found at
-  // this match, an ancestor or the layout itself. Next.js shows the throwing layout's metadata on
-  // that 404, over its ancestors'; this match's own title template applies to it.
-  const thrown = notFoundHead(match.error);
-  const template = thrown?.title !== undefined ? head?.titleTemplate : undefined;
-  if (thrown) head = head ? overlayHead(head, thrown) : thrown;
+  const index = matches.findIndex((m) => m.id === match.id);
+  // A notFound() shows at this match, the nearest not-found above what threw it: a layout's guard
+  // or a page's loader. Next.js shows that 404 with the metadata of every segment down to the page,
+  // so the heads of the layouts that did load below this match apply, then the one the 404 carries.
+  // The router asks no route below this one for its head.
+  const data = notFoundData(match.error);
+  let thrown = asHead(data?.notFoundHead);
+  if (data && thrown) {
+    if (!data.notFoundHeadMerged) {
+      const below = index < 0 ? [] : matches.slice(index + 1).flatMap((m) => loadedHead(m.loaderData) ?? []);
+      thrown = [...below, thrown].reduce(overlayHead);
+      // The browser gets this match's error with the document, not what the matches below it
+      // loaded: keep the merged head on the error for the head it computes when it hydrates.
+      data.notFoundHead = thrown;
+      data.notFoundHeadMerged = true;
+    }
+    head = head ? overlayHead(head, thrown) : thrown;
+  }
   if (!head) return { meta: [], links: [] };
   const { meta, links, title } = head;
   if (title === undefined) return { meta, links };
-  const withTemplate = (format: string) => {
-    const resolved = format.replace("%s", title);
-    // Empty is specified, not missing. Apply the inherited template before deciding
-    // whether a title tag should exist (Next's Metadata renderer omits empty results).
-    if (meta.some((tag) => "title" in tag))
-      return { meta: meta.flatMap((tag) => "title" in tag ? (resolved ? [{ title: resolved }] : []) : [tag]), links };
-    return { meta: resolved ? [...meta, { title: resolved }] : meta, links };
-  };
-  if (template) return withTemplate(template);
-  const index = matches.findIndex((m) => m.id === match.id);
   for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
-    const loader = matches[i]?.loaderData as { head?: RouteHead; value?: { head?: RouteHead }; ok?: boolean } | undefined;
-    const template = (loader?.ok ? loader.value?.head : loader?.head)?.titleTemplate;
-    if (template) return withTemplate(template);
+    const template = loadedHead(matches[i]?.loaderData)?.titleTemplate;
+    if (template) return { meta: withTitle(meta, template.replace("%s", title)), links };
   }
   return { meta, links };
 }

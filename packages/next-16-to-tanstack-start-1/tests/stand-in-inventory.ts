@@ -51,7 +51,7 @@ export const infrastructure = {
   "path-prefix.ts": ["rsc", "pathPrefixRewrite setPathPrefixRouter"],
   "request-cache.ts": ["rsc", "cache"],
   "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
-  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError blockingRouteWork documentAttributesWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
+  "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError headForNotFound blockingRouteWork documentAttributesWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
   "no-page.ts": ["rsc", "noPageNotFound"],
   "runtime-env.ts": ["nitro", "default"],
   "runtime-env-build.ts": ["config", "runtimeEnvBuild"],
@@ -88,7 +88,7 @@ export const scenarios = {
     "next/script.tsx": "default",
   },
   "server-apis": {
-    "metadata.ts": "DEFAULT_VIEWPORT routeHead metadataToHead robotsToText sitemapToXml",
+    "metadata.ts": "DEFAULT_VIEWPORT guardWithPageHead routeHead metadataToHead robotsToText sitemapToXml",
     "next/cache.ts": "markRevalidated wasRevalidated revalidateTag updateTag revalidatePath refresh unstable_cache unstable_noStore noStore cacheLife unstable_cacheLife cacheTag unstable_cacheTag unstable_expirePath unstable_expireTag",
     "next/font-google.ts": "", // The template is empty; the fixture also exercises the synthesized Inter export.
     "next/headers.ts": "headers cookies",
