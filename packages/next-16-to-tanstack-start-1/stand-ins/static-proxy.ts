@@ -37,7 +37,7 @@ export default (
   rules: RequestPipeline.HeaderRules,
   policy: RequestPipeline.Pipeline,
   request: Pick<
-    typeof RequestPipeline, "applyStaticHeaders" | "bindPublicAssets" | "continuePublicRequest" | "HeaderRuleError" | "proxyCoversPath" | "reportHeaderRule" | "ruleErrorResponse" | "runNextPipeline" | "staticFileHeadersFrom" | "withStaticHeaders"
+    typeof RequestPipeline, "applyStaticHeaders" | "bindPublicAssets" | "claimRuleHeaders" | "continuePublicRequest" | "HeaderRuleError" | "otherAnswersWithRuleHeaders" | "proxyCoversPath" | "reportHeaderRule" | "ruleErrorResponse" | "runNextPipeline" | "staticFileHeadersFrom" | "withStaticHeaders"
   >,
   // Another layer serves the public files proxy.ts doesn't cover (static-proxy-entry.ts says how to opt in).
   filesServedElsewhere = false,
@@ -178,7 +178,9 @@ export default (
       return ruleErrorResponse();
     }
   };
-  const fetch = nitro.fetch;
+  // Every answer the server gives without the server entry or the static handler (a route another plugin registered
+  // with Nitro, a route rule, Nitro's error handler) gets next.config's headers() too, as on Next.js.
+  const fetch = request.otherAnswersWithRuleHeaders(rules, policy.config, nitro.fetch);
   const outcome = registration.instrumentationStartup(nitro);
   nitro.fetch = async (request) => {
     if (!isAssetMethod(request.method)) return fetch(request);

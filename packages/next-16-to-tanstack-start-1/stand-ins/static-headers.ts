@@ -5,7 +5,8 @@
 // for a file gets the rules. Whatever answers before it (a route rule, a request hook), after it, or instead of it
 // when it fails (an error handler) is untouched. With no headers() rules nothing of next.config's is added.
 // Independently, nitro.fetch is wrapped in the built/dev server to refuse hidden files from public/, as Next.js does:
-// Nitro serves public files before the page handler and doesn't ignore dotfiles.
+// Nitro serves public files before the page handler and doesn't ignore dotfiles. With rules it is also wrapped so
+// an answer the server entry never saw (a route another plugin registered with Nitro) carries them too.
 import { definePlugin } from "nitro";
 import { fileURLToPath } from "node:url";
 import type * as RequestPipeline from "./next/request.ts";
@@ -23,11 +24,15 @@ export default (
   globalMiddleware: readonly unknown[],
   rules: Rules,
   config: RequestPipeline.NextConfig,
-  request: Pick<typeof RequestPipeline, "staticFileHeadersFrom" | "applyStaticHeaders" | "reportHeaderRule" | "HeaderRuleError" | "ruleErrorResponse">,
+  request: Pick<typeof RequestPipeline, "staticFileHeadersFrom" | "applyStaticHeaders" | "reportHeaderRule" | "HeaderRuleError" | "ruleErrorResponse" | "claimRuleHeaders" | "otherAnswersWithRuleHeaders">,
   filesServedElsewhere = false,
   publicMime?: staticHandlers.PublicMimeProfile,
 ) => definePlugin((nitroApp) => {
   installStaticHeaders(nitroApp, staticHandler, globalMiddleware, rules, config, request, filesServedElsewhere, undefined, publicMime);
+  const app = nitroApp as { fetch: (request: Request) => Response | Promise<Response> };
+  // Every other answer the server gives without the server entry (a route another plugin registered, a route rule,
+  // Nitro's error handler) gets the rules too, as Next.js sends them with every response. Nothing is wrapped without rules.
+  app.fetch = request.otherAnswersWithRuleHeaders(rules, config, app.fetch);
   // Nitro's own dev and built static serving answers public files before the page handler; refuse hidden
   // files from public/ (Next.js never serves them), including when this app has no headers() rules.
   const isDev = import.meta.env.DEV;
@@ -35,12 +40,11 @@ export default (
   const dir = isDev ? process.env.NEXT_TO_START_DEV_PUBLIC_DIR : main && fileURLToPath(new URL("../public/", main));
   if (!dir) return;
   const base = config.basePath ?? "";
-  const app = nitroApp as { fetch: (request: Request) => Promise<Response> };
   const fetch = app.fetch;
-  app.fetch = (request) => {
-    if ((request.method === "GET" || request.method === "HEAD") &&
-        hiddenPublicFile(dir, base, new URL(request.url).pathname))
+  app.fetch = (incoming) => {
+    if ((incoming.method === "GET" || incoming.method === "HEAD") &&
+        hiddenPublicFile(dir, base, new URL(incoming.url).pathname))
       return Promise.resolve(hiddenPublicFileResponse(isDev));
-    return fetch(request);
+    return fetch(incoming);
   };
 });

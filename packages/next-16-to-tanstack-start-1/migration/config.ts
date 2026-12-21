@@ -51,6 +51,15 @@ const DROPPED: Record<string, string> = {
   staticPageGenerationTimeout: "Next.js only",
 };
 
+/**
+ * A config wrapper replaced by its package's Vite plugin, where that plugin serves the package's endpoints itself (a
+ * Nitro module registering routes): on Next.js they were route handlers the wrapper generated. Nitro answers them
+ * before src/server.ts, so only what wraps the whole server reaches them (next.config's headers(): README).
+ */
+export const PLUGIN_SERVED_ROUTES = "plugin-served routes:";
+export const pluginServedRoutesGap = (wrapper: string, plugin: string) =>
+  `${PLUGIN_SERVED_ROUTES} ${wrapper}'s endpoints were route handlers on Next.js; the ${plugin} plugin now registers them with Nitro, which answers them before src/server.ts. next.config's headers() are on their responses (built server and vite dev). proxy.ts and next.config's redirects() and rewrites() don't run for them, and a method an endpoint doesn't implement gets the plugin handler's own answer, not Next.js's 405 or its automatic OPTIONS 204. The plugin decides the paths (the migration doesn't read them): take them from the plugin's documentation, and guard them at the endpoint or a front proxy if proxy.ts protected them`;
+
 export const STATIC_EXPORT_GAP = 'static export (output: "export") is not converted; the migration writes a Nitro server instead. Configure Start prerendering and verify its output before deploying to a static host';
 
 /** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
@@ -284,6 +293,8 @@ export interface ConfigFacts {
   /** The app writes JSX in .js files, which Next.js compiles and Vite doesn't. */
   jsxInJs?: boolean;
   workflow: boolean;
+  /** Config wrappers replaced by a Vite plugin that serves the wrapper's routes from Nitro, ahead of src/server.ts. */
+  pluginServedRoutes?: { wrapper: string; plugin: string }[];
   dropped: { key: string; why: string }[];
   unknown: string[];
 }
@@ -764,6 +775,7 @@ export function migrateNextConfig(
     lingui: false,
     reactCompiler: false,
     workflow: wrappers.includes("withWorkflow"),
+    pluginServedRoutes: wrappers.includes("withWorkflow") ? [{ wrapper: "withWorkflow", plugin: "workflow/vite" }] : [],
     dropped: [],
     unknown: [],
     mdx: readMdx(root),

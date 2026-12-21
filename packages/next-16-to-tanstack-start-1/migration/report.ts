@@ -14,7 +14,7 @@ import { pathExists } from "./model-helpers.ts";
 import { fingerprint, inApp, markerPath, STAND_INS_DIR } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
-import { couldExport, decodedKey, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY } from "./config.ts";
+import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
 
 const workflow = "next-16-to-tanstack-start-1";
@@ -200,6 +200,11 @@ const details = {
     appChange: "An explicit deployment-level region policy is an alternative when the platform can express the app's routing requirements.",
     verify: "Compare configured deployment placement and actual request execution on the intended target. A local 200 does not verify placement.",
   },
+  "plugin-served-routes": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Checks proxy.ts made for these endpoints (a session, an origin, a redirect) can live in the endpoint's own handler or a front proxy; a method the endpoint must refuse can be refused there too.",
+    verify: "On both builds, request each endpoint the plugin registers with its real method and with GET and OPTIONS, signed in and out: compare status, Allow, the next.config headers() the response carries and whatever proxy.ts added or refused.",
+  },
   "route-skipped": {
     workflowChange: {
       step: "Map each app router file to a TanStack Router route file",
@@ -301,6 +306,7 @@ const observed: Record<Kind, string> = {
   "retained-next-asset-url": "An untouched file retains a /_next/ URL or rule. Its effect on deployed Start assets is not verified.",
   "preferred-region": "The Next preferredRegion declaration has no proved equivalent in this Start route.",
 
+  "plugin-served-routes": "A config wrapper's endpoints are now served by its package's Vite plugin through Nitro, ahead of src/server.ts: next.config headers() reach them, but proxy.ts, redirects(), rewrites() and Next's route-handler method answers (405, automatic OPTIONS) do not.",
   "route-skipped": "The source route convention was not carried in the plan.",
   "next-config-option": "A source config value or wrapper was left unmapped or unverified.",
   "standalone-launcher": "A launcher may reference Next's generated standalone entry.",
@@ -357,6 +363,7 @@ function reportKind(text: string, file = ""): Kind {
   if (text.startsWith("inline server action") || /only async functions can be server actions/.test(text)) return "server-action-boundary";
   if (text.startsWith("still refers to /_next/; review URLs and cache rules")) return "retained-next-asset-url";
   if (text.startsWith("runtime file read:")) return "runtime-file-input";
+  if (text.startsWith(PLUGIN_SERVED_ROUTES)) return "plugin-served-routes";
   if (/^export const preferredRegion(?:[: ]|$)/.test(text)) return "preferred-region";
   if (/(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/.test(file)) return "docker-deployment-input";
   if (/^(?:[^\n]+ launches this script; it still starts Next's standalone server|copies [^\n]+, which the migration removed; update the Docker build context inputs)/.test(text)) return "docker-deployment-input";
@@ -473,7 +480,11 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
           [{ file: route.file, route: route.path }], migrated, status, marker)),
       ...legacy.flagged.map(({ file, line, why }) => {
         const kind = reportKind(why, file);
-        return issue(kind === "migration-stopped" ? "source-review" : kind, [attachRoute({ file, line })], migrated, status, marker);
+        const result = issue(kind === "migration-stopped" ? "source-review" : kind, [attachRoute({ file, line })], migrated, status, marker);
+        // Which plugin: the migration's own wrapper-to-plugin mapping, never text from the app.
+        const plugin = kind === "plugin-served-routes" ? /; the (\S+) plugin now registers/.exec(why)?.[1] : undefined;
+        if (plugin) result.done += ` Plugin: ${plugin}; its paths are the plugin's own and were not read.`;
+        return result;
       }),
       ...legacy.skipped.map(({ file, line }) => issue("route-skipped", [attachRoute({ file, line })], migrated, status, marker)),
       ...legacy.dropped.filter(({ why }) => !content.length || !why.includes(UNVERIFIED_FUMADOCS_ENTRY))

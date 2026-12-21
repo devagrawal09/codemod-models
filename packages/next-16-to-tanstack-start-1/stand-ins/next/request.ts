@@ -738,6 +738,8 @@ export async function runNextPipeline(
   entry?: Request,
 ): Promise<Response> {
   const { config, proxy } = pipeline;
+  // This run decides next.config's headers() for the answer (otherAnswersWithRuleHeaders adds them to no answer of its).
+  claimRuleHeaders();
   const url = new URL(request.url);
   // Every request enters here (the server entry, the static proxy, the basePath guard; vite dev through the
   // same server entry), and nothing before this uses the pipeline's internal headers. Next.js strips its internal headers
@@ -990,8 +992,54 @@ const shared = globalThis as typeof globalThis & {
     serve(request: Request): Promise<Response | undefined>;
   };
   __nextToStartPublicContinuations?: WeakSet<Request>;
+  __nextToStartRuleHeaderClaims?: AsyncLocalStorage<{ claimed: boolean }>;
 };
 const pageHeaders = (shared.__nextToStartPageHeaders ??= new AsyncLocalStorage<Headers>());
+const ruleHeaderClaims = (shared.__nextToStartRuleHeaderClaims ??= new AsyncLocalStorage<{ claimed: boolean }>());
+
+/**
+ * Says that whoever is answering the request being served decides next.config's headers() for it: the request pipeline
+ * (runNextPipeline, for everything the server entry answers) and the static handler's wrapper (static-handler.ts, for
+ * a file). otherAnswersWithRuleHeaders then leaves that answer as it is.
+ */
+export function claimRuleHeaders(): void {
+  const claim = ruleHeaderClaims.getStore();
+  if (claim) claim.claimed = true;
+}
+
+/**
+ * next.config's headers() on the answers nobody else put them on. Nitro routes a request to a route another plugin
+ * registered (a library's Vite plugin serving its own endpoints) before the server entry's catch-all, and answers some
+ * itself (a route rule, its error handler): the request pipeline never runs for those, so they would go out without
+ * the app's headers, where Next.js sends its rules with every response. Wraps the server's fetch: an answer the
+ * pipeline or the static handler's wrapper claimed (claimRuleHeaders) is returned as it is, so nothing is applied
+ * twice; any other gets every matching rule, matched as a page's are (staticFileHeadersFrom: the same request, the
+ * same path) and merged as a page's are (withHeaders: a rule's value over the answer's own, every Set-Cookie kept).
+ * Headers only: the status and the body (never read, a stream stays a stream) are the answer's. A matched rule's value
+ * that can't be sent fails the request, as for a page. With no rules, `fetch` itself is returned.
+ */
+export function otherAnswersWithRuleHeaders(
+  rules: HeaderRules,
+  config: NextConfig,
+  fetch: (request: Request) => Response | Promise<Response>,
+): (request: Request) => Response | Promise<Response> {
+  if (rules.length === 0) return fetch;
+  return async (request) => {
+    // A public file's request the pipeline already ran for (continuePublicRequest): that run's headers go on its answer.
+    if (shared.__nextToStartPublicContinuations?.has(request)) return fetch(request);
+    const claim = { claimed: false };
+    const response = await ruleHeaderClaims.run(claim, () => fetch(request));
+    if (claim.claimed) return response;
+    try {
+      return withHeaders(response, staticFileHeadersFrom(rules, request, config));
+    } catch (error) {
+      if (!(error instanceof HeaderRuleError)) throw error;
+      reportHeaderRule(error);
+      void response.body?.cancel().catch(() => {});
+      return ruleErrorResponse();
+    }
+  };
+}
 
 export function bindPublicAssets(assets: NonNullable<typeof shared.__nextToStartPublicAssets>): void {
   shared.__nextToStartPublicAssets = assets;

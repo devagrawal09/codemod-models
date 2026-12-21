@@ -3234,3 +3234,77 @@ test("default page redirect MIME preserves the Location and explicit headers", a
   assert.doesNotThrow(() => defaultPageRedirectType(immutable.headers, immutable.status));
   assert.equal(immutable.headers.get("location"), "https://example.invalid/learn");
 });
+
+// next.config's headers() on what the server answers without the server entry (a route another plugin registered with
+// Nitro, a route rule, Nitro's error handler): every matching rule, once, on an answer nobody else decided them for.
+test("answers the request pipeline never saw get next.config headers() once; a claimed answer, a continuation and an app without rules are left alone", async () => {
+  const { claimRuleHeaders, continuePublicRequest, otherAnswersWithRuleHeaders, runNextPipeline } = await import("../stand-ins/next/request.ts");
+  const rules = [
+    { source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Set-Cookie", value: "seen=1" }, { key: "x-own", value: "rule" }] },
+    { source: "/:path*", has: [{ type: "header" as const, key: "x-tenant", value: "(?<tenant>[a-z]+)" }], headers: [{ key: "x-tenant-seen", value: ":tenant" }] },
+    { source: "/:path*", missing: [{ type: "cookie" as const, key: "session" }], headers: [{ key: "x-anonymous", value: "yes" }] },
+    // Its own source and key: a failed rule is logged once per source and key in the whole process.
+    { source: "/unclaimed-who", has: [{ type: "cookie" as const, key: "who" }], headers: [{ key: "x-unclaimed-who", value: ":who" }] },
+  ];
+  const config = { headers: async () => rules };
+  const seen = (response: Response) => [response.status, response.headers.get("x-frame-options"), response.headers.get("x-own"), response.headers.get("x-tenant-seen"), response.headers.get("x-anonymous"), response.headers.getSetCookie()];
+
+  // No rules: the server's fetch itself, nothing wrapped.
+  const plain = () => new Response("plain");
+  assert.equal(otherAnswersWithRuleHeaders([], config, plain), plain);
+
+  // A plugin's route: its status and body, the rules (a rule's value over its own, both cookies), has/missing decided
+  // on the request.
+  const plugin = otherAnswersWithRuleHeaders(rules, config, () => new Response("bad", { status: 400, headers: { "x-own": "handler", "set-cookie": "own=1" } }));
+  const answered = await plugin(new Request("http://app.test/.well-known/plugin/v1/flow", { method: "POST", headers: { "x-tenant": "acme" } }));
+  assert.deepEqual([...seen(answered), await answered.text()], [400, "DENY", "rule", "acme", "yes", ["own=1", "seen=1"], "bad"]);
+  const signedIn = await plugin(new Request("http://app.test/x", { headers: { cookie: "session=1" } }));
+  assert.deepEqual(seen(signedIn), [400, "DENY", "rule", null, null, ["own=1", "seen=1"]]);
+
+  // A stream stays a stream: the answer comes back before its body is written.
+  let release = () => {};
+  const streaming = otherAnswersWithRuleHeaders(rules, config, () => new Response(new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode("first;"));
+      await new Promise<void>((resolve) => { release = resolve; });
+      controller.enqueue(new TextEncoder().encode("last"));
+      controller.close();
+    },
+  })));
+  const stream = await streaming(new Request("http://app.test/stream"));
+  assert.equal(stream.headers.get("x-frame-options"), "DENY");
+  const reader = stream.body!.getReader();
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "first;");
+  release();
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "last");
+
+  // Claimed by whoever answered (the static handler's wrapper): the very same response, nothing added.
+  const file = new Response("file", { headers: { "x-frame-options": "DENY" } });
+  const claimed = otherAnswersWithRuleHeaders(rules, config, async () => {
+    await Promise.resolve();
+    claimRuleHeaders();
+    return file;
+  });
+  assert.equal(await claimed(new Request("http://app.test/logo.svg")), file);
+  // The request pipeline claims it on entry and applies the rules itself: once.
+  const page = otherAnswersWithRuleHeaders(rules, config, (request) => runNextPipeline(request, { config }, () => new Response("page")));
+  assert.deepEqual(seen(await page(new Request("http://app.test/"))), [200, "DENY", "rule", null, "yes", ["seen=1"]]);
+  // One request's claim isn't another's.
+  assert.deepEqual(seen(await plugin(new Request("http://app.test/after"))).slice(0, 2), [400, "DENY"]);
+  // A public file's request a pipeline run is already answering: that run's headers, none from here.
+  const continued = otherAnswersWithRuleHeaders(rules, config, () => new Response("continued"));
+  const inner = await continuePublicRequest(new Request("http://app.test/covered.txt"), (request) => continued(request));
+  assert.deepEqual(seen(inner), [200, null, null, null, null, []]);
+
+  // A matched rule's value the request fills with bytes no response can carry: a 500 no cache keeps, no rule's header.
+  const errors: unknown[] = [];
+  const consoleError = console.error;
+  console.error = (...args: unknown[]) => { errors.push(args); };
+  try {
+    const failed = await plugin(new Request("http://app.test/unclaimed-who", { headers: { cookie: "who=%E6%9D%B1" } }));
+    assert.deepEqual([failed.status, failed.headers.get("cache-control"), failed.headers.get("x-frame-options"), failed.headers.getSetCookie()], [500, "no-store", null, []]);
+  } finally {
+    console.error = consoleError;
+  }
+  assert.equal(errors.length, 1);
+});

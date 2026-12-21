@@ -34,6 +34,7 @@ import {
   fallbackRewriteFlags,
   migrateNextConfig,
   paramHeaderKeyFlags,
+  pluginServedRoutesGap,
   serverPhaseFlags,
 } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
@@ -532,6 +533,7 @@ export function buildSetup(
       ...(config && facts.unreadableServerActions
         ? [{ file: config.file, line: facts.unreadableServerActions.line, why: facts.unreadableServerActions.why }]
         : []),
+      ...(config ? (facts.pluginServedRoutes ?? []).map(({ wrapper, plugin }) => ({ file: config.file, why: pluginServedRoutesGap(wrapper, plugin) })) : []),
       ...(facts.unreadConfig ? [facts.unreadConfig] : []),
       ...(facts.computedTargets ?? []),
       ...(config ? (facts.commonJsOnly ?? []).map(({ name, line }) => ({

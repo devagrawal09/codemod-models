@@ -37,7 +37,7 @@ export const infrastructure = {
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
   "next/internal-headers.ts": ["rsc", "PATH_PREFIX_HEADER ORIGINAL_COOKIE_HEADER INTERNAL_HEADER_PREFIX INTERNAL_REQUEST_HEADERS isInternalRequestHeader withoutInternalHeaders hasInternalHeader"],
   "next/page-headers.ts": ["rsc", "PAGE_LOCATION_HEADER"],
-  "next/request.ts": ["rsc", "compileSource requestPath proxyCoversPath outsideBasePath basePathSlashLocation STATIC_FILE_ONLY_HEADERS STATIC_FILE_HEADERS mergeVary validHeaderName validHeaderValue HeaderRuleError ruleErrorResponse reportHeaderRule staticFileHeadersFrom staticFileHeaders applyStaticHeaders withStaticHeaders runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail withinCheckedCall"],
+  "next/request.ts": ["rsc", "compileSource requestPath proxyCoversPath outsideBasePath basePathSlashLocation STATIC_FILE_ONLY_HEADERS STATIC_FILE_HEADERS mergeVary validHeaderName validHeaderValue HeaderRuleError ruleErrorResponse reportHeaderRule staticFileHeadersFrom staticFileHeaders applyStaticHeaders withStaticHeaders runNextPipeline bindPublicAssets continuePublicRequest isPublicContinuation serverFunctionCall localPage serverFunctionPages exactMatch withoutInternalHeaders pageChecks withPageHeaders refusalDetail withinCheckedCall claimRuleHeaders otherAnswersWithRuleHeaders"],
   "next/root-params.ts": ["rsc", "withRootParams"],
   "next/route-params.ts": ["rsc", "nextParams"],
   "next/syncable.ts": ["rsc", "syncable"],

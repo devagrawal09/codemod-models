@@ -341,7 +341,7 @@ export function installStaticHeaders(
   globalMiddleware: readonly unknown[],
   rules: Rules,
   config: RequestPipeline.NextConfig,
-  { staticFileHeadersFrom, applyStaticHeaders, reportHeaderRule, HeaderRuleError, ruleErrorResponse }: Pick<typeof RequestPipeline, "staticFileHeadersFrom" | "applyStaticHeaders" | "reportHeaderRule" | "HeaderRuleError" | "ruleErrorResponse">,
+  { staticFileHeadersFrom, applyStaticHeaders, reportHeaderRule, HeaderRuleError, ruleErrorResponse, claimRuleHeaders }: Pick<typeof RequestPipeline, "staticFileHeadersFrom" | "applyStaticHeaders" | "reportHeaderRule" | "HeaderRuleError" | "ruleErrorResponse"> & Partial<Pick<typeof RequestPipeline, "claimRuleHeaders">>,
   filesServedElsewhere = false,
   entry = "src/start/static-headers-entry.ts",
   publicMime?: PublicMimeProfile,
@@ -367,6 +367,12 @@ export function installStaticHeaders(
   const report = (error: unknown) => {
     if (error instanceof HeaderRuleError) reportHeaderRule(error);
   };
-  middleware[index] = wrapStaticHandler(staticHandler as Middleware, (request) => (rules.length === 0 ? new Headers() : staticFileHeadersFrom(rules, request, config)), applyStaticHeaders, report, ruleErrorResponse, publicMime, (config.basePath ?? "") + buildAssetsPath);
+  // Asked for only when the handler answered with a file: that answer's headers are decided here, under the static
+  // policy, so the server-wide pass (request.ts's otherAnswersWithRuleHeaders) leaves it alone.
+  const headersFor = (request: Request) => {
+    claimRuleHeaders?.();
+    return rules.length === 0 ? new Headers() : staticFileHeadersFrom(rules, request, config);
+  };
+  middleware[index] = wrapStaticHandler(staticHandler as Middleware, headersFor, applyStaticHeaders, report, ruleErrorResponse, publicMime, (config.basePath ?? "") + buildAssetsPath);
   return "wrapped";
 }

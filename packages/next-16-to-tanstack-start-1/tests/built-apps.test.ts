@@ -3224,14 +3224,18 @@ ${extra}`;
     assert.notEqual(posted.response.status, 200, `${where}: POST /logo.svg`);
     assert.notEqual(posted.body, logo, `${where}: POST /logo.svg`);
     if (mode === "built") {
-      // An earlier responder at a public file's URL (a Nitro route rule): its answer, untouched by the static rules.
+      // An earlier responder at a public file's URL (a Nitro route rule): its answer, with the rules every response
+      // gets (as Next.js sends them with a redirect), and nothing of the file's.
       const ruledFile = await fetchFile(origin, `${base}/ruled.txt`);
       assert.ok([301, 302, 307, 308].includes(ruledFile.response.status), `${where}: the route rule answers (${ruledFile.response.status})`);
-      assert.deepEqual([ruledFile.response.headers.get("x-sec"), ruledFile.response.headers.getSetCookie()], [null, []], `${where}: the route rule's answer isn't the file's`);
-      // One that answers 200 with an ETag at a file's URL: its answer, nothing of the file's rules.
+      ruledAlways(`${where} /ruled.txt (the route rule's answer)`, ruledFile.response);
+      assert.deepEqual([ruledFile.response.headers.get("cache-control"), ruledFile.response.headers.get("accept-ranges")], [null, null], `${where}: the route rule's answer isn't the file's`);
+      // One that answers 200 with an ETag at a file's URL: its answer and its ETag, the rules every response gets, and
+      // nothing of a file's (no public, max-age=0).
       const early = await fetchFile(origin, `${base}/early.txt`);
       assert.deepEqual([early.response.status, early.body, early.response.headers.get("etag")], [200, "EARLY", '"same"'], `${where}: the earlier responder`);
-      assert.deepEqual([early.response.headers.get("x-sec"), early.response.headers.get("cache-control"), early.response.headers.getSetCookie()], [null, null, []], `${where}: /early.txt untouched`);
+      ruledAlways(`${where} /early.txt (the earlier responder's answer)`, early.response);
+      assert.deepEqual([early.response.headers.get("cache-control"), early.response.headers.get("accept-ranges")], [null, null], `${where}: /early.txt isn't a file's answer`);
     }
     // A required header a request fills with bytes no response can carry: never answered without it. The page and the
     // file answer as Next.js does (its status, measured on the same fixture); a Latin-1 value is sent.

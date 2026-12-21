@@ -148,3 +148,33 @@ test("a finalized repeat run returns the recorded report without revisiting dire
   assert.deepEqual(second.changes, {});
   assert.deepEqual((second.output as Output).report, (first.output as Output).report);
 });
+
+test("a config wrapper whose Vite plugin serves its own routes is reported as plugin-served-routes, and only then", async () => {
+  const headers = 'async headers() { return [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }] }]; }';
+  const run = await runFixture(fixtureApp({
+    "next.config.ts": `import { withWorkflow } from "workflow/next";\nexport default withWorkflow({ ${headers} });\n`,
+  }));
+  assert.equal(run.status, "succeeded", String(run.error));
+  const { report, flagged } = run.output as Output & { flagged: { file: string; why: string }[] };
+  const issue = report.issues.find(candidate => candidate.id === "plugin-served-routes");
+  assert.ok(issue, JSON.stringify(report.issues.map(candidate => candidate.id)));
+  assert.deepEqual([issue.bucket, issue.severity, issue.locations.map(location => location.file)], ["verify", "changes-behavior", ["next.config.ts"]]);
+  assert.match(issue.done, /proxy\.ts, redirects\(\), rewrites\(\) and Next's route-handler method answers \(405, automatic OPTIONS\) do not\. Plugin: workflow\/vite;/);
+  assert.ok(issue.options.some(option => option.kind === "app"));
+  const flag = flagged.find(candidate => candidate.why.startsWith("plugin-served routes:"));
+  assert.deepEqual(flag?.file, "next.config.ts");
+  assert.match(flag?.why ?? "", /next\.config's headers\(\) are on their responses/);
+  assert.match(run.changes["vite.config.ts"] ?? "", /from "workflow\/vite"/);
+
+  // Controls: the same config without the wrapper, and under a wrapper whose plugin serves no routes.
+  for (const config of [
+    `export default { ${headers} };\n`,
+    `import createMDX from "@next/mdx";\nexport default createMDX({})({ ${headers} });\n`,
+  ]) {
+    const control = await runFixture(fixtureApp({ "next.config.ts": config }));
+    assert.equal(control.status, "succeeded", String(control.error));
+    const output = control.output as Output & { flagged: { why: string }[] };
+    assert.ok(!output.report.issues.some(candidate => candidate.id === "plugin-served-routes"), config);
+    assert.ok(!output.flagged.some(candidate => candidate.why.startsWith("plugin-served routes:")), config);
+  }
+});
