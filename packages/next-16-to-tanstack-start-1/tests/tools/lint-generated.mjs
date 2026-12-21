@@ -119,6 +119,11 @@ export async function checkGenerated(dir) {
       problems.push(`${relative(dir, result.filePath)}:${message.line}:${message.column} ${rule}: ${message.message}`);
     }
   }
+  // tests/harness.ts keeps one of these per file a run wrote without listing it in its marker.
+  for (const path of all.filter((file) => file.endsWith(".unlisted"))) {
+    count("not in the marker");
+    problems.push(`${readFileSync(path, "utf8")} not in the marker: the run wrote it, but the format step only formats the files the marker lists`);
+  }
   for (const path of all.filter((file) => PROSE.test(file))) {
     if (await prettier.check(readFileSync(path, "utf8"), { filepath: path })) continue;
     const rule = `prettier --check (${path.endsWith(".md") ? "Markdown" : "JSON"})`;

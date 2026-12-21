@@ -76,6 +76,15 @@ test("the slot fixture moves whole: each layout's route gets its slots' pages an
   assert.match(out["src/routes/__root.tsx"]!, /RootLayout\(\{ children: props\.children, "toast": props\["toast"\]\(\) \}\)/);
   assert.match(out["src/routes/__root.tsx"]!, /<CompositeComponent \{\.\.\.slotOutlets\} src=/);
 
+  // The marker lists each slot module as created, like the route beside it: only listed files are owned by the
+  // migration and given to the app's formatter (an unlisted one failed a strict app's format check).
+  const marker = JSON.parse(out["src/start/migration.json"]!) as { created: string[]; changed: string[] };
+  for (const file of ["src/routes/-slots.tsx", "src/routes/_shop/-slots.tsx", "src/routes/_shop/items/-slots.tsx"])
+    assert.ok(marker.created.includes(file), `${file} is in the marker`);
+  // And so is every other file the run wrote, but the marker itself.
+  const listed = new Set([...marker.created, ...marker.changed]);
+  assert.deepEqual(Object.keys(out).filter((file) => out[file] !== null && !listed.has(file)), ["src/start/migration.json"]);
+
   // No slot file became a route.
   assert.deepEqual(Object.keys(out).filter((file) => file.startsWith("src/routes/") && /@|\(\.+\)/.test(file)), []);
 });

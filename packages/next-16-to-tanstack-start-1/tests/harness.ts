@@ -15,18 +15,30 @@ const GENERATED_OUTPUT_DIR = process.env.NEXT_START_GENERATED_OUTPUT_DIR;
  * the report. One directory per distinct file text and extension, holding the file at its path in the app, so
  * the stand-ins every fixture gets are kept once. Files the migration edited in place are the fixture's own code.
  */
-function keepGenerated(changes: Record<string, string | null>): void {
+function keepGenerated(changes: Record<string, string | null>, target: unknown): void {
   if (!GENERATED_OUTPUT_DIR) return;
   const marker = Object.keys(changes).find((path) => /(^|\/)src\/start\/migration\.json$/.test(path));
   if (!marker || typeof changes[marker] !== "string") return;
   let created: unknown;
+  let changed: unknown;
   try {
-    created = JSON.parse(changes[marker]).created;
+    ({ created, changed } = JSON.parse(changes[marker]));
   } catch {
     return;
   }
   if (!Array.isArray(created)) return;
   const beside = (name: string) => marker.replace(/migration\.json$/, name);
+  // A file the run wrote that its marker doesn't list is one the format step never gives the app's formatter
+  // (and one the migration doesn't own). Kept by name for the gate to report: it has no formatted text to check.
+  if (typeof target === "object" && target !== null) {
+    const listed = new Set([...created, ...(Array.isArray(changed) ? changed : []), marker, beside("report.json"), beside("REPORT.md")]);
+    for (const [path, text] of Object.entries(changes)) {
+      if (typeof text !== "string" || listed.has(path) || Object.hasOwn(target, path)) continue;
+      const kept = join(GENERATED_OUTPUT_DIR, `${createHash("sha256").update(path).digest("hex").slice(0, 20)}.unlisted`);
+      mkdirSync(GENERATED_OUTPUT_DIR, { recursive: true });
+      if (!existsSync(kept)) writeFileSync(kept, path);
+    }
+  }
   for (const path of new Set([...created, marker, beside("report.json"), beside("REPORT.md")])) {
     const text = typeof path === "string" ? changes[path] : null;
     const extension = typeof path === "string" ? /\.(?:[cm]?[jt]sx?|json|md)$/.exec(path)?.[0] : undefined;
@@ -48,7 +60,7 @@ function keepGenerated(changes: Record<string, string | null>): void {
 /** `runWorkflow` of codemod/testing. Every test runs the workflow through this one, so the generated-output gate sees each fixture. */
 export const runWorkflow: typeof runCodemodWorkflow = async (workflow, options) => {
   const run = await runCodemodWorkflow(workflow, options);
-  if (run.changes) keepGenerated(run.changes as Record<string, string | null>);
+  if (run.changes) keepGenerated(run.changes as Record<string, string | null>, options?.target);
   return run;
 };
 

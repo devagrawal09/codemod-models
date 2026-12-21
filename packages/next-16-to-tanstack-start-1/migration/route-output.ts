@@ -366,7 +366,7 @@ function emitSlotModule(file: string, slots: readonly PlannedSlot[], ctx: EmitCo
   const imports = new Imports();
   const route = { routeFile: file } as PlannedRoute;
   const use = importing(imports, ctx, route);
-  imports.add(ctx.support(file, "slots"), "type Slot", "type SlotData");
+  imports.add(ctx.support(file, "slots"), "type Slot");
   const declarations: string[] = [];
   const components = new Map<string, string>();
   const component = (source: string, prefix: string) => {
@@ -394,6 +394,8 @@ function emitSlotModule(file: string, slots: readonly PlannedSlot[], ctx: EmitCo
     imports.add(START_MODULES.start, "createServerFn");
     imports.add(START_MODULES.rsc, "renderServerComponent");
     imports.add(ctx.support(file, "route-work"), "finishBlockingFlight", "recoverRouteWork");
+    // Only a server page's load names the type: a module of client pages alone would import it unused.
+    imports.add(ctx.support(file, "slots"), "type SlotData");
     if (facts.component.takesProps)
       declarations.push(`type ${name}Props = Parameters<typeof import(${JSON.stringify(relativeImport(file, source))})["default"]> extends [infer P, ...unknown[]] ? P : never;`);
     declarations.push(`const ${load} = ${serverFn({
@@ -705,6 +707,8 @@ ${cases}
       // The root layout's own slots: its route renders them. A root under a segment stays a layout route, which does.
       const rootSlots = route.nestedRoot ? [] : carriedSlots.get(route.source) ?? [];
       if (rootSlots.length) {
+        // Listed as written like the route beside it: the marker owns it and the format step formats it.
+        written.push(slotModuleFile(route.routeFile));
         changes.push(createFile(
           slotModuleFile(route.routeFile),
           emitSlotModule(slotModuleFile(route.routeFile), rootSlots, { facts, support: standIn, slots }, (file) => browserBoundary(file, "loading", route.id)),
@@ -747,6 +751,7 @@ ${cases}
     }
     const routeSlots = route.kind === "layout" && facts(route.source).component.takesProps ? carriedSlots.get(route.source) ?? [] : [];
     if (routeSlots.length) {
+      written.push(slotModuleFile(route.routeFile));
       changes.push(createFile(
         slotModuleFile(route.routeFile),
         emitSlotModule(slotModuleFile(route.routeFile), routeSlots, { facts, support: standIn, slots }, (file) => browserBoundary(file, "loading", route.id)),
