@@ -92,7 +92,9 @@ function serverOnlyIn(
       const verdict = packageBoundary?.(current.file, specifier, client);
       if (verdict === "server-only") return { file: current.file, specifier };
       if (typeof verdict === "object") return { file: current.file, specifier, incomplete: verdict.incomplete };
-      if (verdict === "unverified") flag(current, statement, `unverified package import in a browser boundary: ${specifier} (from ${source.file})`);
+      // "Unverified" asks a person to check that the package can run in the browser. For a Client Component
+      // module's import Next.js's own build already answered: the package is in its browser bundle.
+      if (verdict === "unverified" && !client) flag(current, statement, `unverified package import in a browser boundary: ${specifier} (from ${source.file})`);
     }
   }
   return undefined;

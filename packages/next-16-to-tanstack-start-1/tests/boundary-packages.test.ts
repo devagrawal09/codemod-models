@@ -41,7 +41,7 @@ test("boundary imports check conditional exports and flag unverified packages", 
 // only matters where a Server Component imports it: a Client Component module's import is already bundled for the
 // browser by Next.js. Dropping the loading file for it made the page block, so an error on it became a 500 with
 // Start's own error screen where Next.js had already sent 200 and the loading UI.
-test("a react-server export condition only counts when a Server Component module imports the package", async () => {
+test("a react-server export condition, or a package that isn't installed, only counts when a Server Component module imports it", async () => {
   const conditional = JSON.stringify({ name: "form-kit", exports: { ".": { "react-server": "./server.js", default: "./browser.js" } } });
   const page = (name: string) => `export default async function Page() { await Promise.resolve(); return <h1>${name}</h1>; }`;
   const app = {
@@ -52,10 +52,10 @@ test("a react-server export condition only counts when a Server Component module
     "app/client/page.tsx": page("Client"),
     "app/client/loading.tsx": `import { Fields } from "./fields"; export default function Loading() { return <Fields />; }`,
     "app/client/fields.tsx": `"use client";\nimport { useKit } from "./kit"; export function Fields() { return <p>{useKit.name}</p>; }`,
-    "app/client/kit.ts": `export { useKit } from "form-kit";`,
+    "app/client/kit.ts": `export { useKit } from "form-kit"; export * from "mystery-kit"; import "mystery-styles";`,
     // Straight from the loading file, a Server Component: not kept.
     "app/server/page.tsx": page("Server"),
-    "app/server/loading.tsx": `import { useKit } from "form-kit"; export default function Loading() { return <p>{useKit.name}</p>; }`,
+    "app/server/loading.tsx": `import "mystery-server"; import { useKit } from "form-kit"; export default function Loading() { return <p>{useKit.name}</p>; }`,
     // A module both a Client Component and the loading file import: not kept.
     "app/both/page.tsx": page("Both"),
     "app/both/loading.tsx": `import { Fields } from "./fields"; import { useKit } from "./kit"; export default function Loading() { return <Fields name={useKit.name} />; }`,
@@ -69,6 +69,12 @@ test("a react-server export condition only counts when a Server Component module
   const { flagged } = await outputOf(app);
   const dropped = flagged.filter(flag => flag.why.includes("form-kit (server-only)")).map(flag => flag.file).sort();
   assert.deepEqual(dropped, ["app/both/loading.tsx", "app/server/loading.tsx"]);
+  // Packages that aren't installed: one a Client Component module imports needs no review (it is in Next.js's
+  // browser bundle already), so the only flag is for the one the loading file itself imports. After an install,
+  // a real app once got one such flag for every import line of every client component under a loading file.
+  const unverified = flagged.filter(flag => flag.why.includes("unverified package import in a browser boundary")).map(flag => flag.why);
+  assert.equal(unverified.length, 1, JSON.stringify(unverified));
+  assert.match(unverified[0]!, /mystery-server/);
 });
 
 const data = {
