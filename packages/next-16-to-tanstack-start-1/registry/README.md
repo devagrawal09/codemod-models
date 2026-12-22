@@ -86,7 +86,7 @@ Run the app's tests and its real flows (sign-in, forms, writes) in dev and from 
 
 ## Known gaps
 
-- **A workspace check for one version per dependency can fail after the migration.** The app gets the versions the generated files need (`srvx` at Nitro's, for one). If another package in the workspace declares a different one, a check such as sherif, syncpack or manypkg fails, and so does `install` when a `postinstall` runs it. The report names each such dependency first, as `workspace-dependency-versions`; allow the difference in that check or move the other package.
+- **A workspace check for one version per dependency can fail after the migration.** The app gets the versions the generated files need (`srvx` at Nitro's, for one). If another package in the workspace declares a different one, such a check fails, and so does `install` when an install script runs it. The report's first finding, `workspace-dependency-versions`, names each such dependency, both versions and the other package; ignore that dependency in the check or align the other package.
 - **Request boundaries.** Server actions don't enforce Next's request body limit (set one at your proxy), and production action error text can reach the browser. Start's same-origin check stays on, but headerless and reverse-proxy cases don't all match Next. Keep session checks inside server functions and actions.
 - **No-JS form submits aren't equivalent.** A native Server Action form submit doesn't run the action before hydration.
 - **Pages Router pages aren't moved.** Only compatible `pages/api` routes are. Other `pages/` files stay as they are, and the report may not mention them.

@@ -14,7 +14,7 @@ import { pathExists } from "./model-helpers.ts";
 import { fingerprint, inApp, jsonFileText, markerPath, STAND_INS_DIR } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
-import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, UNVERIFIED_FUMADOCS_ENTRY, WORKSPACE_VERSION_SPLIT } from "./config.ts";
+import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, readVersionSplits, UNVERIFIED_FUMADOCS_ENTRY, WORKSPACE_VERSION_SPLIT } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
 
 const workflow = "next-16-to-tanstack-start-1";
@@ -202,7 +202,7 @@ const details = {
   },
   "workspace-dependency-versions": {
     bucket: "verify", severity: "breaks-build",
-    appChange: "Allow the named dependencies to differ in the workspace's version check (its ignore list), or move the other packages to the range written here. Lowering the range in the migrated app isn't an option the generated files were tested with.",
+    appChange: "Ignore the named dependencies in the workspace's one-version check, or move the other packages to the range written here. Lowering the range in the migrated app isn't an option the generated files were tested with.",
     verify: "Run the workspace's dependency check and a clean install with its install scripts on the migrated checkout.",
   },
   "plugin-served-routes": {
@@ -525,6 +525,20 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
         // Which plugin: the migration's own wrapper-to-plugin mapping, never text from the app.
         const plugin = kind === "plugin-served-routes" ? /; the (\S+) plugin now registers/.exec(why)?.[1] : undefined;
         if (plugin) result.done += ` Plugin: ${plugin}; its paths are the plugin's own and were not read.`;
+        // Which dependencies and which packages: the names are in the flag, and belong in the report itself.
+        const splits = kind === "workspace-dependency-versions" ? readVersionSplits(why) : [];
+        if (splits.length) {
+          const pairs = splits.flatMap((split) => split.others.map((other) => ({ ...split, other })));
+          result.done += ` ${pairs.map(({ name, range, other }) => `${name}: ${file} declares ${range}, ${other.manifest} declares ${other.range}.`).join(" ")}`;
+          for (const manifest of new Set(pairs.map(({ other }) => other.manifest)))
+            if (!result.locations.some((location) => location.file === manifest)) result.locations.push({ file: manifest });
+          const names = [...new Set(splits.map((split) => split.name))].join(", ");
+          const option = result.options.find((candidate) => candidate.what === details["workspace-dependency-versions"].appChange);
+          if (option) {
+            option.what = `Ignore ${names} in the workspace's one-version check, or align the other package: ${pairs.map(({ name, range, other }) => `set ${name} to ${range} in ${other.manifest}`).join("; ")} (only if that package works with it). Lowering the range in ${file} isn't an option the generated files were tested with.`;
+            option.where = [file, ...new Set(pairs.map(({ other }) => other.manifest))].join(", ");
+          }
+        }
         return result;
       }),
       ...legacy.skipped.map(({ file, line }) => issue("route-skipped", [attachRoute({ file, line })], migrated, status, marker)),

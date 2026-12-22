@@ -11,7 +11,7 @@ import { readIfThere } from "./inspect.ts";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import type { BuildSetup } from "./build-setup.ts";
-import { WORKSPACE_VERSION_SPLIT } from "./config.ts";
+import { versionSplitFlag } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
 import { parse } from "codemod/ast-grep";
 import { commitChanges } from "codemod/workflow";
@@ -269,18 +269,18 @@ export function manifestPlan(
     for (const [name, range] of Object.entries(after[section]))
       if (before[section][name] !== range) plan.add.push({ name, range, kind });
   }
-  // Workspaces often check that every package declares one range per dependency (sherif, syncpack, manypkg),
+  // Workspaces often check that every package declares one range per dependency,
   // sometimes from an install script, where a failure fails the install itself. The generated files need the
   // ranges added here (srvx is Nitro's), so a package beside this one that declares another is said, not changed.
   const splits = plan.add.flatMap(({ name, range }) => {
     const others = dependencies().declarations(name).filter((d) =>
       d.package.dir !== app.dir && (d.protocol === "registry" || d.protocol === "catalog") && (d.resolved ?? d.range) !== range && d.range !== range);
-    return others.length ? [`${name} ${range} (${others.map((d) => `${d.package.manifest} has ${d.resolved ?? d.range}`).join(", ")})`] : [];
+    return others.length ? [{ name, range, others: others.map((d) => ({ manifest: d.package.manifest, range: d.resolved ?? d.range })) }] : [];
   });
   if (splits.length)
     plan.flagged.push({
       file: app.manifest,
-      why: `${WORKSPACE_VERSION_SPLIT} this package now declares ${splits.join("; ")}. A workspace check that wants one version of each dependency (sherif, syncpack, manypkg) fails on that, and if an install script runs the check (postinstall), the install exits with an error. The generated files need the versions written here: allow the difference in that check's config, or move the other packages to the same range`,
+      why: versionSplitFlag(splits),
     });
   const scripts: Record<string, unknown> =
     JSON.parse(files.read(manifest.manifest)).scripts ?? {};

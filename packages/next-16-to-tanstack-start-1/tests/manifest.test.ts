@@ -129,7 +129,7 @@ test("a dependency the migration adds at another range than a package beside the
     "apps/web/app/layout.tsx": LAYOUT,
     "apps/web/app/page.tsx": PAGE,
   });
-  type Out = { flagged: { file: string; why: string }[]; report: { issues: { id: string; severity: string; locations: { file: string }[] }[] } };
+  type Out = { flagged: { file: string; why: string }[]; report: { issues: { id: string; severity: string; done: string; locations: { file: string }[]; options: { kind: string; what: string; where: string }[] }[] } };
   const split = await runWorkflow(WORKFLOW, { host: "quickjs", target: workspace({ srvx: "^0.12.5" }), params: { install: false, finalize: false } });
   assert.equal(split.status, "succeeded", split.error ?? "");
   const added = JSON.parse(split.changes["apps/web/package.json"]!).dependencies.srvx as string;
@@ -139,7 +139,14 @@ test("a dependency the migration adds at another range than a package beside the
   assert.ok(flag.why.includes(`srvx ${added} (apps/other/package.json has ^0.12.5)`), flag.why);
   assert.match(flag.why, /the install exits with an error/);
   const issue = out.report.issues.find((candidate) => candidate.id === "workspace-dependency-versions");
-  assert.deepEqual([issue?.severity, issue?.locations.map((location) => location.file)], ["breaks-build", ["apps/web/package.json"]]);
+  // The report itself names the dependency, both versions and the other package, in its text and its JSON,
+  // with the two fixes the user has. No check is named: the migration doesn't know which one the workspace runs.
+  assert.deepEqual([issue?.severity, issue?.locations.map((location) => location.file)], ["breaks-build", ["apps/other/package.json", "apps/web/package.json"]]);
+  assert.ok(issue.done.includes(`srvx: apps/web/package.json declares ${added}, apps/other/package.json declares ^0.12.5.`), issue.done);
+  const fix = issue.options.find((option) => option.kind === "app" && option.what.startsWith("Ignore srvx in the workspace's one-version check, or align the other package:"));
+  assert.ok(fix?.what.includes(`set srvx to ${added} in apps/other/package.json`), JSON.stringify(issue.options));
+  assert.equal(fix.where, "apps/web/package.json, apps/other/package.json");
+  assert.match(split.changes["src/start/REPORT.md"] ?? split.changes["apps/web/src/start/REPORT.md"] ?? "", /srvx: apps\/web\/package\.json declares [^\n]*apps\/other\/package\.json declares \^0\.12\.5/);
   // The other package is left as it was.
   assert.equal(split.changes["apps/other/package.json"], undefined);
 

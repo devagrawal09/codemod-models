@@ -59,6 +59,31 @@ const DROPPED: Record<string, string> = {
 export const PLUGIN_SERVED_ROUTES = "plugin-served routes:";
 /** A dependency this package now declares at another range than a package beside it in the workspace. */
 export const WORKSPACE_VERSION_SPLIT = "two versions in the workspace:";
+/** One dependency the app now declares at `range`, and the packages beside it that declare another. */
+export interface VersionSplit {
+  name: string;
+  range: string;
+  others: { manifest: string; range: string }[];
+}
+const SPLIT_LEAD = " this package now declares ";
+const SPLIT_TAIL = ". A check that wants one version of each dependency across the workspace";
+/** The flag for them. The report reads the names back from it (readVersionSplits), so both say the same. */
+export const versionSplitFlag = (splits: readonly VersionSplit[]) =>
+  `${WORKSPACE_VERSION_SPLIT}${SPLIT_LEAD}${splits.map((split) => `${split.name} ${split.range} (${split.others.map((other) => `${other.manifest} has ${other.range}`).join(", ")})`).join("; ")}${SPLIT_TAIL} fails on that, and if an install script runs such a check, the install exits with an error. The generated files need the versions written here: ignore these dependencies in that check, or move the other packages to the same range`;
+export function readVersionSplits(why: string): VersionSplit[] {
+  const start = why.indexOf(SPLIT_LEAD);
+  const end = why.indexOf(SPLIT_TAIL);
+  if (!why.startsWith(WORKSPACE_VERSION_SPLIT) || start < 0 || end < start) return [];
+  return why.slice(start + SPLIT_LEAD.length, end).split("; ").flatMap((entry) => {
+    const found = /^(\S+) (.+?) \((.+)\)$/.exec(entry);
+    if (!found) return [];
+    const others = found[3]!.split(", ").flatMap((other) => {
+      const at = other.lastIndexOf(" has ");
+      return at < 0 ? [] : [{ manifest: other.slice(0, at), range: other.slice(at + 5) }];
+    });
+    return [{ name: found[1]!, range: found[2]!, others }];
+  });
+}
 export const pluginServedRoutesGap = (wrapper: string, plugin: string) =>
   `${PLUGIN_SERVED_ROUTES} ${wrapper}'s endpoints were route handlers on Next.js; the ${plugin} plugin now registers them with Nitro, which answers them before src/server.ts. next.config's headers() are on their responses (built server and vite dev). proxy.ts and next.config's redirects() and rewrites() don't run for them, and a method an endpoint doesn't implement gets the plugin handler's own answer, not Next.js's 405 or its automatic OPTIONS 204. The plugin decides the paths (the migration doesn't read them): take them from the plugin's documentation, and guard them at the endpoint or a front proxy if proxy.ts protected them`;
 
