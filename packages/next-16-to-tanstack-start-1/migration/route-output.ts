@@ -1367,7 +1367,7 @@ const loadStaticHead = ${serverFn({ method: "GET", validator: "(data: { params: 
     ? `async ${loaderArgs} => {
     const result = await ${load};
     const value = result;
-    if (value && "missing" in value && value.missing) throw notFound({ data: { missingView: value.page${head.onNotFound ? ", notFoundHead: value.head" : ""} }, routeId: ${JSON.stringify(route.id)} });
+    if (value && "missing" in value && value.missing) throw notFound({ data: { missingView: value.page${head.onNotFound ? ", notFoundPageHead: value.head" : ""} }, routeId: ${JSON.stringify(route.id)} });
     return result;
   }`
     : `${loaderArgs} => ${deferred ? `({ result: ${load} })` : load}`;

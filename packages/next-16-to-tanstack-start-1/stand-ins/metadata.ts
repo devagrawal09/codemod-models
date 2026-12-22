@@ -198,12 +198,13 @@ export interface RouteHead {
   titleTemplate?: string;
 }
 
-/** The head a 404 carries: the throwing layout's (its guard, in the layout's route file) or the page's own (route-work.ts). */
-function notFoundHead(error: unknown): RouteHead | undefined {
-  return asHead(notFoundData(error)?.notFoundHead);
-}
-
-function notFoundData(error: unknown): { notFoundHead?: unknown; notFoundHeadMerged?: boolean } | undefined {
+/**
+ * The heads a 404 carries. `notFoundHead` is the throwing layout's (its guard, in the layout's route file), and
+ * after routeHead() the loaded layouts' below the match with it. `notFoundPageHead` is the page's own
+ * (route-work.ts, guardWithPageHead): Next.js sends a 404's HTML with the layouts' metadata only and shows the
+ * page's in the browser, so that one is for the browser.
+ */
+function notFoundData(error: unknown): { notFoundHead?: unknown; notFoundPageHead?: unknown; notFoundHeadMerged?: boolean } | undefined {
   if (typeof error !== "object" || error === null || !("isNotFound" in error) || error.isNotFound !== true) return undefined;
   const data = "data" in error ? error.data : undefined;
   return typeof data === "object" && data !== null ? data : undefined;
@@ -266,14 +267,49 @@ export async function guardWithPageHead<T>(
     if (typeof load === "function" && typeof error === "object" && error !== null && "isNotFound" in error && error.isNotFound === true) {
       try {
         const own = asHead(await (load as (input: { data: { params: unknown } }) => Promise<unknown>)({ data: { params: page?.params ?? {} } }));
-        const layout = notFoundHead(error);
-        const kept = own && layout ? overlayHead(layout, own) : own;
         const before: unknown = "data" in error ? error.data : undefined;
-        if (kept) Object.assign(error, { data: { ...(typeof before === "object" && before !== null ? before : {}), notFoundHead: kept } });
+        if (own) Object.assign(error, { data: { ...(typeof before === "object" && before !== null ? before : {}), notFoundPageHead: own } });
       } catch { /* The page's head failed to load: the 404 keeps the layout's. */ }
     }
     throw error;
   }
+}
+
+function showsPageHead(): boolean {
+  return typeof document !== "undefined";
+}
+
+const swept = new WeakSet<object>();
+const metaSelector = (tag: Meta) =>
+  tag["name"] ? `meta[name="${CSS.escape(tag["name"])}"]` : tag["property"] ? `meta[property="${CSS.escape(tag["property"])}"]` : undefined;
+
+/**
+ * The document of a 404 arrives with the layouts' tags, and the browser's head has the page's. React doesn't
+ * rewrite a <meta> whose content differs when it hydrates: it adds its own and leaves the server's, so the
+ * document would have two descriptions with the server's first. Once React's tag is there, the server's goes.
+ * Only for the tags the page sets, and only where the head has one tag of that name (not og:image and the like).
+ */
+function dropServerTags(page: Meta[], final: Meta[]): void {
+  const wanted = new Map<string, string>();
+  for (const tag of page) {
+    const selector = metaSelector(tag);
+    const content = tag["content"];
+    if (!selector || content === undefined || final.filter((other) => metaSelector(other) === selector).length !== 1) continue;
+    wanted.set(selector, content);
+  }
+  if (!wanted.size) return;
+  const sweep = () => {
+    for (const [selector, content] of wanted) {
+      const tags = [...document.head.querySelectorAll(selector)];
+      if (!tags.some((tag) => tag.getAttribute("content") === content)) continue;
+      for (const tag of tags) if (tag.getAttribute("content") !== content) tag.remove();
+    }
+  };
+  const observer = new MutationObserver(sweep);
+  observer.observe(document.head, { childList: true });
+  sweep();
+  // Hydration is long done by then; a later navigation's tags are React's own to change.
+  setTimeout(() => observer.disconnect(), 10_000);
 }
 
 /**
@@ -293,17 +329,23 @@ export function routeHead(
   // so the heads of the layouts that did load below this match apply, then the one the 404 carries.
   // The router asks no route below this one for its head.
   const data = notFoundData(match.error);
-  let thrown = asHead(data?.notFoundHead);
-  if (data && thrown) {
+  if (data) {
     if (!data.notFoundHeadMerged) {
       const below = index < 0 ? [] : matches.slice(index + 1).flatMap((m) => loadedHead(m.loaderData) ?? []);
-      thrown = [...below, thrown].reduce(overlayHead);
+      const layouts = [...below, asHead(data.notFoundHead)].flatMap((part) => part ?? []);
       // The browser gets this match's error with the document, not what the matches below it
       // loaded: keep the merged head on the error for the head it computes when it hydrates.
-      data.notFoundHead = thrown;
+      if (layouts.length) data.notFoundHead = layouts.reduce(overlayHead);
       data.notFoundHeadMerged = true;
     }
-    head = head ? overlayHead(head, thrown) : thrown;
+    // The page's own head is for the browser: the HTML of a 404 has the layouts' on Next.js, for every agent.
+    const own = showsPageHead() ? asHead(data.notFoundPageHead) : undefined;
+    for (const part of [asHead(data.notFoundHead), own])
+      if (part) head = head ? overlayHead(head, part) : part;
+    if (own && head && !swept.has(data)) {
+      swept.add(data);
+      dropServerTags(own.meta, head.meta);
+    }
   }
   if (!head) return { meta: [], links: [] };
   const { meta, links, title } = head;

@@ -46,7 +46,7 @@ async function keepHead(error: NotFoundError, head: (() => unknown) | undefined)
   const kept = await headForNotFound(head);
   if (kept === undefined) return;
   const data: unknown = error.data;
-  error.data = { ...(typeof data === "object" && data !== null ? data : {}), notFoundHead: kept };
+  error.data = { ...(typeof data === "object" && data !== null ? data : {}), notFoundPageHead: kept };
 }
 
 /** Uncommitted work still fails the router's loader and sets the HTTP status. */

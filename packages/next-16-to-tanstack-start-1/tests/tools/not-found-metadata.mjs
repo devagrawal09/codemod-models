@@ -55,8 +55,12 @@ const nextTitles = {
 };
 // Known differences. A page's generateMetadata doesn't run behind a layout guard that failed.
 const startTitles = { ...nextTitles, "/guard/deep/leaf": "Site" };
+// The HTML of a 404, before any script runs, has the layouts' tags on both, for a browser and for a crawler: every
+// title, description, keywords, og:title and robots tag in it is compared. Known difference: a nested
+// not-found.tsx's own metadata export, which Next.js adds to that HTML, isn't read.
+const notFoundFileMetadata = ["/custom/missing", "/custom-parent/inner/missing"];
 // A crawler that can't run scripts gets a different head from Next.js: the layouts' and the
-// not-found.tsx's metadata, not the page's. The migrated app sends everyone the browser's.
+// not-found.tsx's metadata, not the page's. So does the migrated app, but for the not-found.tsx's.
 const nextCrawlerTitles = {
   ...Object.fromEntries(rows.map((path) => [path, "Site"])),
   "/guard-meta/leaf": "Guard | Site",
@@ -149,6 +153,14 @@ const headOf = () => ({
   view: document.querySelector("[data-fixture^='missing:'], [data-fixture='page']")?.getAttribute("data-fixture") ?? null,
 });
 
+/** Each title and metadata tag of an HTML document as text, in document order (React hoists the ones in the body). */
+function rawHead(html) {
+  const tags = [];
+  for (const match of html.matchAll(/<title>([^<]*)<\/title>|<meta\s+(?:name|property)="(description|og:title|keywords|robots)"\s+content="([^"]*)"/g))
+    tags.push(match[1] !== undefined ? `title=${match[1]}` : `${match[2]}=${match[3]}`);
+  return tags;
+}
+
 async function probe(side) {
   const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
   return withBuiltServer(dir, { framework: side, exactNextNetwork: side === "next" }, async (origin) => {
@@ -158,6 +170,11 @@ async function probe(side) {
       const { status, body } = await request(origin, path, { headers: { "user-agent": "Twitterbot/1.0" } });
       const head = body.split("</head>", 1)[0];
       out[path] = { status, crawlerTitle: head.match(/<title>([^<]*)<\/title>/)?.[1] ?? null };
+    }
+    // The raw HTML a browser gets, before any script runs: every title and metadata tag in it, in order.
+    for (const path of [...rows, ...found]) {
+      const { body } = await request(origin, path, { headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" } });
+      out[path].html = rawHead(body);
     }
     const browser = await chromium.launch();
     try {
@@ -222,6 +239,7 @@ try {
     assert.ok(next, "run the next stage in this directory first");
     buildMigrated(dir);
     const start = await probe("start");
+    writeFileSync(resolve(dir, "not-found-metadata.start.json"), JSON.stringify(start, null, 2));
     console.log("Migrated", JSON.stringify(start));
     for (const path of [...rows, ...found]) {
       const expected = path in startTitles && startTitles[path] !== nextTitles[path]
@@ -233,7 +251,16 @@ try {
       const { sameDocument: _, ...nextNavigated } = next[path].navigation;
       assert.equal(sameDocument, true, `${path}: client navigation`);
       assert.deepEqual(navigated, expected === next[path].document ? nextNavigated : expected, `${path}: the head after client navigation`);
-      assert.equal(start[path].crawlerTitle, start[path].document.title, `${path}: a crawler gets the browser's title`);
+      // /streamed/missing is a 404 document here and the end of a 200 stream on Next.js (startStatus).
+      if (path in startStatus) continue;
+      const html = (tags) => [...tags].sort();
+      if (notFoundFileMetadata.includes(path)) {
+        assert.deepEqual(html(start[path].html), html(next["/nope"].html), `${path}: the HTML has the layouts' tags`);
+        assert.equal(start[path].crawlerTitle, next["/nope"].crawlerTitle, `${path}: a crawler's title`);
+      } else {
+        assert.deepEqual(html(start[path].html), html(next[path].html), `${path}: every title and metadata tag in the HTML`);
+        assert.equal(start[path].crawlerTitle, next[path].crawlerTitle, `${path}: a crawler's title`);
+      }
       if (path in startTitles) assert.equal(start[path].document.title, startTitles[path], `${path}: title`);
     }
   }
