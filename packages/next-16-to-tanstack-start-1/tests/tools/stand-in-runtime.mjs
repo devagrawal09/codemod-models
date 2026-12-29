@@ -860,7 +860,12 @@ try {
     dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", "web-vitals": "5.2.0", ...(browserAudit ? { playwright: "1.65.1" } : {}) },
     // @types/react-dom as a Next.js app has it (create-next-app adds it): the strict typecheck below reads
     // react-dom/server's types. Without it here, a temp folder with a node_modules above it decided the result.
-    devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@types/node": "^22.0.0" },
+    // This fixture installs even the pruned styled-jsx.ts below. Supply both Node imports
+    // at the same versions migration/styled-jsx.ts emits for apps with scoped styles.
+    devDependencies: {
+      "@swc/core": "1.15.47", "@swc/plugin-styled-jsx": "13.19.0",
+      typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@types/node": "^22.0.0",
+    },
   }));
   write("app/layout.tsx", `export default function Layout({children}) { return <html><body>{children}</body></html>; }`);
   write("app/page.tsx", `export default function Page() { return <p>ready</p>; }`);
