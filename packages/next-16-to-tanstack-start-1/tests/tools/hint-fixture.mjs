@@ -1,8 +1,7 @@
 // The page-hint fixture: a Next.js 16 app with a public page, a page behind a proxy.ts path rule
 // (/admin), one behind its layout's guard (/guarded), one behind its own guard (/self), a public catch-all
 // (/docs/[...slug]), a server action module both /public and /admin import, and inline actions. Every
-// action appends to effects.log, so a test can tell whether it ran. Used by tests/built-apps.test.ts and
-// by the battle harness that compares it with Next.js.
+// action appends to effects.log, so the built fixture tests can tell whether it ran.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -337,7 +336,7 @@ export function FacadeButton() {
   return <><button id="facade" onClick={() => send("button").then(setOut)}>facade</button><output id="facade-out">{out}</output></>;
 }
 `);
-  // An action that calls another (seam review of 41c0ee89), in the facade's shape: chainOther's facade
+  // An action that calls another, in the facade's shape: chainOther's facade
   // loads its implementation with import() inside the server-only function, and the implementation calls
   // chainFeat. /public's button imports only chainOther.
   write("app/chain-feat.ts", `import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";

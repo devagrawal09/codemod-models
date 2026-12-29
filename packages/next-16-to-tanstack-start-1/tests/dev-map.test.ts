@@ -142,7 +142,7 @@ test("a cold dev session's map costs CPU in proportion to the app: 4× the modul
 });
 
 test("an update that fails part-way leaves no page with its old reach: every page is walked again", async () => {
-  // a throw after a module's facts were replaced but before its pages were marked would
+  // A throw after a module's facts were replaced but before its pages were marked would
   // have kept the pages' old, wider reach. Here the page module drops its import of the action module, and
   // that update fails at exactly that point.
   const root = mkdtempSync(join(tmpdir(), "dev-map-fault-"));

@@ -6,11 +6,11 @@
 // headers each keeps.
 //
 // usage: NEXT_MODULES=<dir with node_modules for next@16>
-//        START_MODULES=<dir with node_modules for Start, Vite, Nitro, srvx 1.0.8, TypeScript and the types>
+//        START_MODULES=<ES module package with the generated Start, Vite, RSC, Nitro, srvx and TypeScript dependencies>
 //        node tests/tools/pages-api-parity.mjs [--json <file>]
 // The Start app's pages API routes, stand-ins, server.ts and rewritten imports are what workflow.ts
-// writes for the fixture (run as the tests run it, with codemod/testing); the root route, router,
-// vite.config and tsconfig are minimal ones written here, since the fixture has no app router pages.
+// writes for the fixture (run with codemod/testing), including the Vite config that provides the server's
+// virtual modules. The root route, router and tsconfig are minimal ones since the fixture has no app router pages.
 // Each app is written into its directory (next to its package.json and lockfile, which it keeps), so
 // it builds against those packages and nothing is installed. Exits 1 on a difference.
 import { spawn, spawnSync } from "node:child_process";
@@ -183,17 +183,8 @@ export const Route = createFileRoute("/early-413")({
 });
 `,
 );
-write(
-  startDir,
-  "vite.config.ts",
-  `import { defineConfig } from "vite";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import viteReact from "@vitejs/plugin-react";
-import { nitro } from "nitro/vite";
-
-export default defineConfig({ plugins: [tanstackStart(), nitro(), viteReact()] });
-`,
-);
+// The server imports virtual config and proxy modules from the workflow's Vite plugins.
+write(startDir, "vite.config.ts", migration.changes["vite.config.ts"]);
 write(
   startDir,
   "tsconfig.json",
@@ -243,7 +234,7 @@ const cases = [
   { name: "dynamic param, encoded", path: "/api/users/a%20b?q=x%20y&flag" },
   // Known differences: the same status, or a gap outside the API route itself. Each says why.
   { name: "dynamic param, bad encoding", path: "/api/users/%E0%A4%A", known: "status only: both servers refuse the path before the route runs, each with its own error page" },
-  { name: "trailing slash", path: "/api/users/1/", known: "not compared: Next.js redirects /x/ to /x (trailingSlash: false) for every route, which src/start/next/request.ts doesn't do yet" },
+  { name: "trailing slash", path: "/api/users/1/" },
   { name: "catch-all", path: "/api/files/a/b%2Fc/d" },
   { name: "catch-all, none", path: "/api/files", known: "status only: Next.js renders its 404 page, the route answers a plain 404" },
   { name: "optional catch-all, none", path: "/api/opt" },

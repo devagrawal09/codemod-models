@@ -39,7 +39,8 @@ function publicFileAccess(root: string, dir: string, base: string, pathname: str
     if (base && fold(path).startsWith(`${fold(base)}/`)) paths.add(path.slice(base.length));
   }
   for (const path of paths) {
-    const fsPath = /^\/+@fs\/+(.*)$/i.exec(path)?.[1];
+    const prefix = /^\/+@fs\/+/i.exec(path);
+    const fsPath = prefix && !/[\r\n\u2028\u2029]/.test(path) ? path.slice(prefix[0].length) : undefined;
     // Check the lexical path as well as the filesystem's actual resolution.
     // Keep dot segments for realpath: a symlink can change what `..` means.
     const file = fsPath === undefined ? `${normalizePath(root)}${path}`
@@ -55,7 +56,7 @@ function publicFileAccess(root: string, dir: string, base: string, pathname: str
 const IMPORTED_IMAGE = /\.(png|jpe?g|gif|webp|avif|ico|bmp)$/i;
 const IMAGE_TYPES: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif",
-  ico: "image/x-icon", bmp: "image/bmp",
+  ico: "image/x-icon", bmp: "image/bmp", svg: "image/svg+xml",
 };
 const PUBLIC_IMAGE = "\0next-to-start:public-image:";
 
@@ -80,11 +81,15 @@ export function staticProxyDev(base: string): Plugin {
     resolveId: {
       order: "pre",
       async handler(source, importer, options) {
-        if (!publicDir || !importer || source.startsWith("\0") || source.includes("?") || !IMPORTED_IMAGE.test(source)) return null;
+        if (!publicDir || !importer || source.startsWith("\0") || source.includes("?")) return null;
+        // Only the checked static image wrapper requests a public SVG as an
+        // asset. Leave ordinary SVG imports (including SVGR) to their owners.
+        const markedSvg = importer.startsWith("\0next-to-start:public-image-static:") && /\.svg$/i.test(source);
+        if (!markedSvg && !IMPORTED_IMAGE.test(source)) return null;
         const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
         if (!resolved || resolved.external || resolved.id.startsWith("\0") || resolved.id.includes("?")) return null;
         const file = realPath(resolved.id);
-        const rel = file && IMPORTED_IMAGE.test(file) ? inPublic(file) : null;
+        const rel = file && (markedSvg ? /\.svg$/i.test(file) : IMPORTED_IMAGE.test(file)) ? inPublic(file) : null;
         if (!file || !rel) return null;
         const url = mediaPrefix + rel.split("/").map(encodeURIComponent).join("/");
         imported.set(url, file);

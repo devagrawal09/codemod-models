@@ -14,6 +14,7 @@ import { redirect, type AnyRouter } from "@tanstack/react-router";
 import { isAllowedOrigin } from "./next/allowed-origins";
 import { PAGE_LOCATION_HEADER } from "./next/page-headers";
 import type { RouteMatcher } from "./next/request";
+import { parseSearch } from "./search";
 import { shallowPageAnchor } from "./shallow-history";
 
 let pageRouter: AnyRouter | undefined;
@@ -40,7 +41,10 @@ export function pageRedirect(value: string | null | undefined) {
   if (kind === "reload") return redirect({ href, reloadDocument: true });
   const status = Number(kind);
   const external = !href.startsWith("/");
-  return redirect({ href, statusCode: Number.isInteger(status) ? status : 307, ...(external ? { reloadDocument: true } : {}) });
+  // A page check returns the public Location. Preserve it for action callers, which do not
+  // use the loader redirect path and otherwise have only an app-relative redirect target.
+  const options = { href, publicHref: href, statusCode: Number.isInteger(status) ? status : 307, ...(external ? { reloadDocument: true } : {}) };
+  return redirect(options);
 }
 
 const nextPageRequest = createMiddleware({ type: "function" })
@@ -65,6 +69,9 @@ const nextPageRequest = createMiddleware({ type: "function" })
     }
     const thrown = pageRedirect(checks.redirect);
     if (thrown) throw thrown;
+    // Only the checked leaf loader gets page props. Keep the router's public loader key intact.
+    if (checks.pageSearch !== undefined && data && typeof data === "object" && "search" in data)
+      data.search = parseSearch(checks.pageSearch);
     return withPageHeaders(checks.headers, () => next());
   });
 

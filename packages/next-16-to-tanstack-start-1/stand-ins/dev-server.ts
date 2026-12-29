@@ -3,6 +3,7 @@
 // turns their CommonJS into ESM in the module runner. The build bundles all of it instead, so none of
 // this applies to it. Written by the Next.js to TanStack Start codemod; vite.config uses it.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import * as nodePath from "node:path";
 import { parseSync, type DevEnvironment, type Plugin } from "vite";
@@ -10,7 +11,7 @@ import { parseSync, type DevEnvironment, type Plugin } from "vite";
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
 import { fillForwardedHeaders } from "./forwarded-headers.ts";
 
-/** The Vite worker only sees a Web request: take the socket defaults before crossing into it. */
+/** Take the socket defaults and record URL normalization before crossing into Vite's Web request worker. */
 export function forwardedHeadersDev(): Plugin {
   return {
     name: "next-to-start:dev-forwarded-headers",
@@ -18,6 +19,29 @@ export function forwardedHeadersDev(): Plugin {
     // Public assets have a pre middleware that can dispatch to Nitro before the rest of Vite.
     enforce: "pre",
     configureServer(server) {
+      function recordNormalization(req: IncomingMessage) {
+        // The worker receives the parsed URL, not IncomingMessage.url. Record
+        // only whether parsing changed the path. Remove every client value:
+        // srvx reads req.headers for lookups but req.rawHeaders when forwarding.
+        const marker = "x-middleware-next-to-start-normalized-path";
+        Reflect.deleteProperty(req.headers, marker);
+        for (let i = req.rawHeaders.length - 2; i >= 0; i -= 2)
+          if (req.rawHeaders[i]?.toLowerCase() === marker) req.rawHeaders.splice(i, 2);
+        const path = req.url?.split("?", 1)[0];
+        if (path?.startsWith("/") && new URL(`http://localhost${path}`).pathname !== path) {
+          req.headers[marker] = "1";
+          req.rawHeaders.push(marker, "1");
+        }
+      }
+      // Capture the original target before Nitro or Vite's Connect middleware.
+      if (server.httpServer) server.httpServer.prependListener("request", recordNormalization);
+      else server.middlewares.stack.unshift({
+        route: "",
+        handle(req: IncomingMessage, _res: ServerResponse, next: () => void) {
+          recordNormalization(req);
+          next();
+        },
+      });
       server.middlewares.use((req, _res, next) => {
         fillForwardedHeaders(req);
         next();

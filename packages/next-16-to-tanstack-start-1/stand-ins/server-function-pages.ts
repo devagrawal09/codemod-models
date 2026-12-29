@@ -13,7 +13,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import * as nodePath from "node:path";
-import type { Plugin, ResolvedConfig } from "vite";
+import type { createIdResolver, Plugin, ResolvedConfig } from "vite";
 
 /**
  * The hand-over this plugin fills in: server-function-pages-runtime.ts names it, and the map carries it, so a
@@ -103,7 +103,7 @@ const serverActionOf = (init: unknown, fallback: string): string | null => {
   return nameOf((call.arguments as Node[])?.[0]) ?? fallback;
 };
 
-type PlainResolve = ReturnType<typeof import("vite").createIdResolver>;
+type PlainResolve = ReturnType<typeof createIdResolver>;
 type PluginEnvironment = Parameters<PlainResolve>[0];
 
 /** Whether resolving a package in this environment registers it with a dependency optimizer (vite dev's browser environment). */
@@ -305,6 +305,7 @@ export function serverFunctionPages(
   let devWrite: ReturnType<typeof setTimeout> | null = null;
   let handedOver = false;
   let bundled = false;
+  let nitroFailed = false;
   const stamp = `${SERVER_FUNCTION_PAGES_PROTOCOL}#${randomUUID()}`;
   const relative = (id: string) => nodePath.relative(root, id).split(nodePath.sep).join("/");
   const underRoutes = (id: string) => {
@@ -632,6 +633,11 @@ export function serverFunctionPages(
       });
     },
     buildStart() {
+      if (this.environment?.name === "nitro") {
+        handedOver = false;
+        bundled = false;
+        nitroFailed = false;
+      }
       // The server build must import every action module (see src/server.ts below) before the client
       // build has seen the Client Components that import new ones: find them in the app's own files, parsed.
       // This only decides what src/server.ts imports; which pages include an action comes from the graph.
@@ -757,12 +763,18 @@ export function serverFunctionPages(
         bundled = true;
       }
     },
-    closeBundle() {
+    renderError() {
+      if (this.environment?.name === "nitro") nitroFailed = true;
+    },
+    closeBundle(error) {
+      // Rolldown can close again without an error after the original failed close.
+      if (error && this.environment?.name === "nitro") nitroFailed = true;
       // Filled in, but in no chunk this build wrote: the server would start without it.
-      if (!serving && handedOver && !bundled && this.environment?.name === "nitro")
+      if (!serving && !nitroFailed && handedOver && !bundled && this.environment?.name === "nitro")
         this.error(`[next-to-start] the server build filled in src/start/${RUNTIME}.ts's map, but no chunk it wrote contains it: the server would refuse every server action and route function`);
     },
     buildEnd(error) {
+      if (error && this.environment?.name === "nitro") nitroFailed = true;
       // The server build that never loaded the hand-over (it isn't among Nitro's plugins) would run without the map.
       if (!error && !serving && this.environment?.name === "nitro" && !handedOver)
         this.error(`[next-to-start] the server build didn't load src/start/${RUNTIME}.ts (it must be in nitro({ plugins })), so the server can't be given the map of which pages include each server action`);

@@ -31,6 +31,7 @@ const CLIENT_OR_RESPONSE: Record<string, string> = {
   "if-modified-since": "pages API conditional responses",
   "if-none-match": "pages API conditional responses",
   "cache-control": "pages API conditional requests (no-cache), or read from a server function response",
+  "content-security-policy": "response policy; an SSR nonce requires matching policies forwarded and returned by the proxy, never a client header alone",
   etag: "read from a response (the static server's validator), not a request",
   "last-modified": "read from a response (the static server's validator), not a request",
   "content-length": "read from a response (a static file's length), not a request",
@@ -39,7 +40,7 @@ const CLIENT_OR_RESPONSE: Record<string, string> = {
 };
 
 /** The header names a stand-in reads: x.headers.get/has(NAME), getRequestHeader(NAME), x.headers[NAME]. */
-function readsIn(file: string, text: string): { name: string; at: string }[] {
+function readsIn(file: string, text: string): { name: string; at: string; responseFallback?: boolean }[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const constants = new Map<string, string>();
   const imported = new Map<string, string>();
@@ -63,7 +64,7 @@ function readsIn(file: string, text: string): { name: string; at: string }[] {
     }
     return `<${arg.getText(source)}>`;
   };
-  const found: { name: string; at: string }[] = [];
+  const found: { name: string; at: string; responseFallback?: boolean }[] = [];
   const at = (node: ts.Node) => `${file}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
@@ -71,7 +72,17 @@ function readsIn(file: string, text: string): { name: string; at: string }[] {
       const target = node.expression.expression.getText(source);
       if ((method === "get" || method === "has") && /headers$/i.test(target)) {
         const name = nameOf(node.arguments[0]);
-        if (name) found.push({ name, at: at(node) });
+        // Only a direct read from the response parameter in the fallback's
+        // own body. A nested callback or a request's .headers must not match.
+        const statement = ts.findAncestor(node, ts.isStatement);
+        const body = statement?.parent;
+        const fn = body && ts.isBlock(body) ? body.parent : undefined;
+        const responseFallback = file === "next/server-core.ts" && name === "set-cookie" &&
+          method === "get" && target === "headers" && node.arguments.length === 1 &&
+          !!fn && ts.isFunctionDeclaration(fn) && fn.name?.text === "responseCookieLines" &&
+          fn.body === body && fn.parameters.length === 1 && fn.parameters[0]?.name.getText(source) === "headers" &&
+          ts.findAncestor(node, ts.isFunctionLike) === fn;
+        if (name) found.push({ name, at: at(node), responseFallback });
       }
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "getRequestHeader") {
@@ -88,22 +99,45 @@ function readsIn(file: string, text: string): { name: string; at: string }[] {
   return found;
 }
 
+function checkResponseFallback(reads: ReturnType<typeof readsIn>) {
+  const allowed = reads.filter(read => read.responseFallback);
+  assert.equal(allowed.length, 1, "expected exactly one response Set-Cookie fallback");
+}
+
+test("the response Set-Cookie exception cannot disappear, multiply or move to request headers", () => {
+  const scan = (body: string) => readsIn("next/server-core.ts", `function responseCookieLines(headers: Headers) { ${body} }`);
+  const read = 'headers.get("set-cookie");';
+  checkResponseFallback(scan(read));
+  for (const body of ["", read + read, `request.${read}`, `const nested = () => ${read}`]) {
+    assert.throws(() => checkResponseFallback(scan(body)), /exactly one response/);
+  }
+});
+
 test("every request header a stand-in reads is stripped as internal or classified as a client's", () => {
   const dir = new URL("../stand-ins/", import.meta.url);
   const unclassified: string[] = [];
   const seen = new Set<string>();
+  const allowed: ReturnType<typeof readsIn> = [];
   for (const file of readdirSync(dir, { recursive: true }) as string[]) {
     if (!/\.tsx?$/.test(file) || file.endsWith(".d.ts") || file.startsWith("next/test-router")) continue;
     // next-config-at-build.ts evaluates next.config at build time: no request.
     if (file === "next-config-at-build.ts") continue;
-    for (const { name, at } of readsIn(file, readFileSync(new URL(file, dir), "utf8"))) {
+    for (const read of readsIn(file, readFileSync(new URL(file, dir), "utf8"))) {
+      const { name, at } = read;
       seen.add(name);
       // A name read through a variable (next.config's has rules, proxy.ts's own) is the app's, not ours.
       if (name.startsWith("<")) continue;
+      // Only ResponseCookies reads this fallback on its own response for
+      // Fetch implementations without getSetCookie. Never trust it on a request.
+      if (read.responseFallback) {
+        allowed.push(read);
+        continue;
+      }
       if (isInternalRequestHeader(name) || name in CLIENT_OR_RESPONSE) continue;
       unclassified.push(`${at}: ${name}`);
     }
   }
+  checkResponseFallback(allowed);
   assert.deepEqual(unclassified, [], "classify each: add it to stand-ins/next/internal-headers.ts (stripped) or to CLIENT_OR_RESPONSE here, with why");
   // The internal ones the stand-ins read are on the strip list, and nothing on it is a client's.
   for (const name of INTERNAL_REQUEST_HEADERS) assert.ok(seen.has(name), `${name} is on the strip list but no stand-in reads it`);

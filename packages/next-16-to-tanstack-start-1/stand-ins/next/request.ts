@@ -271,9 +271,15 @@ function matchRuleParts(rule: Matchable, request: Request, url: URL, pathname: s
   return has && { path: { ...match.groups }, has };
 }
 
-function matchRule(rule: Matchable, request: Request, url: URL, pathname = url.pathname): Record<string, string> | null {
-  const parts = matchRuleParts(rule, request, url, pathname);
-  return parts && { ...parts.path, ...parts.has };
+/** Next mounts both sides of a config rule, except external destinations and basePath: false.
+ * Keep source matching local so metacharacters in a literal base path never become rule syntax. */
+function matchDestination(rule: Rewrite, request: Request, url: URL, pathname: string, basePath?: string) {
+  const base = basePath && rule.basePath !== false ? stripTrailingSlashes(basePath) : "";
+  const source = insideBase(pathname, base);
+  const parts = source === null ? null : matchRuleParts(rule, request, url, source);
+  if (!parts) return null;
+  const destination = base && rule.destination.startsWith("/") ? `${base}${rule.destination === "/" ? "" : rule.destination}` : rule.destination;
+  return { params: { ...parts.path, ...parts.has }, destination };
 }
 
 /**
@@ -352,12 +358,10 @@ function redirectSearch(incoming: URLSearchParams, destinationSearch: string): s
  * where the destination doesn't set the same key.
  */
 function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", pathname = url.pathname): Response | null {
-  const base = basePath && rule.basePath !== false ? stripTrailingSlashes(basePath) : "";
-  if (base && pathname !== base && !pathname.startsWith(`${base}/`)) return null;
-  const params = matchRule(rule, request, url, pathname.slice(base.length) || "/");
-  if (!params) return null;
+  const matched = matchDestination(rule, request, url, pathname, basePath);
+  if (!matched) return null;
+  const { params, destination } = matched;
   const internal = rule.destination.startsWith("/");
-  const destination = internal && base ? `${base}${rule.destination === "/" ? "" : rule.destination}` : rule.destination;
   // Next.js parses the destination as a URL first, so the "?" in `/post/:slug?tab=a` starts its query.
   const [, path = "", rest = ""] = /^([^?#]*)([\s\S]*)$/.exec(destination) ?? [];
   // Next's destination compiler treats the preceding slash as part of
@@ -386,6 +390,14 @@ function redirectOf(rule: Redirect, request: Request, url: URL, basePath = "", p
   return new Response(new TextEncoder().encode(location), { status, headers });
 }
 
+/** Only beforeFiles may override an existing static page. Dynamic routes run after afterFiles. */
+function staticEndpoint(router: RouteMatcher | null, url: URL, basePath?: string): boolean {
+  const path = insideBase(url.pathname, basePath);
+  const match = router && path && exactMatch(router, path);
+  const route = router && match && router.routesById[match.found];
+  return Boolean(route && (route.options?.staticData?.nextToStartPage || route.options?.server?.handlers) && !route.fullPath.includes("$"));
+}
+
 function rewriteList(rewrites: Rewrites | undefined, phase: "beforeFiles" | "afterFiles"): Rewrite[] {
   if (!rewrites) return [];
   if (Array.isArray(rewrites)) return phase === "afterFiles" ? rewrites : [];
@@ -406,30 +418,29 @@ const carryMark = (from: Response, to: Response): Response => {
 // support/path-prefix.ts reads this; it runs in the browser too, so it can't import this module.
 const PATH_PREFIX_COOKIE = "__next_path_prefix";
 
-function withHeaders(response: Response, headers: Headers, preferResponse = false): Response {
+function withHeaders(response: Response, headers: Headers, order: "rules" | "rewrite" | "proxy" = "rules"): Response {
   if (![...headers.keys()].length || ruleErrors.has(response)) return response;
   const merged = new Headers(response.headers);
-  if (preferResponse) {
+  if (order !== "rules") {
     // `headers` are an earlier step's (the source of a rewrite) and `response` a later step's (its target): the
-    // target's headers win. Its prefix marker stays first; the other cookies keep source-first, target-last order
-    // (a cookie both set is sent once when it is the same value), so the target's value is the one the browser keeps.
+    // target's ordinary headers win on a rewrite. On pass-through the proxy still wins for ordinary headers.
+    // Always send the handler's cookies last: a proxy refresh must not undo a later deletion. Preserve each
+    // line (even a repeated value after an intervening change), and keep the router's prefix marker first.
     const responseCookies = response.headers.getSetCookie();
     const marker = responseCookies.filter((cookie) => cookie.startsWith("__next_path_prefix="));
     const target = responseCookies.filter((cookie) => !cookie.startsWith("__next_path_prefix="));
-    const cookies = [...marker];
-    const seen = new Set(cookies);
-    for (const cookie of [...headers.getSetCookie(), ...target])
-      if (!seen.has(cookie)) {
-        cookies.push(cookie);
-        seen.add(cookie);
-      }
+    // A rewrite may have run the same proxy twice. Drop the earlier repeat, never the final write.
+    const earlier = headers.getSetCookie();
+    const repeated = order === "rewrite" ? new Set(target) : null;
     merged.delete("set-cookie");
-    for (const cookie of cookies) merged.append("set-cookie", cookie);
+    for (const cookie of marker) merged.append("set-cookie", cookie);
+    for (const cookie of earlier) if (!repeated?.has(cookie)) merged.append("set-cookie", cookie);
+    for (const cookie of target) merged.append("set-cookie", cookie);
   }
   for (const [key, value] of headers) {
     if (key === "set-cookie") {
-      if (!preferResponse) merged.append(key, value);
-    } else if (!preferResponse || !merged.has(key)) merged.set(key, value);
+      if (order === "rules") merged.append(key, value);
+    } else if (order !== "rewrite" || !merged.has(key)) merged.set(key, value);
   }
   return carryMark(response, new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged }));
 }
@@ -469,6 +480,41 @@ function prefixOf(url: URL, target: URL): string | null {
   if (target.search !== url.search || !pathname.endsWith(rest)) return null;
   const prefix = pathname.slice(0, pathname.length - rest.length);
   return /^\/[^/]/.test(prefix) && !prefix.endsWith("/") ? prefix : null;
+}
+
+// A public mount removes leading segments, unlike a locale rewrite which
+// adds them. Compare router paths, not query strings or trailing slashes:
+// a rewrite can change both while still removing a mount. When either path
+// cannot be classified, retain the destination check.
+function needsMountGuard(source: URL, target: URL, basePath: string | undefined): boolean {
+  const local = (url: URL) => {
+    const form = requestPath(url.pathname);
+    return form && "path" in form ? insideBase(form.path, basePath)?.replace(/\/$/, "") : undefined;
+  };
+  const from = local(source);
+  const to = local(target);
+  return from === undefined || to === undefined || (from.length > to.length && from.endsWith(to));
+}
+
+// A stripped mount's second check can deny the page, but cannot replace
+// the source's cookies, forwarded headers or script policy on success.
+async function proxyDecision(proxy: Proxy, request: Request, basePath: string | undefined, visitor?: URL) {
+  const check = visitor ? request.clone() : request;
+  const result = await proxy(requestForProxy(check, basePath), new NextFetchEvent(check));
+  if (!visitor || !result) return result;
+  if (isNextResponseNext(result)) return;
+  const rewrite = rewriteOf(result);
+  const location = rewrite ?? result.headers.get("location");
+  if (location && (rewrite || [301, 302, 303, 307, 308].includes(result.status))) {
+    // A language proxy may canonicalize the internal path to the very URL
+    // being rendered. Compare the entire public path, including basePath.
+    const path = (url: URL) => canonicalSpelling(url.pathname).replace(/\/$/, "");
+    let target: URL;
+    try { target = new URL(location, request.url); } catch { return result; }
+    const same = (address: URL) => target.origin === address.origin && path(target) === path(address) && target.search === address.search;
+    if (same(visitor) || (rewrite && same(new URL(request.url)))) return;
+  }
+  return result;
 }
 
 /** A direct beforeFiles rewrite that changes only the routing prefix, not the public URL's search or hash. */
@@ -577,6 +623,37 @@ export function basePathSlashLocation(
     return null;
   }
   return target.replace(/^\/+/, "/") + url.search;
+}
+
+/** The slash policy for a canonical spelling in an app without a basePath. */
+function unmountedSlashPath(path: string, config: NextConfig, isDataRequest: boolean): string | null {
+  if (config.basePath || config.skipTrailingSlashRedirect) return null;
+  if (path === "/" || path.includes("//")) return null;
+  const hasSlash = path.endsWith("/");
+  if (!hasSlash && !config.trailingSlash) return null;
+  const bare = hasSlash ? path.slice(0, -1) : path;
+  if (config.trailingSlash) {
+    if (bare === "/.well-known" || bare.startsWith("/.well-known/")) return null;
+    if (hasSlash ? isDataRequest || !/\.\w+$/.test(bare)
+      : bare.slice(bare.lastIndexOf("/") + 1).includes(".")) return null;
+  }
+  return config.trailingSlash && !hasSlash ? `${path}/` : bare;
+}
+
+/** The built-in Next redirects for ordinary requests in an app without a basePath. */
+function unmountedSlashLocation(request: Request, url: URL, config: NextConfig): string | null {
+  const path = url.pathname;
+  const target = unmountedSlashPath(path, config, request.headers.has("x-nextjs-data"));
+  if (target === null) return null;
+  // A Node request's URL may already have lost a spelling difference (e.g. a dot
+  // segment) to the URL parser. The existing path and proxy policy owns those requests.
+  // In Vite dev the pre middleware records this before handing the URL to the worker.
+  if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV &&
+    request.headers.has("x-middleware-next-to-start-normalized-path")) return null;
+  const incoming = (request as Request & { runtime?: { node?: { req?: { url?: string; originalUrl?: string } } } }).runtime?.node?.req;
+  const rawPath = (incoming?.originalUrl ?? incoming?.url)?.split("?", 1)[0];
+  if (rawPath !== undefined && rawPath !== path) return null;
+  return target + redirectSearch(url.searchParams, "");
 }
 
 /**
@@ -747,24 +824,38 @@ export function withStaticHeaders(response: Response, headers: Headers, preferRe
   return carryMark(response, new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged }));
 }
 
+// Like Next's App Router, prefer script-src over default-src. Only support one
+// policy with a base64 nonce. Don't turn an arbitrary request header into script
+// authorization: require the proxy to forward AND return the same nonce.
+function scriptNonce(headers: Headers | undefined): string | undefined {
+  const policy = headers?.get("content-security-policy");
+  if (!policy || policy.includes(",")) return;
+  const directives = policy.split(";").map(part => part.trim().split(/\s+/));
+  const sources = directives.find(parts => parts[0] === "script-src") ?? directives.find(parts => parts[0] === "default-src");
+  const token = sources?.slice(1).find(source => source.startsWith("'nonce-"));
+  return token?.match(/^'nonce-([a-zA-Z0-9+/_-]+={0,2})'$/)?.[1];
+}
+
 export async function runNextPipeline(
   request: Request,
   pipeline: Pipeline,
-  handle: (request: Request) => Promise<Response> | Response,
-  staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean },
+  handle: (request: Request, publicMount: string | undefined, page: { nonce: string | undefined; rewrittenPage: string | undefined; verifiedSearch: string | undefined }) => Promise<Response> | Response,
+  staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean; nonce?: string | undefined; guardRefusal?: boolean },
   entry?: Request,
 ): Promise<Response> {
   const { config, proxy } = pipeline;
   // This run decides next.config's headers() for the answer (otherAnswersWithRuleHeaders adds them to no answer of its).
   claimRuleHeaders();
   const url = new URL(request.url);
+  const slash = entry ? null : unmountedSlashLocation(request, url, config);
   // Every request enters here (the server entry, the static proxy, the basePath guard; vite dev through the
   // same server entry), and nothing before this uses the pipeline's internal headers. Next.js strips its internal headers
   // (x-middleware-*) from every incoming request; the pipeline's own (internal-headers.ts: the prefix the router
   // matches under, the pages API's original cookies) go the same way, so a client can't set what proxy.ts or the
   // pipeline would. What the app's own proxy.ts sets later still reaches the page. Only where the request enters:
   // a run for a rewrite's target (staticRewrite) carries the headers this pipeline set, which are its own.
-  const functionCall = url.pathname.startsWith(process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/");
+  const functionBase = process.env.TSS_SERVER_FN_BASE ?? "/_serverFn/";
+  const functionCall = url.pathname.startsWith(functionBase);
   // The page hint (PAGE_LOCATION_HEADER) belongs to server function calls, where pageChecks reads it as a claim
   // to check; no other request has one.
   if (!staticRewrite && (hasInternalHeader(request.headers) || (!functionCall && request.headers.has(PAGE_LOCATION_HEADER))))
@@ -776,7 +867,8 @@ export async function runNextPipeline(
       duplex: "half",
     } as RequestInit);
   // Start's server function calls go to a fixed path; the page they load for is in a header.
-  if (functionCall) return serverFunctionCall(request, pipeline, handle);
+  if (functionCall) return serverFunctionCall(request, pipeline, next =>
+    handle(next, undefined, { nonce: undefined, rewrittenPage: undefined, verifiedSearch: undefined }));
   // The path the router will match, which every rule below matches too (requestPath). A path not in its one
   // spelling gets ONE 308, here, before anything else runs: to its one spelling, to a public file's own path when
   // it names one (the asset index's canonicalPathOf), and with the basePath and trailingSlash policy applied, so a
@@ -784,11 +876,15 @@ export async function runNextPipeline(
   const form = requestPath(url.pathname);
   if (!form) return outsideMountResponse();
   const spelled = "redirect" in form ? form.redirect : url.pathname;
-  const assetPath = request.method === "GET" || request.method === "HEAD" ? shared.__nextToStartPublicAssets?.canonicalPathOf?.(spelled) : undefined;
+  const publicIndex = request.method === "GET" || request.method === "HEAD" ? shared.__nextToStartPublicAssets : undefined;
+  const assetPath = publicIndex?.canonicalPathOf?.(spelled);
   // A rewrite's target is routed as written: the spelling redirects are for the browser's URL, which a rewrite keeps.
   if (!entry && ("redirect" in form || (assetPath !== undefined && assetPath !== url.pathname))) {
     const target = new URL(`${assetPath ?? spelled}${url.search}`, url);
-    const location = basePathSlashLocation(target, config, request.headers.has("x-nextjs-data")) ?? `${target.pathname}${target.search}`;
+    const isDataRequest = request.headers.has("x-nextjs-data");
+    const unmountedPath = assetPath !== undefined || target.pathname.startsWith(functionBase) || publicIndex?.has(target.pathname)
+      ? null : unmountedSlashPath(target.pathname, config, isDataRequest);
+    const location = basePathSlashLocation(target, config, isDataRequest) ?? `${unmountedPath ?? target.pathname}${target.search}`;
     // One hop, never a loop: where it points must itself be final (its one spelling, the file's own path).
     const finalPath = new URL(location, url).pathname;
     const final = requestPath(finalPath);
@@ -812,14 +908,30 @@ export async function runNextPipeline(
     return new Response(new TextEncoder().encode(location), { status: 308, headers });
   }
   const path = "path" in form ? form.path : url.pathname;
+  // Only our recursive call has an entry Request. A header, cookie or query
+  // parameter cannot skip the proxy on a fresh request. Mounts and public
+  // files keep their destination checks, even behind a page rewrite.
+  const internalPage = entry !== undefined && (staticRewrite?.ancestors.length === 1 || staticRewrite?.guardRefusal) &&
+    assetPath === undefined &&
+    !publicIndex?.has(url.pathname) && !publicIndex?.needsProxy(url.pathname);
   let responseHeaders: Headers;
   try {
-    responseHeaders = await ruleHeaders(request, url, path, config);
+    responseHeaders = internalPage ? new Headers() : await ruleHeaders(request, url, path, config);
   } catch (error) {
     if (!(error instanceof HeaderRuleError)) throw error;
     // A configured header this request can't carry: fail it, as Next.js does (its status, measured: README).
     reportHeaderRule(error);
     return ruleErrorResponse();
+  }
+  // The spelling and asset checks above still own noncanonical paths. Next's
+  // built-in slash redirect runs before the app's redirects and proxy, and
+  // does not send headers() rules on that response.
+  // An extensionless public file must not acquire a slash. Conversely, dev
+  // indexes directory aliases too; remove a trailing slash before proxy.
+  if (slash !== null && "path" in form && (!config.trailingSlash || !publicIndex?.has(url.pathname))) {
+    return new Response(new TextEncoder().encode(slash), { status: 308, headers: {
+      location: slash, refresh: `0;url=${slash}`,
+    } });
   }
   let ruleCookies = responseHeaders.getSetCookie().length;
   const preferProxyCookies = () => {
@@ -839,7 +951,7 @@ export async function runNextPipeline(
     } }), responseHeaders);
   }
 
-  for (const rule of (await config.redirects?.()) ?? []) {
+  for (const rule of internalPage ? [] : (await config.redirects?.()) ?? []) {
     const redirect = redirectOf(rule, request, url, config.basePath, path);
     if (redirect) return withHeaders(redirect, responseHeaders);
   }
@@ -871,12 +983,12 @@ export async function runNextPipeline(
         return withHeaders(new Response(null, { status: 508 }), responseHeaders);
       // Next resolves a matched public rewrite destination under its own policy.
       // Preserve the source's headers, but let the destination's headers win.
-      const destination = { ancestors: [...ancestors, url.href], proxySetCookies: false };
+      const destination = { ancestors: [...ancestors, url.href], proxySetCookies: false, nonce };
       const resolved = await runNextPipeline(candidate, pipeline, handle, destination);
       if (destination.proxySetCookies) preferProxyCookies();
       // Where the rewrite landed: a file the public-file server answered (servedFiles) gets the source's rules under the
       // static policy, the destination's own winning; anything else (proxy.ts's own answer) the generic merge.
-      return servedFiles.has(resolved) ? withStaticHeaders(resolved, responseHeaders, true) : withHeaders(resolved, responseHeaders, true);
+      return servedFiles.has(resolved) ? withStaticHeaders(resolved, responseHeaders, true) : withHeaders(resolved, responseHeaders, "rewrite");
     }
     // serve() answers only with the file (static-proxy.ts): the file's metadata stays its own, as on every static path.
     const response = await assets.serve(candidate);
@@ -887,16 +999,30 @@ export async function runNextPipeline(
   // request's path is in its one spelling here (requestPath sent any other there first), so proxy.ts reads the
   // string the router matches; its matcher tests the decoded path without the basePath, and nextUrl.pathname leaves
   // the basePath out, as in Next.js.
+  // Carry only the prior hop's verified nonce, never one read from an
+  // incoming request. A policy at the destination supersedes that grant.
+  let nonce = responseHeaders.has("content-security-policy") ? undefined : staticRewrite?.nonce;
   let proxied = false;
-  if (proxy && proxyCoversPath(pipeline, path, request)) {
-    const result = await proxy(requestForProxy(request, config.basePath), new NextFetchEvent(request));
+  let proxySetCookies = false;
+  const visitor = internalPage ? new URL(entry.url) : undefined;
+  // A guard may rewrite to a refusal page. Render that page without
+  // asking a third time; protected files still have their own checks.
+  const mounted = visitor && !staticRewrite?.guardRefusal && needsMountGuard(visitor, url, config.basePath);
+  if ((!internalPage || mounted) && proxy && proxyCoversPath(pipeline, path, request)) {
+    const result = await proxyDecision(proxy, request, config.basePath, visitor);
     if (result) {
       // Proxy cookies replace rule cookies even on a terminal response or a recursive rewrite to a public file.
       const proxyCookies = result.headers.getSetCookie();
-      if (proxyCookies.length) preferProxyCookies();
+      if (proxyCookies.length) {
+        proxySetCookies = true;
+        preferProxyCookies();
+      }
       const rewrite = rewriteOf(result);
       if (isNextResponseNext(result) || rewrite) {
         proxied = true;
+        const forwardedNonce = scriptNonce(nextRequestHeaders.get(result));
+        if (result.headers.has("content-security-policy"))
+          nonce = forwardedNonce && forwardedNonce === scriptNonce(result.headers) ? forwardedNonce : undefined;
         const passed = new Headers(nextRequestHeaders.get(result) ?? request.headers);
         // Cookies the proxy set are the route's to read in the same request, as under Next.js.
         const set = proxyCookies.map((line) => line.split(";")[0] ?? "").filter((pair) => pair.includes("="));
@@ -914,19 +1040,18 @@ export async function runNextPipeline(
         const target = rewrite ? new URL(rewrite, url) : url;
         const nextRequest = new Request(target, { method: request.method, headers: passed, body: request.body, duplex: "half" } as RequestInit);
         if (target.origin === url.origin && target.href !== url.href) {
-          // Next.js routes a rewrite's target again from the top (16.2.1, next start): next.config's headers for the
-          // target (they win over the source's), its redirects, proxy.ts again when its matcher covers the target
-          // (that run sees the request headers the first passed, and its headers win; both runs' cookies are
-          // sent), then next.config's rewrites, files and the page. A chain does that at each step; a target the
-          // matcher leaves out, next.config's own rewrites and an external rewrite don't run proxy.ts again. Next
-          // loops on a rewrite to itself (1,384 runs, then 500); this stops at the 6th step or a repeat (508).
+          // Continue with the rewritten URL, not a new browser request. A
+          // protected file still gets its own policy; bound those recursive
+          // checks even when a proxy keeps rewriting to another file.
           const ancestors = staticRewrite?.ancestors ?? [];
           if (ancestors.length >= 5 || ancestors.includes(target.href))
             return withHeaders(new Response(null, { status: 508 }), responseHeaders);
-          const destination = { ancestors: [...ancestors, url.href], proxySetCookies: false };
+          // This permission applies only to the immediate refusal page, not
+          // to any later rewrite by a file guard or a config continuation.
+          const destination = { ancestors: [...ancestors, url.href], proxySetCookies: false, nonce, guardRefusal: Boolean(mounted) };
           const resolved = await runNextPipeline(nextRequest, pipeline, handle, destination, entry ?? request);
           if (destination.proxySetCookies) preferProxyCookies();
-          return withHeaders(resolved, responseHeaders, true);
+          return withHeaders(resolved, responseHeaders, "rewrite");
         }
         current = nextRequest;
       } else {
@@ -941,20 +1066,26 @@ export async function runNextPipeline(
       const asset = await serveAsset(current);
       if (asset) return asset;
     }
-    for (const rule of rewriteList(rewrites, phase)) {
+    const rules = rewriteList(rewrites, phase);
+    if (phase === "afterFiles" && rules.length && staticEndpoint(await pipeline.configPageRouter?.() ?? null, new URL(current.url), config.basePath)) break;
+    for (const rule of rules) {
       const currentUrl = new URL(current.url);
       const currentPath = requestPath(currentUrl.pathname);
       if (!currentPath || !("path" in currentPath)) return withHeaders(outsideMountResponse(), responseHeaders);
-      const params = matchRule(rule, current, currentUrl, currentPath.path);
-      if (!params) continue;
-      const target = new URL(fill(rule.destination, params), url);
-      if (target.origin !== url.origin) return withHeaders(await fetch(new Request(target, current)), responseHeaders);
+      const matched = matchDestination(rule, current, currentUrl, currentPath.path, config.basePath);
+      if (!matched) continue;
+      const target = new URL(fill(matched.destination, matched.params), url);
+      if (target.origin !== url.origin) return withHeaders(await fetch(new Request(target, current)), responseHeaders, proxySetCookies ? "proxy" : "rules");
+      if (target.pathname === currentUrl.pathname) {
+        target.search = redirectSearch(currentUrl.searchParams, target.search);
+      }
       if (phase === "beforeFiles" && current.url === request.url) configBeforeFiles = target.href;
       else configBeforeFiles = undefined;
       current = new Request(target, current);
       break;
     }
   }
+  let publicMount: string | undefined;
   if (entry) {
     // Routed here by a proxy rewrite. A target that only puts a prefix in front of the browser's path (`/polls` ->
     // `/en/polls`) keeps the browser's URL: the router adds the prefix itself (support/path-prefix.ts), so the page
@@ -966,6 +1097,17 @@ export async function runNextPipeline(
       const headers = new Headers(current.headers);
       headers.set(PATH_PREFIX_HEADER, prefix);
       current = new Request(browser, { method: current.method, headers, body: current.body, duplex: "half" } as RequestInit);
+    } else if (!config.basePath && current.url === url.href && staticRewrite?.ancestors.length === 1 &&
+        entry.method === "GET" && entry.headers.get("accept")?.includes("text/html") && pipeline.configPageRouter) {
+      // Inverse of a locale rewrite: the browser has an extra mount segment.
+      // Keep routing the actual destination. Only hand a confirmed page mount
+      // to this document's hydrator, never an endpoint, file or later rewrite.
+      const mount = prefixOf(url, browser);
+      const router = mount ? await pipeline.configPageRouter() : null;
+      const match = router ? exactMatch(router, url.pathname) : null;
+      if (mount && match && router?.routesById[match.found]?.options?.staticData?.nextToStartPage &&
+          canonicalPath(router, match, url.origin)?.replace(/\/$/, "") === url.pathname.replace(/\/$/, ""))
+        publicMount = mount;
     }
   } else if (!staticRewrite && pipeline.configPageRouter && request.method === "GET" && request.headers.get("accept")?.includes("text/html")) {
     // Render using the browser's original URL only when the *real* destination is a generated page.
@@ -987,11 +1129,30 @@ export async function runNextPipeline(
   // The Router represents its internal "/" as "<base>/". Adapt only the
   // request handed to Start, after Next-style headers, redirects and proxy.
   const startUrl = new URL(current.url);
+  const routedPath = startUrl.pathname;
   if (config.basePath && startUrl.pathname === config.basePath) {
     startUrl.pathname += "/";
     current = new Request(startUrl, current);
   }
-  return withHeaders(await handle(current), responseHeaders);
+  // A rewrite to a different page can leave the browser at an address with no client route.
+  // Give this one HTML document its verified route, never a query, a header or a rule to reuse.
+  const original = entry ?? request;
+  const visible = new URL(original.url);
+  let rewrittenPage: string | undefined;
+  let pageSearch: string | undefined;
+  const pagePath = insideBase(startUrl.pathname, config.basePath);
+  if (!publicMount && pagePath && pipeline.configPageRouter && original.method === "GET" &&
+      original.headers.get("accept")?.includes("text/html") && startUrl.origin === visible.origin &&
+      (routedPath !== visible.pathname || startUrl.search !== visible.search) && !startUrl.pathname.startsWith("//")) {
+    const router = await pipeline.configPageRouter();
+    const match = router && exactMatch(router, pagePath);
+    if (router && match && router.routesById[match.found]?.options?.staticData?.nextToStartPage &&
+        canonicalPath(router, match, startUrl.origin)?.replace(/\/$/, "") === pagePath.replace(/\/$/, "")) {
+      if (routedPath !== visible.pathname) rewrittenPage = startUrl.pathname;
+      if (startUrl.search !== visible.search) pageSearch = startUrl.search;
+    }
+  }
+  return withHeaders(await handle(current, publicMount, { nonce, rewrittenPage, verifiedSearch: pageSearch }), responseHeaders, proxySetCookies ? "proxy" : "rules");
 }
 
 
@@ -1154,6 +1315,8 @@ function stringParams(value: unknown): Record<string, string> {
 }
 
 export type PageChecks = {
+  /** A verified page loader receives the rewritten query, not the router or an action. */
+  pageSearch?: string;
   /** `<status> <location>` or `reload <path>`: the page's redirect, which the router follows. */
   redirect: string | null;
   /** What headers() reports in the function: the call's headers without the ones a client mustn't set, plus what proxy.ts passed on. */
@@ -1238,7 +1401,7 @@ function isAction(id: string | undefined): boolean {
 /** What pageChecks asks of the app's router (src/router.tsx's getRouter()): the match the app renders with. */
 export interface RouteMatcher {
   getMatchedRoutes(pathname: string): readonly [ReadonlyArray<{ id: string }>, Record<string, string>, { id: string } | undefined];
-  routesById: Record<string, { fullPath: string; children?: unknown; options?: { staticData?: { nextToStartPage?: unknown; nextToStartNoPage?: boolean } } }>;
+  routesById: Record<string, { fullPath: string; children?: unknown; options?: { server?: { handlers?: unknown }; staticData?: { nextToStartPage?: unknown; nextToStartNoPage?: boolean } } }>;
   buildLocation(options: { to: string; params: Record<string, string> }): { pathname: string };
 }
 
@@ -1345,17 +1508,17 @@ function withoutHint(headers: Headers, drop: boolean): Headers {
 /** The page a server function call names, routed for that call (routeHint). */
 type RoutedHint =
   /** A route: the path the router matches (with the prefix proxy.ts rewrote under), what proxy.ts passed on. */
-  | { kind: "route"; routerPath: string; prefix: string | null; configPrefix?: string | null; headers: Headers; responseHeaders: Headers }
-  | { kind: "redirect"; redirect: string; responseHeaders: Headers }
-  | { kind: "answered"; status: number; responseHeaders: Headers }
-  | { kind: "refused"; why: string; responseHeaders: Headers };
+  | { kind: "route"; configRewrite?: boolean; pageSearch?: string; routerPath: string; prefix: string | null; configPrefix?: string | null; headers: Headers; responseHeaders: Headers }
+  | { kind: "redirect"; redirect: string; responseHeaders: Headers; destination?: string }
+  | { kind: "answered"; status: number; responseHeaders: Headers; destination?: string }
+  | { kind: "refused"; why: string; responseHeaders: Headers; mounted?: boolean };
 
 /**
  * Routes the page a call names as Next.js routes an action posted to it: next.config's redirects, proxy.ts
- * (once, seeing this call: its method and headers), next.config's rewrites, public files. Nothing is served or
+ * (including the destination of a stripped mount), next.config's rewrites, public files. Nothing is served or
  * fetched, and the prefix proxy.ts rewrote under goes in front of the path, straight from this routing.
  */
-async function routeHint(hinted: URL, method: string, headers: Headers, pipeline: Pipeline | undefined, basePath: string): Promise<RoutedHint> {
+async function routeHint(hinted: URL, method: string, headers: Headers, pipeline: Pipeline | undefined, basePath: string, router: RouteMatcher, mounted?: URL): Promise<RoutedHint> {
   const responseHeaders = new Headers();
   const refused = (why: string): RoutedHint => ({ kind: "refused", why, responseHeaders });
   const form = requestPath(hinted.pathname);
@@ -1367,7 +1530,7 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
   const { config, proxy } = pipeline;
   const path = form.path;
   const request = new Request(hinted, { method, headers });
-  for (const rule of (await config.redirects?.()) ?? []) {
+  for (const rule of mounted ? [] : (await config.redirects?.()) ?? []) {
     const redirect = redirectOf(rule, request, hinted, config.basePath, path);
     if (!redirect) continue;
     const location = proxyRedirect(redirect, hinted).headers.get("location");
@@ -1383,7 +1546,7 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
     return Boolean(assets && target.origin === hinted.origin && assets.has(target.pathname));
   };
   if (proxy && proxyCoversPath(pipeline, path, request)) {
-    const result = await proxy(requestForProxy(request, config.basePath), new NextFetchEvent(request));
+    const result = await proxyDecision(proxy, request, config.basePath, mounted);
     if (result) {
       const rewrite = rewriteOf(result);
       if (isNextResponseNext(result) || rewrite) {
@@ -1398,6 +1561,12 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
           passed.set("cookie", [...cookies.values()].join("; "));
         }
         let target = rewrite ? new URL(rewrite, hinted) : hinted;
+        if (mounted && target.href !== hinted.href) {
+          // Deliver the guard's cookies before the client reloads the public
+          // document. Never run a loader or action on the refusal page's behalf.
+          for (const value of result.headers.getSetCookie()) responseHeaders.append("set-cookie", value);
+          return refused("another proxy rewrite after a public mount");
+        }
         const prefix = rewrite ? prefixOf(hinted, target) : null;
         // A rewrite under a prefix keeps the request's URL: the router adds the prefix itself
         // (support/path-prefix.ts), so the page it renders and the browser agree on the URL.
@@ -1409,6 +1578,19 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
         for (const [key, value] of result.headers) {
           if (key === "set-cookie") responseHeaders.append(key, value);
           else if (!key.startsWith("x-middleware-")) responseHeaders.set(key, value);
+        }
+        if (rewrite && target.origin === hinted.origin && target.href !== hinted.href && needsMountGuard(hinted, target, basePath)) {
+          // As for a mounted document, only the server's rewrite names this
+          // destination. Carry the headers the public proxy chose.
+          const next = await routeHint(target, method, passed, pipeline, basePath, router, hinted);
+          for (const [key, value] of next.responseHeaders) {
+            if (key === "set-cookie") responseHeaders.append(key, value);
+            else responseHeaders.set(key, value);
+          }
+          if (next.kind === "redirect" || next.kind === "answered")
+            return { ...next, destination: target.pathname, responseHeaders };
+          if (next.kind === "refused") return { ...next, mounted: true, responseHeaders };
+          return { ...next, responseHeaders };
         }
         if (prefix && rewrite) {
           const destination = new URL(rewrite, hinted);
@@ -1425,19 +1607,25 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
       }
     }
   }
+  const beforeConfig = new URL(current.url);
   let configBeforeFiles: string | undefined;
   for (const phase of ["beforeFiles", "afterFiles"] as const) {
     if (phase === "afterFiles") {
       if (publicFile(current)) return refused(`${new URL(current.url).pathname} is a public file`);
     }
-    for (const rule of rewriteList(rewrites, phase)) {
+    const rules = rewriteList(rewrites, phase);
+    if (phase === "afterFiles" && rules.length && staticEndpoint(router, new URL(current.url), config.basePath)) break;
+    for (const rule of rules) {
       const currentUrl = new URL(current.url);
       const currentPath = requestPath(currentUrl.pathname);
       if (!currentPath || !("path" in currentPath)) return refused("rewritten outside the mount");
-      const params = matchRule(rule, current, currentUrl, currentPath.path);
-      if (!params) continue;
-      const target = new URL(fill(rule.destination, params), hinted);
+      const matched = matchDestination(rule, current, currentUrl, currentPath.path, config.basePath);
+      if (!matched) continue;
+      const target = new URL(fill(matched.destination, matched.params), hinted);
       if (target.origin !== hinted.origin) return refused(`rewritten to ${target.origin}`);
+      if (target.pathname === currentUrl.pathname) {
+        target.search = redirectSearch(currentUrl.searchParams, target.search);
+      }
       if (phase === "beforeFiles" && !routedPrefix && current.url === request.url) configBeforeFiles = target.href;
       else configBeforeFiles = undefined;
       current = new Request(target, current);
@@ -1451,7 +1639,8 @@ async function routeHint(hinted: URL, method: string, headers: Headers, pipeline
   const prefixed = prefix && !(bare === prefix || bare.startsWith(`${prefix}/`)) ? `${prefix}${bare}` : bare;
   // The config bridge already includes the prefix in routerPath. This marker can schedule a reload;
   // it cannot select a different route or grant authority to the browser's hint or cookie.
-  return { kind: "route", routerPath: prefixed, prefix, configPrefix: configPrefixOf(config, hinted, configBeforeFiles, target), headers: new Headers(current.headers), responseHeaders };
+  const query = target.pathname === hinted.pathname && target.search !== hinted.search ? { pageSearch: target.search } : {};
+  return { kind: "route", ...query, configRewrite: target.pathname !== beforeConfig.pathname, routerPath: prefixed, prefix, configPrefix: configPrefixOf(config, hinted, configBeforeFiles, target), headers: new Headers(current.headers), responseHeaders };
 }
 
 /**
@@ -1486,10 +1675,10 @@ export async function pageChecks(
   const router = fn.router ?? null;
   const hinted = localPage(request.headers.get(PAGE_LOCATION_HEADER), call.origin);
   // The page the browser names, routed as Next.js routes an action posted to it: next.config's redirects,
-  // proxy.ts (once, seeing this call: its method and headers), next.config's rewrites. The route that comes out
+  // proxy.ts (including a stripped mount's destination), next.config's rewrites. The route that comes out
   // (under the prefix proxy.ts rewrote to, which the router adds) is what the checks match; the client names
   // only the URL it's on, and everything else is decided here, as for a document request with its cookies.
-  let resolved = hinted && router ? await routeHint(hinted, request.method, headers, pipeline, basePath) : null;
+  let resolved = hinted && router ? await routeHint(hinted, request.method, headers, pipeline, basePath, router) : null;
   let hintedBare = resolved?.kind === "route" ? resolved.routerPath : null;
   let hintedMatch = hintedBare !== null && router ? exactMatch(router, hintedBare) : null;
   // The route as the router rebuilds its match. A router that matched loosely (`/ADMIN` as /admin) gets the
@@ -1500,7 +1689,7 @@ export async function pageChecks(
   const samePath = (a: string | null, b: string | null) => a !== null && b !== null && (a === b || a.replace(/\/$/, "") === b.replace(/\/$/, ""));
   if (hinted && router && hintedMatch && hintedPath !== null && !samePath(hintedPath, hintedBare) && resolved?.kind === "route" && resolved.routerPath === withoutBase(hinted.pathname, basePath)) {
     const spelled = new URL(basePath + (hintedPath === "/" && basePath ? "" : hintedPath) + hinted.search, call.origin);
-    const again = await routeHint(spelled, request.method, headers, pipeline, basePath);
+    const again = await routeHint(spelled, request.method, headers, pipeline, basePath, router);
     const againMatch = again.kind === "route" ? exactMatch(router, again.routerPath) : null;
     if (again.kind !== "route" || againMatch?.found === hintedMatch.found) {
       resolved = again;
@@ -1530,7 +1719,12 @@ export async function pageChecks(
   const action = isAction(fn.id) ? `${fn.filename ?? ""}#${fn.name ?? ""}` : null;
   // The hint's page, already routed: its redirect, or what proxy.ts passed on and set, for this call.
   const fromHint = (): PageChecks => {
-    if (resolved?.kind === "redirect") return { redirect: resolved.redirect, headers, responseHeaders: resolved.responseHeaders };
+    if (resolved?.kind === "redirect") {
+      // A router redirect can rematch the public URL to its internal path
+      // and drop the mount. Follow this server-chosen location as a document.
+      const redirect = resolved.destination ? resolved.redirect.replace(/^\d+ /, "reload ") : resolved.redirect;
+      return { redirect, headers, responseHeaders: resolved.responseHeaders };
+    }
     // proxy.ts's own answer is a whole page: a navigation loads the document, where the pipeline serves it; any
     // other call fails, as before (nothing runs either way).
     if (resolved?.kind === "answered") {
@@ -1579,13 +1773,22 @@ export async function pageChecks(
     // A route file's function: refused, not let through as an ordinary one, when its route can't be known.
     if (!routeId) throw refuse("function", `${fn.filename} has no route id in the build's map of routes, so its call can't be checked`);
     if (!router) throw refuse("function", `the app's router isn't available to check a call of ${fn.filename}`);
+    // A second rewrite needs the document pipeline. Never retry the loader
+    // at its internal address. Actions and helpers remain refused above.
+    if (resolved?.kind === "refused" && resolved.mounted && hinted)
+      return { redirect: `reload ${hinted.pathname}${hinted.search}`, headers, responseHeaders: resolved.responseHeaders };
     const params = stringParams(fn.params);
     // The page the browser is loading redirects (as a navigation to it would): the router follows.
     if ((resolved?.kind === "redirect" || resolved?.kind === "answered") && hinted) {
-      const raw = withoutBase(hinted.pathname, basePath);
+      const raw = withoutBase(resolved.destination ?? hinted.pathname, basePath);
       const rawMatch = raw === null ? null : exactMatch(router, raw);
       if (rawMatch?.ids.includes(routeId) && ownParamsAgree(router.routesById[routeId], rawMatch.params, params)) return fromHint();
     }
+    // A path-changing config rewrite needs the document even when both addresses match the
+    // same dynamic route. The client tree may also match a page over a server-only handler.
+    if (hinted && resolved?.kind === "route" && (resolved.configRewrite ||
+        (hintedMatch && router.routesById[hintedMatch.found]?.options?.server?.handlers)))
+      return { redirect: `reload ${hinted.pathname}${hinted.search}`, headers, responseHeaders: resolved.responseHeaders };
     // The page routes under another prefix than the browser's router adds (proxy.ts now rewrites under a new
     // prefix, the router still adds the old: a cookie changed since the page loaded): the document is loaded
     // again, where the pipeline routes it and hands the router its prefix. The client's prefix cookie decides
@@ -1597,7 +1800,12 @@ export async function pageChecks(
     // than the page: the root's loadDocumentAttributes() on a navigation to /groups/<id>, say). The route params are
     // the resolved route's: a call whose params name another route (a cookie changed the routing since the page
     // loaded) takes the route's own URL below.
-    if (hintedPage && hintedMatch?.ids.includes(routeId) && ownParamsAgree(router.routesById[routeId], hintedMatch.params, params)) return fromHint();
+    if (hintedPage && hintedMatch?.ids.includes(routeId) && ownParamsAgree(router.routesById[routeId], hintedMatch.params, params)) {
+      const checked = fromHint();
+      if (resolved?.kind === "route" && resolved.pageSearch !== undefined && routeId === hintedMatch.found &&
+          router.routesById[routeId]?.options?.staticData?.nextToStartPage) checked.pageSearch = resolved.pageSearch;
+      return checked;
+    }
     // A URL of this app no page matches renders the root layout around the 404, as under Next.js (only the root:
     // every other layout throws the root's not-found before it loads, src/start/no-page.ts). So the root route's
     // own functions run there (its loader, and the <html> attributes its beforeLoad asks for on each navigation),

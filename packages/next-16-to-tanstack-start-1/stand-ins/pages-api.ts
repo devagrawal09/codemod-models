@@ -36,6 +36,9 @@ import { decode as decodeForm } from "node:querystring";
 import { ORIGINAL_COOKIE_HEADER as ORIGINAL_COOKIE } from "./next/internal-headers";
 import { Stream } from "node:stream";
 import { fetchNodeHandler } from "srvx/node";
+import type { ResponseLimit, SizeLimit } from "./size-limits";
+
+export type { SizeLimit } from "./size-limits";
 
 export interface NextApiRequest extends IncomingMessage {
   query: Partial<{ [key: string]: string | string[] }>;
@@ -66,12 +69,9 @@ export type NextApiResponse<Data = any> = ServerResponse & {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Next.js's own default
 export type NextApiHandler<T = any> = (req: NextApiRequest, res: NextApiResponse<T>) => unknown | Promise<unknown>;
 
-type FileSizeSuffix = `${"k" | "K" | "m" | "M" | "g" | "G" | "t" | "T" | "p" | "P"}${"b" | "B"}`;
-export type SizeLimit = number | `${number}${FileSizeSuffix}`;
-
 export type PageConfig = {
   api?: {
-    responseLimit?: SizeLimit | boolean;
+    responseLimit?: ResponseLimit;
     bodyParser?: { sizeLimit?: SizeLimit } | false;
     externalResolver?: true;
   };

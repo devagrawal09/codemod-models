@@ -53,3 +53,16 @@ export function nextParams(params: Record<string, unknown>, path: string | null 
   }
   return out;
 }
+
+/** Original group and literal names, with one reference per dynamic folder. */
+export type SegmentSpec = readonly (string | readonly [name: string])[];
+
+/** Next's page params are already encoded. A catch-all is one selection, not one per URL part. */
+export function selectedSegments(spec: SegmentSpec, params: NextParams): string[] {
+  const segments: string[] = [];
+  for (const part of spec) {
+    const value = typeof part === "string" ? part : params[part[0]];
+    if (value !== undefined) segments.push(Array.isArray(value) ? value.join("/") : value);
+  }
+  return segments;
+}

@@ -24,14 +24,6 @@ interface MiddlewareResponseInit extends ResponseInit {
   request?: { headers?: Headers };
 }
 
-/** A Next route handler must return a Response unless it throws a control-flow signal. */
-export async function appRouteResponse(run: () => unknown): Promise<Response> {
-  const value = await run();
-  if (!(value instanceof Response))
-    throw new TypeError("A route handler must return a Response");
-  return value;
-}
-
 const capitalized = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 const cookieOf = (args: CookieInput): ResponseCookie => (typeof args[0] === "string" ? { ...args[2], name: args[0], value: args[1] ?? "" } : args[0]);
@@ -63,6 +55,51 @@ export function serializeCookie(cookie: ResponseCookie): string {
   if (cookie.partitioned) parts.push("Partitioned");
   if (cookie.priority) parts.push(`Priority=${capitalized(cookie.priority)}`);
   return parts.join("; ");
+}
+
+function parseResponseCookie(line: string): ResponseCookie | undefined {
+  const [pair = "", ...attributes] = line.split(";");
+  const index = pair.indexOf("=");
+  if (index < 1) return undefined;
+  const name = pair.slice(0, index).trim();
+  if (!name) return undefined;
+  let value: string;
+  try {
+    value = decodeURIComponent(pair.slice(index + 1).trim());
+  } catch {
+    // Leave an unparseable raw header alone; it isn't part of the cookie store.
+    return undefined;
+  }
+  const cookie: ResponseCookie = { name, value };
+  for (const part of attributes) {
+    const equals = part.indexOf("=");
+    const attribute = (equals === -1 ? part : part.slice(0, equals)).trim().toLowerCase();
+    const argument = equals === -1 ? "" : part.slice(equals + 1).trim();
+    switch (attribute) {
+      case "path": cookie.path = argument; break;
+      case "domain": cookie.domain = argument; break;
+      case "expires": {
+        const expires = new Date(argument);
+        if (!Number.isNaN(expires.valueOf())) cookie.expires = expires;
+        break;
+      }
+      case "max-age": if (argument && Number.isFinite(Number(argument))) cookie.maxAge = Number(argument); break;
+      case "secure": cookie.secure = true; break;
+      case "httponly": cookie.httpOnly = true; break;
+      case "partitioned": cookie.partitioned = true; break;
+      case "samesite": {
+        const normalized = argument.toLowerCase();
+        if (normalized === "lax" || normalized === "strict" || normalized === "none") cookie.sameSite = normalized;
+        break;
+      }
+      case "priority": {
+        const normalized = argument.toLowerCase();
+        if (normalized === "low" || normalized === "medium" || normalized === "high") cookie.priority = normalized;
+        break;
+      }
+    }
+  }
+  return cookie;
 }
 
 /** A request's cookies, read from and written back to its Cookie header. */
@@ -116,12 +153,25 @@ export class RequestCookies {
   }
 }
 
+/** Older Fetch implementations expose only the combined header. A comma
+ * before a new cookie pair is a boundary; the comma in Expires is not. */
+function responseCookieLines(headers: Headers): string[] {
+  if (typeof headers.getSetCookie === "function") return headers.getSetCookie();
+  const combined = headers.get("set-cookie");
+  return combined ? combined.split(/,\s*(?=[^\s,;=]+=)/) : [];
+}
+
 /** A response's cookies, written as its Set-Cookie headers. */
 export class ResponseCookies {
   readonly #headers: Headers;
   readonly #map = new Map<string, ResponseCookie>();
+  readonly #written = new Set<string>();
   constructor(headers: Headers) {
     this.#headers = headers;
+    for (const line of responseCookieLines(headers)) {
+      const cookie = parseResponseCookie(line);
+      if (cookie) this.#map.set(cookie.name, cookie);
+    }
   }
   get(...args: [name: string] | [cookie: ResponseCookie]): ResponseCookie | undefined {
     return this.#map.get(typeof args[0] === "string" ? args[0] : args[0].name);
@@ -136,6 +186,7 @@ export class ResponseCookies {
   set(...args: CookieInput): this {
     const cookie = cookieOf(args);
     this.#map.set(cookie.name, { path: "/", ...cookie });
+    this.#written.add(cookie.name);
     this.#write();
     return this;
   }
@@ -150,11 +201,14 @@ export class ResponseCookies {
     return [...this.#map.values()].map(serializeCookie).join("; ");
   }
   #write() {
-    // Keep Set-Cookie headers written directly, for cookies this store doesn't hold.
-    const others = this.#headers.getSetCookie().filter((line) => !this.#map.has(line.slice(0, line.indexOf("="))));
+    // Keep cookies not written through this store verbatim, even if a getter has read them.
+    const others = responseCookieLines(this.#headers).filter((line) => !this.#written.has(line.slice(0, line.indexOf("="))));
     this.#headers.delete("set-cookie");
     for (const line of others) this.#headers.append("set-cookie", line);
-    for (const cookie of this.#map.values()) this.#headers.append("set-cookie", serializeCookie(cookie));
+    for (const name of this.#written) {
+      const cookie = this.#map.get(name);
+      if (cookie) this.#headers.append("set-cookie", serializeCookie(cookie));
+    }
   }
 }
 
@@ -229,10 +283,10 @@ const NEXT = "x-middleware-next";
 
 export class NextResponse<Body = unknown> extends Response {
   declare readonly __body?: Body;
-  #cookies?: ResponseCookies;
+  readonly #cookies = new ResponseCookies(this.headers);
 
   get cookies(): ResponseCookies {
-    return (this.#cookies ??= new ResponseCookies(this.headers));
+    return this.#cookies;
   }
 
   static override json<JsonBody>(body: JsonBody, init?: ResponseInit): NextResponse<JsonBody> {

@@ -25,6 +25,60 @@ const { basePathSlashLocation, compileSource, runNextPipeline, proxyCoversPath, 
 const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
+test("a rewritten document carries its page and nonce together through a single proxy pass", async () => {
+  const policy = "script-src 'nonce-source' 'strict-dynamic'";
+  for (const basePath of ["", "/shop"]) {
+    const calls: string[] = [];
+    const request = new Request(`https://example.com${basePath}/catalog`, { headers: { accept: "text/html" } });
+    const result = await runNextPipeline(request, {
+      config: { basePath },
+      configPageRouter: async () => testRouter({ __root__: "/", "/products/": "/products/" }),
+      proxy: req => {
+        calls.push(req.nextUrl.pathname);
+        const response = NextResponse.rewrite(new URL(`${basePath}/products?sort=internal`, req.url), {
+          request: { headers: new Headers({ "content-security-policy": policy }) },
+        });
+        response.headers.set("content-security-policy", policy);
+        return response;
+      },
+    }, (_request, _mount, page) => Response.json(page));
+    assert.deepEqual(calls, ["/catalog"]);
+    assert.deepEqual(await result.json(), { nonce: "source", rewrittenPage: `${basePath}/products`, verifiedSearch: "?sort=internal" });
+    assert.equal(result.headers.get("content-security-policy"), policy);
+  }
+});
+
+test("only matching forwarded and returned proxy policies authorize an SSR nonce", async () => {
+  const header = "content-security-policy";
+  const policy = (nonce: string) => `default-src 'self'; script-src 'nonce-${nonce}' 'strict-dynamic'`;
+  async function probe(forwarded?: string, returned?: string) {
+    let observed: string | undefined;
+    const response = await runNextPipeline(new Request("https://example.com/", { headers: { [header]: policy("client") } }), {
+      config: {},
+      proxy: () => {
+        const request = forwarded ? { headers: new Headers({ [header]: forwarded }) } : undefined;
+        const result = NextResponse.next(request ? { request } : {});
+        if (returned) result.headers.set(header, returned);
+        return result;
+      },
+    }, (_request, _mount, { nonce }) => {
+      observed = nonce;
+      return new Response();
+    });
+    assert.equal(response.headers.get(header), returned ?? null);
+    return observed;
+  }
+  assert.deepEqual(await Promise.all(["YWJjZA==", "second-one"].map(n => probe(policy(n), policy(n)))), ["YWJjZA==", "second-one"]);
+  assert.equal(await probe("default-src 'nonce-first'", "default-src 'nonce-first'"), "first");
+  for (const invalid of ["default-src 'nonce-first'; script-src 'self'", "style-src 'nonce-only'", policy('bad"value'), policy("a,b")]) {
+    assert.equal(await probe(invalid, invalid), undefined);
+  }
+  assert.equal(await probe(undefined, policy("client")), undefined);
+  assert.equal(await probe(policy("request"), policy("response")), undefined);
+  assert.equal(await probe(policy("request")), undefined);
+  assert.equal(await probe(), undefined);
+});
+
 test("connection uses Start's request across rendering, after callbacks and detached work", async () => {
   const { createServerEntry, getRequest } = await import("@tanstack/react-start/server");
   await assert.rejects(connection(), /No StartEvent/);
@@ -677,6 +731,53 @@ test("proxy.ts and header rules on one response: a continuation's headers win, a
   assert.deepEqual([terminal.headers.get("x-col"), terminal.headers.get("x-rule-only")], ["rule", "rule"]);
 });
 
+test("route cookies follow proxy refreshes, including repeated values, chunks and deletes", async () => {
+  const refresh = ["theme.0=dark; Path=/", "theme.1=compact; Path=/"];
+  const clear = refresh.map(line => `${line.split("=")[0]}=; Path=/; Max-Age=0`);
+  const check = async (before: string[], after: string[], rewrite = false) => {
+    const response = await runNextPipeline(new Request("https://example.com/preferences"), {
+      config: {},
+      proxy(request) {
+        if (request.nextUrl.pathname === "/save") return NextResponse.next();
+        const result = rewrite ? NextResponse.rewrite(new URL("/save", request.url)) : NextResponse.next();
+        for (const cookie of before) result.headers.append("set-cookie", cookie);
+        return result;
+      },
+    }, () => {
+      const headers = new Headers({ location: "/saved" });
+      for (const cookie of after) headers.append("set-cookie", cookie);
+      return new Response(null, { status: 302, headers });
+    });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "/saved");
+    assert.deepEqual(response.headers.getSetCookie(), [...before, ...after]);
+  };
+  await check(refresh, clear);
+  await check(clear, refresh);
+  await check(refresh, []);
+  await check(refresh, ["theme.0=light; Path=/", "theme.1=large; Path=/settings", "color=red; Path=/"]);
+  await check(refresh, [...clear, ...refresh]);
+  await check(refresh, clear, true);
+  const rewritten = await runNextPipeline(new Request("https://example.com/preferences"), {
+    config: {},
+    proxy(request) {
+      const source = request.nextUrl.pathname === "/preferences";
+      const result = source ? NextResponse.rewrite(new URL("/save", request.url)) : NextResponse.next();
+      result.headers.append("set-cookie", source ? "theme=dark; Path=/" : "theme=light; Path=/");
+      return result;
+    },
+  }, () => new Response(null, { headers: { "set-cookie": "theme=dark; Path=/" } }));
+  assert.deepEqual(rewritten.headers.getSetCookie(), ["theme=dark; Path=/"]);
+
+  // Merely passing through a proxy does not change config-rule precedence.
+  const rules = { headers: async () => [{ source: "/:path*", headers: [{ key: "Set-Cookie", value: "theme=rule; Path=/" }] }] };
+  for (const pipeline of [{ config: rules }, { config: rules, proxy: () => NextResponse.next() }]) {
+    const response = await runNextPipeline(new Request("https://example.com/preferences"), pipeline,
+      () => new Response(null, { headers: { "set-cookie": "theme=route; Path=/" } }));
+    assert.deepEqual(response.headers.getSetCookie(), ["theme=route; Path=/", "theme=rule; Path=/"]);
+  }
+});
+
 const { clientStylesheetNames } = await import("../stand-ins/client-stylesheets.ts");
 const { devServer } = await import("../stand-ins/dev-server.ts");
 
@@ -903,7 +1004,7 @@ test("an icons list in metadata becomes link tags with their own rel", () => {
 
 // the fixture lost all 16 hreflang links: alternates.languages wasn't rendered. This covers a path-less
 // metadataBase and plain /x URLs only; a base with a path and ./ URLs (Next resolves them differently) are
-// a full reproduction of Next's URL resolution.
+// covered separately by metadata URL resolution tests.
 test("alternates.languages, media and types become rel=alternate links after the canonical, as Next.js renders them", () => {
   const { links } = metadataToHead({
     metadataBase: new URL("https://example.com"),
@@ -933,6 +1034,88 @@ test("a route wrapper preserves a Response and throws if the handler returned no
   const response = new Response("ok");
   assert.equal(await appRouteResponse(() => response), response);
   await assert.rejects(appRouteResponse(() => undefined), /must return a Response/);
+});
+
+test("a route handler's thrown notFound ends the request with an empty 404, not a render or a 500", async () => {
+  const { notFound, redirect } = await import("@tanstack/react-router");
+  for (const run of [() => { throw notFound(); }, async () => { throw notFound(); }]) {
+    const response = await appRouteResponse(run);
+    assert.equal(response.status, 404);
+    assert.equal(response.body, null);
+  }
+  const denied = new Response("denied", { status: 403 });
+  assert.equal(await appRouteResponse(() => denied), denied);
+  for (const error of [denied, redirect({ href: "/login" }), new Error("broken"), { isNotFound: "true" }, { status: 404 },
+    Object.defineProperty(notFound(), "headers", { value: new Headers({ "cache-control": "private" }) }),
+    notFound({ headers: { "cache-control": "private" } })]) {
+    await assert.rejects(appRouteResponse(() => { throw error; }), thrown => thrown === error);
+  }
+  await assert.rejects(appRouteResponse(() => notFound()), /must return a Response/);
+});
+
+test("a route's explicit cookies win over earlier staged writes in the same Start event", async () => {
+  const { createServerEntry, setCookie: nativeSet, getResponseHeaders } = await import("@tanstack/react-start/server");
+  const { cookies } = await import("../stand-ins/next/headers.ts");
+  type Store = Awaited<ReturnType<typeof cookies>>;
+  const run = async (stage: (store: Store) => void, lines: string[], plainStart = false) => {
+    let staged: string[] = [];
+    const entry = createServerEntry({
+      async fetch() {
+        const handler = async () => {
+          stage(await cookies());
+          const headers = new Headers({ location: "/saved" });
+          for (const line of lines) headers.append("set-cookie", line);
+          return new Response(null, { status: 302, headers });
+        };
+        const result = plainStart ? await handler() : await appRouteResponse(handler);
+        // createServerEntry alone leaves reconciliation to its caller. These are the lines Start will
+        // apply over the raw response, by name, path and domain.
+        staged = getResponseHeaders().getSetCookie();
+        return result;
+      },
+    });
+    const response = await entry.fetch(new Request("https://example.com/preferences"));
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), "/saved");
+    assert.deepEqual(response.headers.getSetCookie(), lines);
+    return staged;
+  };
+  const clear = ["theme.0=; Path=/; Max-Age=0", "theme.1=; Path=/; Max-Age=0"];
+  assert.deepEqual(await run(store => {
+    store.set("theme.0", "light", { path: "/" });
+    store.set("theme.1", "compact", { path: "/" });
+  }, clear), clear);
+  const raw = ["theme=dark; Path=/"];
+  const standalone = new Response(null, { headers: { "set-cookie": raw[0]! } });
+  assert.equal(await appRouteResponse(() => standalone), standalone);
+  assert.deepEqual(await run(store => store.delete("theme"), raw), raw);
+  assert.deepEqual(await run(() => {}, [...clear, ...raw]), []);
+  // At /preferences the browser defaults an omitted Path to /. The last line
+  // must still be the route's, even if the framework treats these as distinct.
+  const implicit = "theme=; Max-Age=0";
+  assert.equal((await run(store => store.set("theme", "light", { path: "/" }), [implicit])).at(-1), implicit);
+  const separate = await run(store => {
+    store.set("theme", "light", { path: "/settings" });
+    store.set("layout", "compact", { path: "/" });
+  }, raw);
+  assert.deepEqual(separate.sort(), ["theme=light; Path=/settings", "layout=compact; Path=/", ...raw].sort());
+  const repeated = ["theme=dark; Path=/other", "theme=light; Path=/other; Secure"];
+  assert.deepEqual(await run(store => store.set("theme", "light", { path: "/settings" }), repeated),
+    ["theme=light; Path=/settings", ...repeated]);
+
+  // Compare the same event without appRouteResponse, not a shim-derived expectation.
+  const native = () => nativeSet("theme", "native", { path: "/" });
+  const plain = await run(native, raw, true);
+  assert.deepEqual(plain, ["theme=native; Path=/"]);
+  assert.deepEqual(await run(native, raw), plain);
+  const unrelated = (store: Store) => { native(); store.set("other", "staged", { path: "/" }); };
+  assert.deepEqual(await run(unrelated, raw), await run(unrelated, raw, true));
+  const mixed = await run(store => {
+    store.set({ name: "choice", value: "shim", path: "/" });
+    unrelated(store);
+  }, [...raw, "choice=route; Path=/"]);
+  assert.deepEqual(mixed, ["choice=route; Path=/", ...plain, "other=staged; Path=/"]);
+  assert.deepEqual(await run(native, raw), plain);
 });
 
 test("viewport limits produce one explicit viewport value", () => {
@@ -1221,7 +1404,7 @@ test("proxy redirects use Next's status, relative same-origin Location and URL b
 test("a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix", async () => {
   let routed: Request | undefined;
   const seen: string[] = [];
-  // An unprefixed path gets the locale; proxy.ts runs again on the target, and sees the prefixed path there.
+  // An unprefixed path gets the locale, but only the source runs proxy.ts.
   const proxy = (request: InstanceType<typeof NextRequest>) => {
     seen.push(request.nextUrl.pathname);
     if (request.nextUrl.pathname.startsWith("/en/")) {
@@ -1239,17 +1422,15 @@ test("a proxy rewrite that prefixes the whole path keeps the URL and tells the r
     routed = request;
     return new Response("ok");
   });
-  assert.deepEqual(seen, ["/about", "/en/about"]);
+  assert.deepEqual(seen, ["/about"]);
   assert.equal(new URL(routed!.url).pathname, "/about");
   assert.equal(routed!.headers.get("x-next-path-prefix"), "/en");
-  // The second run's header wins.
-  assert.equal(response.headers.get("content-language"), "en");
+  // The header was computed from the source path, not the locale prefix.
+  assert.equal(response.headers.get("content-language"), "ab");
   assert.deepEqual(response.headers.getSetCookie(), ["__next_path_prefix=%2Fen; Path=/; SameSite=Lax"]);
 });
 
-// Next.js 16.2.1 (next start) measured on one fixture: proxy.ts runs again on its rewrite's target, which is
-// routed from the top (next.config's headers and redirects first). Each row below is what Next answered.
-test("proxy.ts runs again on its rewrite's target, which is routed from the top, as Next.js 16.2.1 does", async () => {
+test("a proxy rewrite continues after the proxy without starting another request", async () => {
   const calls: { path: string; search: string; fromFirst: string | null }[] = [];
   const proxy = (request: InstanceType<typeof NextRequest>) => {
     const seen = request.nextUrl.pathname;
@@ -1289,29 +1470,33 @@ test("proxy.ts runs again on its rewrite's target, which is routed from the top,
     return { status: response.status, routed, headers, cookies: response.headers.getSetCookie().map((c) => c.split(";")[0]), calls: calls.map((c) => c.path) };
   };
 
-  // The target's run: its headers win, both runs' cookies are sent (the target's last), and next.config's headers
-  // for both paths apply (the target's win). (/en/about only prefixes /about, so the route gets the browser's path
-  // and the prefix: see the test above.)
+  // A rewritten request keeps its source headers. A fresh request to the
+  // destination runs both destination headers() and its own proxy.
   assert.deepEqual(await route("/about"), {
-    status: 200, routed: "/about", calls: ["/about", "/en/about"],
-    headers: { "x-cfg": "target", "x-cfg-source-only": "1", "x-only_about": "1", "x-only_en_about": "1", "x-seen-path": "/en/about" },
-    cookies: ["c_about=1", "c_en_about=1"],
+    status: 200, routed: "/about", calls: ["/about"],
+    headers: { "x-cfg": "source", "x-cfg-source-only": "1", "x-only_about": "1", "x-seen-path": "/about" },
+    cookies: ["c_about=1"],
+  });
+  assert.deepEqual(await route("/en/about"), {
+    status: 200, routed: "/en/about", calls: ["/en/about"],
+    headers: { "x-cfg": "target", "x-only_en_about": "1", "x-seen-path": "/en/about" }, cookies: ["c_en_about=1"],
   });
   await route("/about-headers");
-  assert.deepEqual(calls.map((c) => c.fromFirst), [null, "yes"], "the second run sees the request headers the first passed");
-  assert.deepEqual((await route("/chain/a")).calls, ["/chain/a", "/chain/b", "/chain/c"]);
-  assert.equal((await route("/chain/a")).headers["x-seen-path"], "/chain/c");
+  assert.deepEqual(calls.map((c) => c.fromFirst), [null]);
+  assert.deepEqual((await route("/chain/a")).calls, ["/chain/a"]);
+  assert.equal((await route("/chain/a")).routed, "/chain/b");
   const query = await route("/query?q=1");
-  assert.deepEqual([query.routed, calls.map((c) => c.search)], ["/en/about?added=1", ["?q=1", "?added=1"]]);
-  // Not again: a target the matcher leaves out, a redirect next.config makes on the target, a proxy redirect.
+  assert.deepEqual([query.routed, calls.map((c) => c.search)], ["/en/about?added=1", ["?q=1"]]);
+  // Neither a destination matcher nor its config redirect reruns the earlier phases.
   assert.deepEqual((await route("/to-hidden")).calls, ["/to-hidden"]);
   const redirected = await route("/to-redirected");
-  assert.deepEqual([redirected.status, redirected.headers.location, redirected.calls], [307, "/plain", ["/to-redirected"]]);
+  assert.deepEqual([redirected.status, redirected.routed, redirected.calls], [200, "/redirected", ["/to-redirected"]]);
+  assert.equal((await route("/redirected")).headers.location, "/plain");
   const redirect = await route("/redir");
   assert.deepEqual([redirect.status, redirect.calls], [307, ["/redir"]]);
-  // Next.js loops on a rewrite that keeps going (a rewrite to itself ran proxy.ts 1,384 times, then 500); this stops.
+  // Re-entering a growing rewrite would never terminate.
   const grow = await route("/grow");
-  assert.deepEqual([grow.status, grow.calls.length], [508, 6]);
+  assert.deepEqual([grow.status, grow.calls.length], [200, 1]);
   assert.equal((await route("/self")).status, 200, "a rewrite to the same URL is that URL's route");
 });
 
@@ -1352,7 +1537,11 @@ test("only server function replies default to private, no-store, including refus
   ];
   for (const { name, method, path, reply, status, body, cache } of rows) {
     const expectedBody = body ?? (reply.body === null ? null : await reply.clone().text());
-    const response = await runNextPipeline(new Request(`https://example.com${path}`, { method }), { config: {} }, () => reply);
+    const response = await runNextPipeline(new Request(`https://example.com${path}`, { method }), { config: {} },
+      (_request, mount, { nonce, rewrittenPage, verifiedSearch }) => {
+        assert.deepEqual([mount, nonce, rewrittenPage, verifiedSearch], [undefined, undefined, undefined, undefined], name);
+        return reply;
+      });
     assert.equal(response.status, status ?? reply.status, name);
     assert.equal(response.headers.get("Cache-Control"), cache === undefined ? "private, no-store" : cache, name);
     assert.equal(response.headers.get("Location"), reply.headers.get("Location"), name);
@@ -1387,7 +1576,11 @@ test("next/headers cookie writes accept both signatures and mark only their own 
   `)}`;
   const hook = registerHooks({
     resolve(specifier, context, next) {
-      if (/\/stand-ins\/next\/(?:headers|cache)\.ts$/.test(context.parentURL ?? "")) {
+      if (specifier === "../stand-ins/next/headers.ts" || specifier === "../stand-ins/next/cache.ts" ||
+          (specifier === "./cache" && context.parentURL?.endsWith("/headers.ts?mock"))) {
+        return { url: next(specifier, context).url + "?mock", shortCircuit: true };
+      }
+      if (/\/stand-ins\/next\/(?:headers|cache)\.ts\?mock$/.test(context.parentURL ?? "")) {
         if (specifier === "@tanstack/react-start/server") return { url: server, shortCircuit: true };
         if (specifier === "@tanstack/react-start") return { url: guard, shortCircuit: true };
       }
@@ -1418,17 +1611,19 @@ test("next/headers cookie writes accept both signatures and mark only their own 
   }
 });
 
-test("a folder's opengraph-image wins over the image its metadata names", () => {
-  const { meta } = metadataToHead({ openGraph: { images: "/old.png" } }, undefined, { openGraph: "/opengraph-image" });
-  assert.deepEqual(meta.filter((m) => m.property === "og:image"), [{ property: "og:image", content: "/opengraph-image" }]);
+test("Next 16.2 applies a folder's opengraph-image only without an own images key", () => {
+  // mergeStaticMetadata checks the current segment's own key before applying the file.
+  const image = (openGraph: { images?: string }) => metadataToHead({ openGraph }, undefined, {
+    openGraph: "/opengraph-image",
+  }).meta.filter(m => m.property === "og:image");
+  assert.deepEqual(image({ images: "/old.png" }), [{ property: "og:image", content: "/old.png" }]);
+  assert.deepEqual(image({}), [{ property: "og:image", content: "/opengraph-image" }]);
 });
 
-test("a folder's icon becomes an icon link beside the metadata's apple icon", () => {
+test("a folder icon is a fallback, not a sibling of an authored apple-only list (Next 16.2)", () => {
   const { links } = metadataToHead({ icons: { apple: "/apple.png" } }, undefined, { icon: "/icon" });
-  assert.deepEqual(links, [
-    { rel: "icon", href: "/icon" },
-    { rel: "apple-touch-icon", href: "/apple.png" },
-  ]);
+  assert.deepEqual(links, [{ rel: "apple-touch-icon", href: "/apple.png" }]);
+  assert.deepEqual(metadataToHead({}, undefined, { icon: "/icon" }).links, [{ rel: "icon", href: "/icon" }]);
 });
 
 test("a syncable keeps the status React's use() sets on the promise", async () => {
@@ -1746,7 +1941,7 @@ function testRouter(routes: Record<string, string>) {
 }
 
 test("server function calls: the checks run for a URL the app's router says the function serves; an action only for a page that includes it", async () => {
-  // the location the browser sends counts only when
+  // The location the browser sends counts only when
   // the app's router matches it exactly to routes that include the function, with the call's params; a
   // route's URL built from params must come back to the same route; client internal headers are dropped.
   const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
@@ -1904,7 +2099,7 @@ test("server function calls: the checks run for a URL the app's router says the 
   });
   assert.deepEqual([seen[0]?.subrequest, pageHeaders!.get("x-middleware-subrequest"), pageHeaders!.get("x-pathname")], [null, null, "/public"]);
   // A route file's function is one whatever the map says: without its route id, or without a map, refused
-  // (it fell through to an ordinary function and returned the page's data).
+  // (otherwise it fell through to an ordinary function and returned the page's data).
   await pipeline({});
   install({ routes: {}, actions: {} });
   await assert.rejects(check("/public", "src/routes/public/index.tsx"), refused(/no route id/));
@@ -1942,7 +2137,7 @@ test("server function calls: the checks run for a URL the app's router says the 
 });
 
 test("the build's map of which pages include each server action reads parsed imports through barrels, re-exports, import(), layouts, Client Components and workspace packages", async () => {
-  // the map went stale after migration, was per module, missed a
+  // The map went stale after migration, was per module, missed a
   // workspace package, and read import names with a regex (an inline comment emptied a page's list).
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -2199,6 +2394,20 @@ export function Forms() { return null; }
       assert.throws(() => (plugin.closeBundle as Function).call(context("nitro")), /no chunk it wrote contains it/);
       writeBundle(`const PAGES = ${JSON.stringify({ stamp })};`);
       (plugin.closeBundle as Function).call(context("nitro"));
+    }
+    // Rolldown may close twice after a load error, the second time without an
+    // argument. Render failures arrive after a successful buildEnd instead.
+    for (const hook of ["closeBundle", "buildEnd", "renderError"] as const) {
+      const plugin = serverFunctionPages({ log: () => {} });
+      (plugin.configResolved as Function)({ root: app, command: "build" });
+      const nitro = context("nitro");
+      const load = () => (plugin.load as { handler: Function }).handler.call(nitro, join(root, runtime));
+      load();
+      (plugin[hook] as Function).call(nitro, new Error("preserve this build error"));
+      (plugin.closeBundle as Function).call(nitro);
+      (plugin.buildStart as Function).call(nitro);
+      load();
+      assert.throws(() => (plugin.closeBundle as Function).call(nitro), /no chunk it wrote contains it/);
     }
     writeFileSync(join(root, runtime), sources[runtime]!);
   }
@@ -2643,6 +2852,40 @@ test("the allow-list is checked and frozen where it's defined, and the CSRF chec
   assert.equal(code.match(/\ballowedOrigins\b/g)?.length, 2, "imported, then copied: used nowhere else");
 });
 
+test("an asset index's extensionless public target keeps its own path under trailingSlash", async () => {
+  const state = globalThis as { __nextToStartPublicAssets?: unknown };
+  const previous = state.__nextToStartPublicAssets;
+  const { bindPublicAssets } = await import("../stand-ins/next/request.ts");
+  bindPublicAssets({
+    has: pathname => pathname === "/license",
+    needsProxy: () => false,
+    canonicalPathOf: pathname => pathname === "/notice" ? "/license" : undefined,
+    serve: async () => new Response("Terms"),
+  });
+  try {
+    const handle = () => new Response("page");
+    const pipeline = { config: { trailingSlash: true } };
+    const first = await runNextPipeline(new Request("http://app.test/notice"), pipeline, handle);
+    assert.equal(first.headers.get("location"), "/license");
+    const file = await runNextPipeline(new Request("http://app.test/license"), pipeline, handle);
+    assert.equal(await file.text(), "Terms");
+    // Development also indexes directories with an index.html. Under
+    // the default slash policy, remove a trailing slash before proxy.
+    bindPublicAssets({
+      has: path => path === "/manual/" || path === "/manual",
+      needsProxy: () => true,
+      serve: async () => new Response("Manual"),
+    });
+    const guarded = { config: {}, proxy: () => NextResponse.redirect("http://app.test/login") };
+    const slash = await runNextPipeline(new Request("http://app.test/manual/?v=1"), guarded, handle);
+    assert.deepEqual([slash.status, slash.headers.get("location")], [308, "/manual?v=1"]);
+    const next = await runNextPipeline(new Request("http://app.test/manual?v=1"), guarded, handle);
+    assert.deepEqual([next.status, next.headers.get("location")], [307, "/login"]);
+  } finally {
+    state.__nextToStartPublicAssets = previous;
+  }
+});
+
 test("canonicalPathOf: a public file's own path for any other spelling of it, undefined otherwise", async () => {
   const { canonicalPathOf } = await import("../stand-ins/static-proxy-path.ts");
   for (const base of ["", "/mount"]) {
@@ -2990,7 +3233,7 @@ test("a route function runs for a page under it whatever params the page adds, a
     assert.rejects(call(hint, filename, params), (error: unknown) => (assert.ok(refusalDetail(error), String(error)), true), `${filename} ${JSON.stringify(params ?? {})} for ${hint}`);
   const root = "src/routes/__root.tsx";
   const groupLayout = "src/routes/groups/$groupId/route.tsx";
-  // The root's loadDocumentAttributes() (no params) for a client navigation to a page with params (N1).
+  // The root's loadDocumentAttributes() (no params) for a client navigation to a page with params.
   await runs("/groups/g1", root);
   await runs("/groups/g1/expenses/e1", root);
   // A layout with fewer params than the page under it: its own params agree, the page's others don't matter.
@@ -3116,6 +3359,49 @@ test("a call's page is routed through the proxy rewrite and prefix, and a change
   (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
 });
 
+test("mounted page loads apply destination redirects and proxy headers just like documents", async () => {
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks } = await import("../stand-ins/next/request.ts");
+  const router = testRouter({ __root__: "/", "/news/": "/news/" });
+  const filename = "src/routes/news/index.tsx";
+  const state = globalThis as { __nextToStartServerFunctionPages?: unknown };
+  const previous = state.__nextToStartServerFunctionPages;
+  state.__nextToStartServerFunctionPages = { routes: { [filename]: "/news/" }, actions: {} };
+  const paths: string[] = [];
+  const proxy = (request: InstanceType<typeof NextRequest>) => {
+    paths.push(request.nextUrl.pathname);
+    if (request.nextUrl.pathname === "/read/news") {
+      const first = NextResponse.rewrite(new URL(`/news${request.nextUrl.search}`, request.url));
+      first.cookies.set("front", "yes");
+      return first;
+    }
+    if (request.nextUrl.searchParams.has("archive")) return NextResponse.rewrite(new URL("/archive", request.url));
+    if (!request.cookies.has("edition")) return NextResponse.redirect(new URL("/choose", request.url));
+    const headers = new Headers(request.headers);
+    headers.set("x-section", "news");
+    const second = NextResponse.next({ request: { headers } });
+    second.cookies.set("section", "news");
+    return second;
+  };
+  const call = (cookie: string, hint = "/read/news") => pageChecks(new Request("http://app.test/_serverFn/read", {
+    method: "POST", headers: { [PAGE_LOCATION_HEADER]: hint, cookie, "x-middleware-subrequest": "proxy:proxy:proxy:proxy:proxy" },
+  }), { filename, params: {}, router: router as never });
+  try {
+    await runNextPipeline(new Request("http://app.test/_serverFn/read"), { config: {}, proxy: proxy as never }, () => new Response("ok"));
+    assert.match((await call("")).redirect ?? "", /reload .*\/choose$/);
+    assert.match((await call("", "/news")).redirect ?? "", /choose$/);
+    const loaded = await call("edition=local");
+    assert.equal(loaded.redirect, null);
+    assert.equal(loaded.headers.get("x-section"), null);
+    assert.equal((await call("edition=local", "/news")).headers.get("x-section"), "news");
+    assert.deepEqual(loaded.responseHeaders.getSetCookie().map(line => line.split(";")[0]), ["front=yes"]);
+    assert.equal((await call("", "/read/news?archive=1")).redirect, "reload /read/news?archive=1");
+    assert.deepEqual(paths, ["/read/news", "/news", "/news", "/read/news", "/news", "/news", "/read/news", "/news"]);
+  } finally {
+    state.__nextToStartServerFunctionPages = previous;
+  }
+});
+
 test("a prefix is added only where the rewritten URL is a page, so another locale's URL reaches the server", async () => {
   const server = `data:text/javascript,${encodeURIComponent(`
     export const getRequest = () => new Request("https://example.com/", { headers: { "x-next-path-prefix": "/en" } });
@@ -3196,6 +3482,33 @@ test("nested custom source groups agree with Next and preserve rewrite exclusion
   }
 });
 
+test("only a direct proxy rewrite stripping a public mount from an HTML page hands it to hydration", async () => {
+  const routes = testRouter({ __root__: "/", "/catalog/": "/catalog/", "/api/": "/api/" });
+  Object.assign(routes.routesById["/catalog/"]!, { options: { staticData: { nextToStartPage: true } } });
+  Object.assign(routes.routesById["/api/"]!, { options: {} });
+  const once = async (path: string, accept = "text/html") => {
+    const response = await runNextPipeline(new Request("https://example.invalid" + path, { headers: { accept } }), {
+      config: {},
+      configPageRouter: async () => routes as never,
+      proxy(request) {
+        const url = new URL(request.url);
+        if (!url.pathname.startsWith("/market/")) return NextResponse.next();
+        url.pathname = url.pathname.slice("/market".length);
+        if (url.searchParams.has("replace")) url.search = "";
+        return NextResponse.rewrite(url);
+      },
+    }, (request, mount) => Response.json([new URL(request.url).pathname, mount]));
+    assert.equal(response.headers.get("set-cookie"), null);
+    return response.json();
+  };
+  assert.deepEqual(await once("/market/catalog?color=green"), ["/catalog", "/market"]);
+  assert.deepEqual(await once("/market/api"), ["/api", null]);
+  assert.deepEqual(await once("/market/missing"), ["/missing", null]);
+  assert.deepEqual(await once("/market/catalog?replace=1"), ["/catalog", null]);
+  assert.deepEqual(await once("/market/catalog", "application/json"), ["/catalog", null]);
+  assert.deepEqual(await once("/catalog?nextToStartPublicMount=/market"), ["/catalog", null]);
+});
+
 test("direct config prefix rewrites keep HTML public URLs only for a proved destination page", async () => {
   const routes = testRouter({ __root__: "/", "/en/about/": "/en/about/", "/en/api/": "/en/api/" });
   Object.assign(routes.routesById["/en/about/"]!, { options: { staticData: { nextToStartPage: true } } });
@@ -3222,7 +3535,8 @@ test("direct config prefix rewrites keep HTML public URLs only for a proved dest
   assert.deepEqual(await once("/about", { method: "POST" }), [["/en/about", ""], null]);
   assert.deepEqual(await once("/about", { headers: { accept: "application/json" } }), [["/en/about", ""], null]);
   assert.deepEqual(await once("/about?keep=1"), [["/en/about", ""], null], "query-changing rule has no prefix projection");
-  assert.deepEqual(await once("/about", { after: "/somewhere" }), [["/somewhere", ""], null]);
+  assert.deepEqual(await once("/about", { after: "/somewhere" }), await once("/about"), "a static beforeFiles destination wins over afterFiles");
+  assert.deepEqual(await once("/missing", { after: "/somewhere" }), [["/somewhere", ""], null]);
 });
 
 test("a config locale prefix is routing context, not authority to call another page's action", async () => {
@@ -3256,6 +3570,24 @@ test("a config locale prefix is routing context, not authority to call another p
   } finally {
     globals.__nextToStartServerFunctionPages = previous;
     actions.delete("config-prefix-demo");
+  }
+});
+
+test("page redirects before HTML rendering keep the live document cache policy", async () => {
+  const { redirect } = await import("@tanstack/react-router");
+  const { blockingRouteWork, documentAttributesWork, recoverRouteWork } = await import("../stand-ins/route-work.ts");
+  const policy = "private, no-cache, no-store, max-age=0, must-revalidate";
+  for (const load of [blockingRouteWork, documentAttributesWork, (work: () => Promise<never>) => recoverRouteWork(work, false)]) {
+    for (const statusCode of [307, 308]) {
+      for (const cache of [undefined, "private, max-age=10"]) {
+        const headers = new Headers({ "content-type": "text/plain" });
+        if (cache) headers.set("cache-control", cache);
+        const response = redirect({ href: "/welcome", headers, statusCode });
+        await assert.rejects(load(async () => { throw response; }), error => error === response);
+        assert.equal(response.headers.get("cache-control"), cache ?? policy);
+        assert.equal(response.headers.get("content-type"), "text/plain");
+      }
+    }
   }
 });
 
@@ -3351,4 +3683,298 @@ test("answers the request pipeline never saw get next.config headers() once; a c
     console.error = consoleError;
   }
   assert.equal(errors.length, 1);
+});
+
+test("NextResponse reads combined Set-Cookie values when Fetch lacks getSetCookie", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(Headers.prototype, "getSetCookie")!;
+  try {
+    Object.defineProperty(Headers.prototype, "getSetCookie", { configurable: true, value: undefined });
+    assert.equal(NextResponse.json({ ok: true }).status, 200);
+    const response = NextResponse.json({}, { headers: {
+      "set-cookie": "one=first; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/, two=second; HttpOnly",
+    } });
+    assert.equal(response.cookies.get("one")?.value, "first");
+    assert.equal(response.cookies.get("two")?.value, "second");
+    response.cookies.set("one", "later");
+    assert.equal(response.headers.get("set-cookie"), "two=second; HttpOnly, one=later; Path=/");
+  } finally {
+    Object.defineProperty(Headers.prototype, "getSetCookie", descriptor);
+  }
+});
+
+test("a rewritten page keeps its verified source nonce even when a direct visit would set another policy", async () => {
+  const header = "content-security-policy";
+  const policy = (name: string) => `script-src 'nonce-${name}'`;
+  for (const mode of ["unmatched", "pass", "replace", "response-only", "config"] as const) {
+    let actual: string | undefined;
+    const response = await runNextPipeline(new Request("https://example.com/from"), {
+      matcher: mode === "unmatched" ? "/from" : "/:path*",
+      config: mode === "config" ? { headers: async () => [{ source: "/to", headers: [{ key: header, value: policy("config") }] }] } : {},
+      proxy: request => {
+        const source = request.nextUrl.pathname === "/from";
+        if (!source && mode !== "replace" && mode !== "response-only") return NextResponse.next();
+        const value = policy(source ? "source" : "target");
+        const init = { request: { headers: new Headers({ [header]: value }) } };
+        const result = source ? NextResponse.rewrite(new URL("/to", request.url), init) : NextResponse.next(mode === "replace" ? init : {});
+        result.headers.set(header, value);
+        return result;
+      },
+    }, (_request, _mount, { nonce }) => { actual = nonce; return new Response(); });
+    assert.equal(response.headers.get(header), policy("source"));
+    assert.equal(actual, "source", mode);
+  }
+});
+// With a normal bind host Next 16.4.6 routes an internal rewrite in the same
+// request. A direct visit to the destination still gets its own policy.
+test("a rewrite retains source policy and cookies; direct requests cannot claim a prior proxy call", async () => {
+  for (const basePath of ["", "/shop"]) {
+    const calls: string[] = [];
+    const origin = "https://example.com";
+    const visit = async (path: string, method = "GET") => {
+      calls.length = 0;
+      const response = await runNextPipeline(new Request(`${origin}${basePath}${path}`, { method, headers: {
+        "x-middleware-subrequest": "proxy:proxy:proxy:proxy:proxy", "x-already-ran": "1", cookie: "alreadyRan=true",
+      } }), {
+        config: { basePath, headers: async () => [{ source: "/b", headers: [{ key: "x-destination", value: "direct" }] }] },
+        proxy(request) {
+          const path = request.nextUrl.pathname;
+          calls.push(path);
+          const name = path === "/b" ? "destination" : "source";
+          const policy = `script-src 'nonce-${name}'`;
+          const init = { request: { headers: new Headers({ "content-security-policy": policy, "x-passed": name }) } };
+          const result = path === "/b" && request.nextUrl.searchParams.has("redirect")
+            ? NextResponse.redirect(new URL("/end", origin))
+            : path === "/a" || path === "/self" ? NextResponse.rewrite(new URL(`${basePath}${path === "/a" ? "/b" : path}${request.nextUrl.search}`, origin), init)
+            : NextResponse.next(init);
+          result.headers.set("content-security-policy", policy);
+          result.cookies.set(name, "present");
+          return result;
+        },
+      }, (request, _mount, { nonce }) => Response.json([new URL(request.url).pathname, request.headers.get("x-passed"), nonce]));
+      return response;
+    };
+    for (const method of ["GET", "POST"]) {
+      const rewritten = await visit("/a?redirect", method);
+      assert.deepEqual(calls, ["/a"]);
+      assert.equal(rewritten.status, 200);
+      assert.equal(rewritten.headers.get("x-destination"), null);
+      assert.equal(rewritten.headers.get("content-security-policy"), "script-src 'nonce-source'");
+      assert.deepEqual(rewritten.headers.getSetCookie().map(line => line.split(";")[0]), ["source=present"]);
+      assert.deepEqual(await rewritten.json(), [`${basePath}/b`, "source", "source"]);
+      const direct = await visit("/b?alreadyRan=1&redirect", method);
+      assert.deepEqual(calls, ["/b"]);
+      assert.equal(direct.status, 307);
+      assert.equal(direct.headers.get("location"), "/end");
+      assert.deepEqual(direct.headers.getSetCookie().map(line => line.split(";")[0]), ["destination=present"]);
+      assert.deepEqual(await (await visit("/b", method)).json(), [`${basePath}/b`, "destination", "destination"]);
+      assert.deepEqual(calls, ["/b"]);
+    }
+    for (const original of ["/%62", "/b/"]) {
+      const response = await visit(original);
+      if (response.status === 308) {
+        assert.equal(response.headers.get("location"), `${basePath}/b`);
+        await visit("/b");
+      }
+      assert.deepEqual(calls, ["/b"]);
+    }
+    assert.equal((await visit("/self")).status, 200);
+    assert.deepEqual(calls, ["/self"]);
+  }
+});
+
+test("stripping a public mount keeps the target guard; adding a language prefix does not redirect back", async () => {
+  const origin = "https://example.com";
+  const calls: string[] = [];
+  const visit = (path: string) => runNextPipeline(new Request(origin + path, { headers: { accept: "text/html" } }), {
+    config: {},
+    proxy(request) {
+      const path = request.nextUrl.pathname;
+      calls.push(path);
+      if (path === "/") return NextResponse.rewrite(new URL("/en", origin));
+      if (path === "/en") return NextResponse.redirect(new URL("/", origin));
+      if (path === "/read/news") return NextResponse.rewrite(new URL("/news", origin));
+      if (path === "/news") return NextResponse.redirect(new URL("/choose", origin));
+      return NextResponse.next();
+    },
+  }, request => new Response(request.headers.get("x-next-path-prefix") === "/en" ? "English home" : "other"));
+  const home = await visit("/");
+  assert.equal(home.status, 200);
+  assert.equal(await home.text(), "English home");
+  assert.deepEqual(calls, ["/"]);
+  assert.equal((await visit("/en")).headers.get("location"), "/");
+  for (const path of ["/read/news", "/read/news?print=1"]) {
+    calls.length = 0;
+    const mounted = await visit(path);
+    assert.deepEqual(calls, ["/read/news", "/news"]);
+    assert.equal(mounted.status, 307);
+    assert.equal(mounted.headers.get("location"), "/choose");
+  }
+});
+
+test("a mount guard can refuse but cannot replace a passing source policy or redirect back to the visitor", async () => {
+  for (const basePath of ["", "/shop"]) {
+    const prefix = `https://example.com${basePath}`;
+    const visit = (mode: string) => runNextPipeline(new Request(`${prefix}/en/about?view=full`), {
+      config: { basePath },
+      proxy(request) {
+        const source = request.nextUrl.pathname === "/en/about";
+        const headers = new Headers(request.headers);
+        headers.set("x-owner", source ? "source" : "guard");
+        const policy = `script-src 'nonce-${source ? "source" : "guard"}'`;
+        headers.set("content-security-policy", policy);
+        const init = { request: { headers } };
+        const result = source ? NextResponse.rewrite(`${prefix}/about?view=full`, init)
+          : mode === "pass" ? NextResponse.next(init)
+          : mode === "answer" ? new Response("denied", { status: 403 })
+          : NextResponse.redirect(new URL(mode, prefix + "/"));
+        result.headers.set("content-security-policy", policy);
+        result.headers.set("x-owner", source ? "source" : "guard");
+        result.headers.append("set-cookie", source ? "source=1" : "guard=1");
+        return result;
+      },
+    }, (request, _mount, { nonce }) => Response.json([new URL(request.url).pathname, request.headers.get("x-owner"), nonce]));
+    for (const mode of ["pass", "en/about?view=full", "%65n/about/?view=full"]) {
+      const response = await visit(mode);
+      assert.equal(response.status, 200, mode);
+      assert.deepEqual(await response.json(), [`${basePath}/about`, "source", "source"]);
+      assert.equal(response.headers.get("content-security-policy"), "script-src 'nonce-source'");
+      assert.equal(response.headers.get("x-owner"), "source");
+      assert.deepEqual(response.headers.getSetCookie(), ["source=1"]);
+    }
+    for (const mode of ["answer", "choose", "en/about?view=compact", "https://other.example/en/about?view=full"]) {
+      const response = await visit(mode);
+      assert.equal(response.status, mode === "answer" ? 403 : 307);
+      assert.deepEqual(response.headers.getSetCookie(), ["source=1", "guard=1"]);
+      assert.equal(response.headers.get("x-owner"), "guard");
+    }
+  }
+});
+
+for (const mode of ["self", "visitor", "login"]) {
+  test(`a mount guard rewrite to ${mode} agrees for documents and page loads`, async () => {
+    const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+    const { pageChecks } = await import("../stand-ins/next/request.ts");
+    const router = testRouter({ __root__: "/", "/news/": "/news/" });
+    const filename = "src/routes/news/index.tsx";
+    const state = globalThis as { __nextToStartServerFunctionPages?: unknown };
+    const previous = state.__nextToStartServerFunctionPages;
+    state.__nextToStartServerFunctionPages = { routes: { [filename]: "/news/" }, actions: {} };
+    const paths: string[] = [];
+    const proxy = (request: InstanceType<typeof NextRequest>) => {
+      const path = request.nextUrl.pathname;
+      paths.push(path);
+      const source = path === "/read/news";
+      const name = source ? "source" : "guard";
+      const policy = `script-src 'nonce-${name}'`;
+      const headers = new Headers({ "x-owner": name, "content-security-policy": policy });
+      const target = source ? "/news?view=1" : mode === "self" ? "/%6Eews/?view=1" : mode === "visitor" ? "/read/news?view=1" : "/login";
+      const result = NextResponse.rewrite(new URL(target, request.url), { request: { headers } });
+      result.headers.set("x-owner", name);
+      result.headers.set("content-security-policy", policy);
+      result.cookies.set(name, "yes");
+      return result;
+    };
+    const pipeline = { config: {}, proxy };
+    const hint = "/read/news?view=1";
+    const rpc = "https://example.com/_serverFn/read";
+    const login = mode === "login";
+    const owner = login ? "guard" : "source";
+    const cookies = (headers: Headers) => headers.getSetCookie().map(line => line.split(";")[0]);
+    try {
+      await runNextPipeline(new Request(rpc), pipeline, () => new Response("ok"));
+      const load = await pageChecks(new Request(rpc, { headers: { [PAGE_LOCATION_HEADER]: hint } }), { filename, params: {}, router: router as never });
+      assert.deepEqual(paths, ["/read/news", "/news"]);
+      assert.equal(load.redirect, login ? `reload ${hint}` : null);
+      assert.deepEqual(cookies(load.responseHeaders), login ? ["source=yes", "guard=yes"] : ["source=yes"]);
+      if (!login) {
+        assert.equal(load.headers.get("x-owner"), "source");
+        assert.equal(load.responseHeaders.get("x-owner"), "source");
+        assert.equal(load.responseHeaders.get("content-security-policy"), "script-src 'nonce-source'");
+      }
+      paths.length = 0;
+      const response = await runNextPipeline(new Request(`https://example.com${hint}`), pipeline,
+        (request, _mount, { nonce }) => Response.json([new URL(request.url).pathname, request.headers.get("x-owner"), nonce]));
+      assert.deepEqual(paths, ["/read/news", "/news"]);
+      assert.deepEqual(await response.json(), [login ? "/login" : "/news", owner, owner]);
+      assert.equal(response.headers.get("x-owner"), owner);
+      assert.equal(response.headers.get("content-security-policy"), `script-src 'nonce-${owner}'`);
+      assert.deepEqual(cookies(response.headers), cookies(load.responseHeaders));
+    } finally {
+      state.__nextToStartServerFunctionPages = previous;
+    }
+  });
+}
+
+for (const source of ["proxy", "beforeFiles"]) {
+  test(`${source} public-file continuations retain the destination page guard`, async () => {
+    const { bindPublicAssets, pageChecks } = await import("../stand-ins/next/request.ts");
+    const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+    const state = globalThis as { __nextToStartPublicAssets?: unknown; __nextToStartServerFunctionPages?: unknown };
+    const assets = state.__nextToStartPublicAssets;
+    const pages = state.__nextToStartServerFunctionPages;
+    const filename = "src/routes/desk/index.tsx";
+    const router = testRouter({ __root__: "/", "/desk/": "/desk/" });
+    state.__nextToStartServerFunctionPages = { routes: { [filename]: "/desk/" }, actions: {} };
+    const file = (path: string) => path === "/guide.txt";
+    bindPublicAssets({ has: file, needsProxy: file, serve: async () => assert.fail("must not serve the file") });
+    const calls: string[] = [];
+    const pipeline = {
+      config: { rewrites: async () => ({ beforeFiles: source === "beforeFiles" ? [{ source: "/guide", destination: "/guide.txt" }] : [] }) },
+      proxy(request: InstanceType<typeof NextRequest>) {
+        const path = request.nextUrl.pathname.replace(/\/$/, "");
+        calls.push(path);
+        if (path === "/guide" && source === "proxy") return NextResponse.rewrite(new URL("/guide.txt", request.url));
+        if (file(path)) return NextResponse.rewrite(new URL("/desk", request.url));
+        if (path === "/desk") return new Response("Denied", { status: 403 });
+        return NextResponse.next();
+      },
+    };
+    const headers = { "x-middleware-subrequest": "proxy", "x-guard-refusal": "1", cookie: "guardRefusal=true" };
+    try {
+      const rpc = "https://example.com/_serverFn/desk";
+      await runNextPipeline(new Request(rpc), pipeline, () => new Response("registered"));
+      const load = await pageChecks(new Request(rpc, { headers: { ...headers, [PAGE_LOCATION_HEADER]: "/guide" } }),
+        { filename, params: {}, router: router as never });
+      assert.match(load.redirect ?? "", /^reload \/desk\/?$/);
+      assert.equal(calls.at(-1), "/desk");
+      for (const start of ["/desk?guardRefusal=1", "/guide"]) {
+        calls.length = 0;
+        const answer = await runNextPipeline(new Request("https://example.com" + start, { headers }), pipeline,
+          () => assert.fail("must not render a guarded page"));
+        assert.equal(answer.status, 403);
+        assert.deepEqual(calls, start === "/guide" ? ["/guide", "/guide.txt", "/desk"] : ["/desk"]);
+      }
+    } finally {
+      state.__nextToStartPublicAssets = assets;
+      state.__nextToStartServerFunctionPages = pages;
+    }
+  });
+}
+
+test("config rewrites changing only a dynamic parameter load the public document", async () => {
+  const { PAGE_LOCATION_HEADER } = await import("../stand-ins/next/page-headers.ts");
+  const { pageChecks, serverFunctionCall } = await import("../stand-ins/next/request.ts");
+  const state = globalThis as { __nextToStartServerFunctionPages?: unknown; __nextToStartPipeline?: unknown };
+  const previous = [state.__nextToStartServerFunctionPages, state.__nextToStartPipeline];
+  const filename = "src/routes/items/index.tsx";
+  const router = testRouter({ "/items/$id/": "/items/$id/", "/catch/$": "/catch/$", "/(area)/group/$id/": "/group/$id/" });
+  try {
+    for (const basePath of ["", "/base"]) for (const [route, source, destination] of [
+      ["/items/$id/", "/items/old", "/items/new"],
+      ["/catch/$", "/catch/a/b", "/catch/c/d"],
+      ["/(area)/group/$id/", "/group/old", "/group/new"],
+    ] as const) {
+      state.__nextToStartServerFunctionPages = { routes: { [filename]: route }, actions: {} };
+      const href = `${basePath}${source}?typed=yes`;
+      const pipeline = { config: { basePath, rewrites: () => [{ source, destination }] }, configPageRouter: async () => router as never };
+      const request = new Request("https://example.test/_serverFn/load", { headers: { [PAGE_LOCATION_HEADER]: href } });
+      await serverFunctionCall(request, pipeline, () => new Response());
+      const result = await pageChecks(request, { filename, params: router.getMatchedRoutes(source)[1], router: router as never });
+      assert.equal(result.redirect, `reload ${href}`);
+      const response = await runNextPipeline(new Request(`https://example.test${href}`), pipeline, req => new Response(new URL(req.url).pathname));
+      assert.equal(await response.text(), basePath + destination);
+    }
+  } finally {
+    [state.__nextToStartServerFunctionPages, state.__nextToStartPipeline] = previous;
+  }
 });
