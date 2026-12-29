@@ -1,5 +1,9 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
+import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "./config-names.ts";
+import { readConfig, configMembers, configOptionOf, configProofProblem, configRequire, configScopeProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
+import { unknownFact, type UnknownFact } from "./facts.ts";
+import { parseFile, propertyName } from "./syntax.ts";
 import {
   appRouteFile,
   DEFAULT_PAGE_EXTENSIONS,
@@ -30,10 +34,15 @@ export interface NextApp {
   appDir: string | null;
   /** `pages` or `src/pages`; null without a pages router. */
   pagesDir: string | null;
-  /** next.config.*, relative to the target; null without one. */
+  /** An app-owned next.config.*, relative to the target; never an ancestor's shared config. */
   configFile: string | null;
-  /** From next.config's `pageExtensions` when it is a literal array, else Next.js's default. */
+  /** The effective next.config.* when it lives in an ancestor of the app, read-only for this app. */
+  inheritedConfigFile?: string | null;
+  /** Known extensions, or the provisional inner literal/Next defaults when wrapped or unreadable. */
   pageExtensions: string[];
+  pageExtensionsUnknown: UnknownFact | null;
+  /** The default pageExtensions assumed because a config wrapper's package isn't installed to read. */
+  pageExtensionsAssumed?: UnknownFact | null;
 }
 
 export interface NextOptions {
@@ -41,7 +50,29 @@ export interface NextOptions {
   checkVersion?: boolean;
 }
 
-const CONFIG_NAMES = ["next.config.ts", "next.config.mts", "next.config.mjs", "next.config.js", "next.config.cjs"];
+export function supportedNextConfig(file: string): boolean {
+  return CONFIG_NAMES.some(name => name === file.split("/").at(-1));
+}
+
+/** The engine's view, bounded by the target. A writer must also check the physical ancestor chain. */
+export function findNextConfig(dir: string): string | null {
+  for (const names of [CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES]) {
+    for (let parent: string | null = dir; parent !== null; parent = parentDir(parent)) {
+      for (const name of names) {
+        const candidate = join(parent, name);
+        if (files.exists(candidate)) return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+/** Re-read the current next.config, without depending on the cached app inventory. */
+export function readPageExtensions(dir: string) {
+  const configFile = findNextConfig(dir);
+  return { configFile, ...(configFile ? pageExtensionsIn(configFile) :
+    { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null }) };
+}
 
 function join(dir: string, path: string): string {
   return dir === "." || dir === "" ? path : `${dir}/${path}`;
@@ -53,15 +84,66 @@ function parentDir(path: string): string | null {
   return i < 0 ? "." : path.slice(0, i);
 }
 
-/** The literal `pageExtensions` array in a config's text, else null. */
-function pageExtensionsIn(text: string): string[] | null {
-  const match = text.match(/pageExtensions\s*:\s*\[([^\]]*)\]/);
-  if (!match) return null;
-  const items = [...match[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
-  return items.length ? items : null;
+/** A literal `pageExtensions` array on the actual config object, not strings elsewhere in the file. */
+function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown" | "pageExtensionsAssumed"> {
+  let assumed: UnknownFact | null = null;
+  let wrapperUnknown: UnknownFact | null = null;
+  const result = (flag: UnknownFact | null, extensions = [...DEFAULT_PAGE_EXTENSIONS]) =>
+    ({ pageExtensions: extensions, pageExtensionsUnknown: flag, pageExtensionsAssumed: flag ? null : assumed });
+  if (!supportedNextConfig(file)) return result(unknownFact(file, 1, "Next.js does not support this next.config extension"));
+  const root = parseFile(file).root();
+  const requireProof = configRequire(root);
+  const scopeProblem = configScopeProblem(root, requireProof);
+  if (scopeProblem) return result(unknownFact(file, scopeProblem.node.range().start.line + 1,
+    `cannot prove pageExtensions: ${scopeProblem.why}`));
+  const config = readConfig(root, file);
+  if (!config) return result(unknownFact(file, 1, "cannot determine pageExtensions: no single static config object"));
+  const syntax = opaqueConfigSyntax(root);
+  if (syntax) wrapperUnknown = unknownFact(file, syntax.range().start.line + 1,
+    syntax.kind() === "computed_property_name" ? "spread or computed option may set pageExtensions"
+      : "cannot prove pageExtensions: the config contains an escaped name or unreadable syntax");
+  // A plugin the config is wrapped in runs last: one whose code can set pageExtensions decides them.
+  const line = config.node.range().start.line + 1;
+  let allReadOnly = config.wrappers.length > 0;
+  for (const wrapper of config.wrappers) {
+    const found = wrapperPageExtensions(root, file, wrapper);
+    if (found.sets) {
+      wrapperUnknown ??= unknownFact(file, line, found.why);
+      break;
+    }
+    if (!found.readOnly) allReadOnly = false;
+    if (found.uninstalled && !assumed) assumed = unknownFact(file, line, `${wrapper} (from ${found.uninstalled}, not installed, or a symlink the migration doesn't follow) wasn't read`);
+  }
+  const option = configOptionOf(config, "pageExtensions");
+  const members = configMembers(config.node);
+  const opaque = members.find(node => {
+    const key = node.kind() === "shorthand_property_identifier" ? node : node.field("key") ?? node.field("name");
+    // An imported config whose keys are known (under every condition) can't set pageExtensions unless it names it.
+    return node.kind() === "spread_element" ? spreadKeys(node)?.has("pageExtensions") !== false : propertyName(key) === null;
+  });
+  if (opaque && !wrapperUnknown) wrapperUnknown = unknownFact(file, opaque.range().start.line + 1, "spread or computed option may set pageExtensions");
+  if (option && (!Array.isArray(option.value) || !option.value.length || !option.value.every((ext) => typeof ext === "string" && ext.length > 0))) {
+    return result(wrapperUnknown ?? unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
+  }
+  if ((!config.wrappers.length || allReadOnly) && !wrapperUnknown) {
+    const unproved = configProofProblem(root, undefined, requireProof, allReadOnly);
+    if (unproved) wrapperUnknown = unknownFact(file, unproved.range().start.line + 1,
+      "cannot prove pageExtensions: an unproved statement, expression or config reference may change them");
+  }
+  // Preserve explicitly named routes (such as MDX) as provisional inventory. This does not
+  // prove what the wrapper handed to Next. Convention readers must still use the stricter rule.
+  return result(wrapperUnknown, option ? option.value as string[] : undefined);
 }
 
 const appCache = new Map<string, NextApp | null>();
+
+/**
+ * Forget the apps read so far, so the next read sees the target as it is now: after an install, a
+ * next.config plugin that wasn't installed (pageExtensionsAssumed) can be read.
+ */
+export function forgetApps(): void {
+  appCache.clear();
+}
 
 /**
  * The Next.js app whose package directory is `dir`, or null when its
@@ -82,7 +164,8 @@ export function appAt(dir: string): NextApp | null {
       }
     })();
     const version = installed ?? decl.minVersion() ?? semver.coerce(decl.range) ?? "";
-    const configFile = CONFIG_NAMES.map((n) => join(dir, n)).find((p) => files.exists(p)) ?? null;
+    const { configFile: effectiveConfig, ...extensions } = readPageExtensions(dir);
+    const inheritedConfigFile = effectiveConfig && parentDir(effectiveConfig) !== dir ? effectiveConfig : null;
     const routerDir = (name: string) =>
       [join(dir, name), join(dir, `src/${name}`)].find((p) => files.exists(p)) ?? null;
     app = {
@@ -93,8 +176,9 @@ export function appAt(dir: string): NextApp | null {
       version,
       appDir: routerDir("app"),
       pagesDir: routerDir("pages"),
-      configFile,
-      pageExtensions: (configFile && pageExtensionsIn(files.read(configFile))) || [...DEFAULT_PAGE_EXTENSIONS],
+      configFile: inheritedConfigFile ? null : effectiveConfig,
+      ...(inheritedConfigFile ? { inheritedConfigFile } : {}),
+      ...extensions,
     };
   }
   appCache.set(dir, app);

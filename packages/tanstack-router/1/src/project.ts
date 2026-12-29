@@ -1,14 +1,7 @@
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { parse, type SgNode } from "codemod/ast-grep";
-
-/** The router packages, one per UI library. */
-export const ADAPTERS = {
-  react: "@tanstack/react-router",
-  solid: "@tanstack/solid-router",
-  vue: "@tanstack/vue-router",
-} as const;
-export type Adapter = keyof typeof ADAPTERS;
+import type { RouterAdapter } from "./adapter.ts";
 
 /** This model is TanStack Router 1. */
 const MAJOR = 1;
@@ -42,8 +35,9 @@ export interface RouterConfig {
 export interface Project {
   /** The package's directory, relative to the target (`.` for the root). */
   dir: string;
-  adapter: Adapter;
-  /** The adapter package, e.g. `@tanstack/react-router`. */
+  /** The adapter the package declares: its UI library's build of the router. */
+  adapter: RouterAdapter;
+  /** The adapter's package, which the app imports the router's API from. */
   packageName: string;
   major: number;
   config: RouterConfig;
@@ -58,6 +52,8 @@ export interface Project {
 }
 
 export interface ProjectOptions {
+  /** The adapters to look for, from the adapter models: a package that declares one of their packages is a project. */
+  adapters: readonly RouterAdapter[];
   /** `false` reads a package whatever major its manifest declares (a migration writing into files whose manifest still names another major). */
   checkVersion?: boolean;
   /** Generator options to use instead of tsr.config.json or the bundler's (TanStack Start passes its own). */
@@ -86,9 +82,10 @@ export function joinPath(dir: string, path: string): string {
   return out.join("/");
 }
 
-function detectAdapter(pkg: ReturnType<ReturnType<typeof dependencies>["packageOf"]>, checkVersion: boolean) {
+function detectAdapter(pkg: ReturnType<ReturnType<typeof dependencies>["packageOf"]>, adapters: readonly RouterAdapter[], checkVersion: boolean) {
   if (!pkg) return null;
-  for (const [adapter, name] of Object.entries(ADAPTERS) as [Adapter, string][]) {
+  for (const adapter of adapters) {
+    const name = adapter.packageName;
     const decl = pkg.declaration(name);
     if (!decl) continue;
     const found = decl.installed()?.version ?? decl.minVersion() ?? "";
@@ -237,7 +234,7 @@ function configFor(dir: string, override: ProjectOptions["config"]) {
 export function findProjectsIn(options: ProjectOptions): Project[] {
   const out: Project[] = [];
   for (const pkg of dependencies().packages({ all: true })) {
-    const found = detectAdapter(pkg, options.checkVersion !== false);
+    const found = detectAdapter(pkg, options.adapters, options.checkVersion !== false);
     if (!found) continue;
     const { config, source, bundler, unreadable } = configFor(pkg.dir, options.config);
     out.push({ dir: pkg.dir, ...found, config, configSource: source, bundlerOptions: bundler, unreadableOptions: unreadable });

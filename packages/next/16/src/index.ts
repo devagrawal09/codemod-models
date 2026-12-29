@@ -1,21 +1,27 @@
 import type { SgNode } from "codemod/ast-grep";
 import * as appRouter from "./app-router.ts";
 import * as config from "./config.ts";
-import { leftInImage, nextImage } from "./docker.ts";
+import { leftInImage, getNextImage } from "./docker.ts";
 import * as edits from "./edits.ts";
-import { NEXT_SERVER_EXTERNALS } from "./externals.ts";
+import { NEXT_SERVER_EXTERNALS, NEXT_SERVER_FILE_ASSETS } from "./externals.ts";
+import { getPagesApiRoutes } from "./pages-api.ts";
 import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
 import * as read from "./read.ts";
 import { security } from "./security.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
-export type { AppRouterApp, AppRouterFile, ImageFile, MetadataFile, ServerActionExport } from "./app-router.ts";
-export type { Flag, InlinedRead } from "./assets.ts";
+export type { AppRouterApp, AppRouterFile, ConventionFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
+export type { Flag, InlinedRead, RuntimeAssetRead } from "./assets.ts";
+export { getWorkspaceDependencyDirs } from "./assets.ts";
+export { FORBIDDEN_RUNTIME_PATH } from "./runtime-path-policy.ts";
+export { getRootLockfiles } from "./boundary-lockfiles.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
+export { unreadSentryWrapper } from "./config.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
 export type { RouteModule } from "./route-module.ts";
+export type { PagesApiRoute } from "./pages-api.ts";
 export type { Change } from "./edits.ts";
 export type { Router, Segment, SegmentKind, RouteFileKind, AppFileKind, PagesFileKind } from "./paths.ts";
 export type { BoundaryKind, NextApp, NextOptions } from "./project.ts";
@@ -35,8 +41,10 @@ export type {
   SegmentConfigKey,
   ServerAction,
 } from "./read.ts";
-export type { NextImport } from "./syntax.ts";
-export { MAJOR } from "./project.ts";
+export type { NextImport, NextImportResolution } from "./syntax.ts";
+export { accessedProperty, identifierName, propertyName, stringValue } from "./syntax.ts";
+export type { UnknownFact } from "./facts.ts";
+export { MAJOR, readPageExtensions } from "./project.ts";
 export { appPathForPagesFile, movedHref, parseSegment, routeForHref, routeMatches, urlPath } from "./paths.ts";
 
 const OPTION_KEYS = new Set(["checkVersion"]);
@@ -66,31 +74,38 @@ export function next(options: project.NextOptions = {}) {
     appOf: (node: SgNode | string) => project.appOf(path(node), o),
     /** Every Next.js 16 app in the target (every app, with `checkVersion: false`). */
     findApps: () => project.findApps(o),
+    /** Forget the apps read so far (an install changed node_modules): the next read re-reads next.config's plugins. */
+    forgetApps: project.forgetApps,
 
     /** The app router app at `dir`, else the target's only one; an app whose version can't be read counts. */
-    appRouterApp: appRouter.appRouterApp,
-    appRouterFiles: appRouter.appRouterFiles,
-    documentLayouts: appRouter.documentLayouts,
-    routeModules: appRouter.routeModules,
-    parallelSlots: appRouter.parallelSlots,
-    metadataFiles: appRouter.metadataFiles,
-    imageFiles: appRouter.imageFiles,
-    sourceFiles: appRouter.sourceFiles,
-    directiveOf: appRouter.directiveOf,
-    serverActionExports: appRouter.serverActionExports,
-    proxyFile: appRouter.proxyFile,
-    isInstrumentationFile: appRouter.isInstrumentationFile,
-    nextConfig: appRouter.nextConfig,
-    packagesImportingNext: appRouter.packagesImportingNext,
-    postcssTailwind: appRouter.postcssTailwind,
-    fonts: appRouter.fonts,
-    tracedAssetReads: appRouter.tracedAssetReads,
+    getAppRouterApp: appRouter.getAppRouterApp,
+    getAppRouterApps: appRouter.getAppRouterApps,
+    getAppRouterFiles: appRouter.getAppRouterFiles,
+    getDocumentLayouts: appRouter.getDocumentLayouts,
+    getRouteModules: appRouter.getRouteModules,
+    getRouteModuleInventory: appRouter.getRouteModuleInventory,
+    getParallelSlots: appRouter.getParallelSlots,
+    getMetadataFiles: appRouter.getMetadataFiles,
+    getImageFiles: appRouter.getImageFiles,
+    getSourceFiles: appRouter.getSourceFiles,
+    usesEsModules: appRouter.usesEsModules,
+    getProxyFile: appRouter.getProxyFile,
+    getProxyModule: appRouter.getProxyModule,
+    getInstrumentationFile: appRouter.getInstrumentationFile,
+    getNextConfig: appRouter.getNextConfig,
+    getPackagesImportingNext: appRouter.getPackagesImportingNext,
+    getPostcssTailwind: appRouter.getPostcssTailwind,
+    getFonts: appRouter.getFonts,
+    getTracedAssetReads: appRouter.getTracedAssetReads,
+    /** The pages router's API routes beside the app router: each file's URL, default export, `config` and uses of what only Next.js's server runs. */
+    getPagesApiRoutes,
     /** The packages Next.js keeps out of the server bundle by default. */
-    serverExternalPackages: (): string[] => [...NEXT_SERVER_EXTERNALS],
+    getServerExternalPackages: (): string[] => [...NEXT_SERVER_EXTERNALS],
+    getServerFileAssetPackages: (): string[] => [...NEXT_SERVER_FILE_ASSETS],
     /** The npm packages that are Next.js itself or only work inside its build. */
-    ownPackages: (): string[] => ["next", "eslint-config-next", "@next/eslint-plugin-next", "@lingui/swc-plugin", "@lingui/loader"],
+    getOwnPackages: (): string[] => ["next", "eslint-config-next", "@next/eslint-plugin-next", "@lingui/swc-plugin", "@lingui/loader"],
     /** What a Dockerfile does with one Next.js app: its standalone recipes, as `@codemod-models/docker-1` server recipes. */
-    dockerImage: nextImage,
+    getDockerImage: getNextImage,
     leftInImage,
 
     routeOf: (node: SgNode | string) => read.routeOf(node, o),
@@ -113,9 +128,10 @@ export function next(options: project.NextOptions = {}) {
     findSegmentConfig: read.findSegmentConfig,
     findRequestApis: (node: SgNode) => read.findRequestApis(node, o),
     findNavigations: read.findNavigations,
+    routerModule: read.routerModule,
     /** proxy.ts, else the deprecated middleware.ts. */
     middlewareOf: (node: SgNode | string) => read.middlewareOf(node, o),
-    entryPointRules: () => nextEntryPointRules(o),
+    getEntryPointRules: () => nextEntryPointRules(o),
     /**
      * What the security models need: the inputs of route handlers, server actions and pages, the
      * entry points with the proxy and wrappers before each, and the shape of a hand-written guard.
@@ -130,8 +146,8 @@ export function next(options: project.NextOptions = {}) {
 
     moveRoute: (node: SgNode | string, from: string, to: string) => edits.moveRoute(node, from, to, o),
     movePagesRouteToApp: (node: SgNode) => edits.movePagesRouteToApp(node, o),
-    pagesRouteBlockers: (node: SgNode) => edits.pagesRouteBlockers(node, o),
-    canMovePagesRouteToApp: (node: SgNode) => edits.pagesRouteBlockers(node, o).length === 0,
+    getPagesRouteBlockers: (node: SgNode) => edits.getPagesRouteBlockers(node, o),
+    canMovePagesRouteToApp: (node: SgNode) => edits.getPagesRouteBlockers(node, o).length === 0,
     awaitRequestApis: (node: SgNode) => edits.awaitRequestApis(node, o),
     replaceNextImport: edits.replaceNextImport,
     addDirective: edits.addDirective,

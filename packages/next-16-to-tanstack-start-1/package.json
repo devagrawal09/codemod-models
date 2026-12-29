@@ -1,0 +1,76 @@
+{
+  "name": "@codemod-models/next-16-to-tanstack-start-1",
+  "version": "0.1.2",
+  "description": "Moves a Next.js 16 app router app to TanStack Start (Router + Query), with no AI step. workflow.ts sequences the migration stages; the Next.js, TanStack Router, TanStack Start (through their React adapters) and Docker models each know their own framework.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": [
+    "workflow.ts",
+    "migration",
+    "jest-setup.ts",
+    "jest-plain-plan.ts",
+    "tsconfig-paths.ts",
+    "sort-imports.ts",
+    "format-written.ts",
+    "stand-ins.generated.ts",
+    "stand-ins",
+    "codemod.yaml",
+    "README.md",
+    "MULTIPLE-DOCUMENTS.md",
+    "GAPS.md",
+    "EXTENDING.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "nextjs",
+    "tanstack-start",
+    "migration"
+  ],
+  "dependencies": {
+    "@codemod-models/docker-1": "*",
+    "@codemod-models/next-16": "*",
+    "@codemod-models/migration-report": "*",
+    "@codemod-models/tanstack-react-router-1": "*",
+    "@codemod-models/tanstack-react-start-1": "*",
+    "@codemod-models/tanstack-router-1": "*",
+    "@codemod-models/tanstack-start-1": "*"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "embed": "node tests/tools/embed-stand-ins.mjs",
+    "stage:registry": "node tests/tools/stage-registry.mjs",
+    "lint:generated": "node tests/tools/lint-generated.mjs",
+    "test": "node tests/tools/embed-stand-ins.mjs --check && node tests/tools/lint-generated.mjs --suite && node -e \"console.log('npm test builds no app: after changing route emission or stand-ins/, run npm run test:built (README, Developing)')\"",
+    "test:built": "node tests/tools/streaming-parity.mjs && npm run test:stand-ins && npm run test:action-isolation && npm run test:plugin-route-headers && npm run test:combined-types",
+    "test:combined-types": "node tests/tools/combined-typecheck.mjs",
+    "test:plugin-route-headers": "node tests/tools/plugin-route-headers.mjs --dev",
+    "test:action-isolation": "node tests/tools/action-isolation.mjs",
+    "test:built:browser": "node tests/tools/streaming-parity.mjs --browser && npm run test:not-found-head && npm run test:cold-dev",
+    "test:cold-dev": "node tests/tools/cold-dev-reload.mjs",
+    "test:not-found-head": "node tests/tools/not-found-metadata.mjs",
+    "test:stand-ins": "node --test tests/stand-in-inventory.test.ts && node tests/tools/stand-in-runtime.mjs",
+    "test:stand-ins:browser": "node tests/tools/stand-in-runtime.mjs --browser",
+    "typecheck": "tsc -p tsconfig.json",
+    "check-pages": "node --experimental-vm-modules tests/tools/check-pages.mjs",
+    "parity:pages-api": "node tests/tools/pages-api-parity.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@tanstack/start-client-core": "1.170.39",
+    "@total-typescript/ts-reset": "0.6.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-promise": "7.3.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-unicorn": "81.0.2",
+    "jsdom": "^31.0.1",
+    "next": "16.2.0",
+    "prettier": "3.10.3",
+    "srvx": "1.0.8",
+    "start-client-core-typecheck-current": "npm:@tanstack/start-client-core@1.170.40",
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.1"
+  }
+}

@@ -33,7 +33,7 @@ export default async () => {
 ## Install
 
 ```bash
-pnpm add -D codemod   # the peer: codemod >= 2.1 (engine/2.1)
+pnpm add -D codemod   # the peer: codemod >= 2.2.0-0
 ```
 
 Import it as `@codemod-models/next-16`. `src/index.ts` is the entry; the package ships TypeScript.
@@ -44,23 +44,23 @@ Import it as `@codemod-models/next-16`. `src/index.ts` is the entry; the package
 
 | Helper | Gives |
 | --- | --- |
-| `appOf(nodeOrPath)` | `{ dir, manifest, range, major, version, appDir, pagesDir, configFile, pageExtensions }`; throws when the app isn't on 16 |
+| `appOf(nodeOrPath)` | `{ dir, manifest, range, major, version, appDir, pagesDir, configFile, pageExtensions, pageExtensionsUnknown }`; throws when the app isn't on 16 |
 | `findApps()` | Every package whose `next` is on 16 (every one, with `checkVersion: false`) |
 | `routeOf(nodeOrPath)` | `{ router, kind, file, path, segments, params, slot }`, or null |
 | `findRoutes(node?, { kinds })` | Every route file, app router first |
 | `layoutsOf(route)` / `segmentFilesOf(route, "loading")` | The files that wrap a route, root first, through groups |
-| `routeForLink(node, "/blog/x")` | The page or handler an href reaches (static over dynamic over catch-all) |
-| `findNextImports(node)` / `nextImportOf(id)` / `isNextApi(id, module, name)` | `next/*` imports, through aliases and namespaces |
+| `routeForLink(node, "/blog/x")` | The canonical page or handler an href reaches (static over dynamic over catch-all); excludes slots and interceptions |
+| `findNextImports(node)` / `nextImportOf(id)` / `isNextApi(id, module, name)` | `next/*` imports, through aliases and namespaces. `nextImportOf` can return `{ kind: "unknown", file, line, why }` instead of an import or `null`; `isNextApi` is true only for a proven import. |
 | `findServerActions(node)` | `"use server"` module exports and inline actions |
 | `findRouteHandlers(node)` | `GET`/`POST`/… of a `route.ts`, or a pages API route (`method: "*"`) |
 | `findDataFetching(node)` | `getServerSideProps`, `getStaticProps`, `getStaticPaths`, `getInitialProps`, `generateStaticParams` |
 | `findMetadata(node)` / `findSegmentConfig(node)` | `metadata`, `generateMetadata`…; `dynamic`, `revalidate`… with literal values |
 | `findRequestApis(node)` | `cookies()`, `headers()`, `draftMode()`, `connection()`, `params`, `searchParams`, each `access: "awaited" \| "read" \| "passed"` |
-| `findNavigations(node)` | Literal hrefs of `<Link>`, `router.push/replace/prefetch`, `redirect`, `NextResponse.redirect/rewrite` |
+| `findNavigations(node, { flagged? })` / `routerModule(receiver)` | Proven literal navigations; an optional `flagged` array receives unknown router origins for literal `push`/`replace`/`prefetch` calls. `routerModule` returns a module string, `null`, or an unknown fact. |
 | `middlewareOf(nodeOrPath)` | proxy.ts, else the deprecated middleware.ts: the handler, `config.matcher` |
-| `configOf(nodeOrPath)` | next.config's object through wrappers (`withSentryConfig(withMDX()(config))`), variables and config functions |
+| `configOf(nodeOrPath)` | An editable next.config object through wrappers, variables and config functions; requires one unambiguous object. For a nonthrowing inventory use `getNextConfig(app)`. |
 | `findConfigOptions(config)` / `configOptionOf(config, "images.remotePatterns")` / `configRoutesOf(config, "redirects")` | Options by dotted key; literal redirects, rewrites, headers |
-| `entryPointRules()` | Rules for `entryPoints(lang, { rules })`: pages, layouts, handlers, metadata, data, proxy, instrumentation |
+| `getEntryPointRules()` | Rules for `entryPoints(lang, { rules })`: pages, layouts, handlers, metadata, data, proxy, instrumentation |
 
 ```ts
 const n = next();
@@ -72,26 +72,27 @@ n.findRequestApis(root).filter((use) => use.access === "read");
 
 ## Reading one app router app
 
-For a codemod that moves an app off Next.js. Each reader takes the app (`appRouterApp()`) and returns plain facts, so a step can return them and a later step, or another model's writer, can use them. `@codemod-models/next-16-to-tanstack-start-1` is built from these.
+For a codemod that moves an app off Next.js, or audits one. Each reader takes the app (`getAppRouterApp()`) and returns plain facts, so a step can return them and a later step can use them. `@codemod-models/next-16-to-tanstack-start-1` reads the app with these.
 
 | Piece | Gives |
 | --- | --- |
-| `appRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc }`. An app whose version can't be read (a `catalog:` ref outside the target) counts. |
-| `appRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
-| `documentLayouts(app)` | the layouts that render `<html>` |
-| `routeModules()` | a reader of route modules by path: client or server, the component's props, metadata, viewport, HTTP methods; a re-exported component is followed |
-| `parallelSlots(layoutFile)` | the `@slot` folders next to a layout |
-| `metadataFiles(app)`, `imageFiles(app)` | robots, sitemap and manifest files; opengraph-image, twitter-image, icon and apple-icon modules |
-| `sourceFiles(app, { outside? })` | the app's own JS and TS modules |
-| `fonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
-| `directiveOf(root)`, `serverActionExports(root)` | the module directive; a `"use server"` module's exports with their arity |
-| `nextConfig(app)` | next.config's object and the plugins around it |
-| `proxyFile(app)`, `isInstrumentationFile(app, path)` | the request boundary file; whether a path is instrumentation.ts |
-| `tracedAssetReads(app)` | reads of fonts and images that Next.js's build traces and ships with the server |
-| `packagesImportingNext(app, nextPeers?)`, `postcssTailwind(app)` | the app's dependencies that list next as a peer; the Tailwind PostCSS plugin's range |
-| `serverExternalPackages()`, `ownPackages()` | Next.js's default server externals; the npm packages that are Next.js itself |
-| `dockerImage(file, dockerfile, appDir)` | what a Dockerfile (read by `@codemod-models/docker-1`) does with the app: its standalone recipes as `ServerRecipe`s, and the instructions that name Next.js's output or CLI |
-| `leftInImage(image, rewritten)` | what still names Next.js once the recipes were rewritten, with its line in the new file |
+| `getAppRouterApps()` | the directories of the target's app router apps (the ones `getAppRouterApp()` counts), sorted: for a workflow that asks which one to take. |
+| `getAppRouterApp(dir?)` | the app router app at `dir`, else the target's only one: `{ dir, manifest, configFile, appDir, hasSrc, pageExtensionsUnknown }`. If `pageExtensionsUnknown` is set, any route or convention inventory using the default extensions is provisional. An app whose version can't be read (a `catalog:` ref outside the target) counts. Literal config values chosen by a simple environment flag (`process.env.FLAG === "1" ? "a" : "b"`) are proved data; `pageExtensions` still has to be a literal string array. |
+| `getAppRouterFiles(app)` | every file of the app router, with its kind, segments and slot |
+| `getDocumentLayouts(app)` | layouts with a JSX `<html>` opening tag; not a render analysis through imported components |
+| `getRouteModules(app)` | page, layout, boundary and route-handler exports: component props, metadata, viewport, HTTP methods, `generateStaticParams` and segment config. Follows relative named and star re-exports; `unknownExports` flags opaque components, unresolvable exports and unsupported source extensions. |
+| `getParallelSlots(app)` | the `@slot` folders next to each layout, by layout file |
+| `getMetadataFiles(app)`, `getImageFiles(app)` | root robots, sitemap and manifest script modules; opengraph-image, twitter-image, icon and apple-icon script modules. Static image variants and numbered metadata files are not enumerated. |
+| `getSourceFiles(app, { outside? })` | JS and TS modules in the app package (even alongside `src/`), excluding root `public/`, nested packages and conventional build output. Scripts/tests can import Next and are included unless opted out. |
+| `getFonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
+| `getNextConfig(app)` | `null` for absence; `{ kind: "object", file, start, end, wrappers, unknownOptions }` for a single object; `{ kind: "unknown", file, unknownOptions, start: null, end: null }` for unreadable or phase-dependent config. Never choose one branch's edit range. |
+| `getProxyFile(app)`, `getInstrumentationFile(app)`, `usesEsModules(app)` | the request boundary (app-relative) and instrumentation file (target-relative) at the selected router's level; `null` for absence or an unknown fact with target-relative `candidates` if ambiguous. `usesEsModules` reads `"type": "module"`. |
+| `getPagesApiRoutes(app)` | the pages router's API routes (`pages/api/**`, `src/pages/api/**`) beside the app router, sorted by file: each one's URL and segments, its default export (`function`, `callable` such as `withAuth(handler)`, `other`, `none`), its `config` (a literal's value, or `dynamic`) and its uses of what only Next.js's server runs (`res.revalidate()`, preview and draft mode, `res.socket.server`), with lines |
+| `getTracedAssetReads(app)` | statically recognized Node font/image reads and module-relative asset fetches, plus flags for ambiguous reads. This is not Next's complete build trace. |
+| `getPackagesImportingNext(app, nextPeers?)`, `getPostcssTailwind(app)` | the app's non-workspace dependencies that list next as a peer (not a source import analysis); the resolved Tailwind PostCSS range when a literal config enables the plugin, `null` for absence, or an unknown fact when the config or range can't be read. Searches the Turbopack project-level names; not a per-stylesheet scan. |
+| `getServerExternalPackages()`, `getOwnPackages()` | Next.js 16.5.2's default server externals snapshot; Next.js and the build-only dependencies this model recognizes |
+| `getDockerImage(file, dockerfile, appDir)` | what a Dockerfile (read by `@codemod-models/docker-1`) does with the app: its standalone recipes as `ServerRecipe`s, and the instructions that name Next.js's output or CLI |
+| `leftInImage(image, rewritten)` | what still names Next.js once the recipes were rewritten by something else, with its line in the new file |
 
 ## Editing
 
@@ -101,7 +102,7 @@ Edit helpers return changes for `commitChanges()` and commit nothing. They are s
 | --- | --- |
 | `moveRoute(node, from, to)` | Moves a route's files (either router), fixes imports both ways, repoints literal links; dynamic values carry over by name |
 | `movePagesRouteToApp(node)` | `pages/blog/[slug].tsx` → `app/blog/[slug]/page.tsx` with `"use client"`, imports fixed; throws on what the app router doesn't have |
-| `pagesRouteBlockers(node)` / `canMovePagesRouteToApp(node)` | Why a page can't move yet: data functions, `next/router`, `next/head`, `_app`, API routes |
+| `getPagesRouteBlockers(node)` / `canMovePagesRouteToApp(node)` | Why a page can't move yet: data functions, `next/router`, `next/head`, `_app`, API routes |
 | `awaitRequestApis(node)` | `cookies().get()` → `(await cookies()).get()`, `params.id` → `(await params).id`, and makes the function async, as 16 requires; throws in client components and in helpers Next.js doesn't call |
 | `replaceNextImport(node, from, to)` | `useRouter` from `next/router` → `next/navigation`; a rename within one module, with its uses |
 | `setSegmentConfig(node, "dynamic", '"force-static"')` / `addDirective(node, "use client")` | Adds or replaces route config; adds a directive once |
@@ -123,7 +124,7 @@ next().movePagesRouteToApp(root);
 
 ## Tests
 
-49 specs. Each one is a function that runs as a workflow step in the engine/2.1 CLI on an inline app, so a test reads as the codemod it checks:
+Reader and writer tests run as workflow steps in the codemod CLI on inline apps:
 
 ```ts
 test("awaitRequestApis awaits params reads in a page", async () => {
@@ -134,8 +135,20 @@ test("awaitRequestApis awaits params reads in a page", async () => {
 ```
 
 ```bash
-CODEMOD_BINARY=<engine/2.1 build>/codemod node --test "tests/**/*.test.ts"
-pnpm typecheck
+npm test
+npm run typecheck
 ```
 
 GAPS.md lists what jssg would need for this model to do more.
+
+
+### Installed public static MIME contract
+
+`NEXT_PUBLIC_MIME_PROBE` (from `@codemod-models/next-16/public-mime`) is a data-only Node probe for workflow hosts: run
+`node --input-type=module -e "$probe" "$appDepth"` from the selected app directory,
+where `appDepth` is the number of directories back to the physical migration
+root. It prints `next-send-html-js` only when the app-resolved Next 16 package has
+the recognized `serve-static` adapter and the known compiled `send` bundle
+containing `mime@1.6.0` (ignoring only the ncc entry identifier). A version string
+is not proof. It executes neither the installed package nor application code.
+No output means unverified, not that Next and the target default to the same MIME.

@@ -87,29 +87,42 @@ export function parseSegment(raw: string): Segment {
   }
   if ((match = raw.match(/^\[\.\.\.(.+)\]$/))) return { raw, kind: "catchAll", name: match[1] };
   if ((match = raw.match(/^\[(.+)\]$/))) return { raw, kind: "dynamic", name: match[1] };
-  if ((match = raw.match(/^((?:\(\.{1,3}\))+)(.+)$/))) {
+  if ((match = raw.match(/^(\(\.\.\)\(\.\.\)|\(\.{1,3}\))(.+)$/))) {
     return { raw, kind: "intercept", name: match[2] };
   }
   if ((match = raw.match(/^\((.+)\)$/))) return { raw, kind: "group", name: match[1] };
   if (raw.startsWith("@")) return { raw, kind: "slot", name: raw.slice(1) };
   if (raw.startsWith("_")) return { raw, kind: "private", name: raw };
-  return { raw, kind: "static", name: raw };
+  return { raw, kind: "static", name: raw.replace(/^%5F/i, "_") };
+}
+
+/** The segments that actually match the URL, after removing groups and resolving interceptions. */
+function urlSegments(segments: readonly Segment[]): Segment[] {
+  const parts: Segment[] = [];
+  let intercepted = false;
+  for (const segment of segments) {
+    if (segment.kind === "group" || segment.kind === "slot") continue;
+    if (segment.kind === "intercept" && !intercepted) {
+      intercepted = true;
+      const marker = segment.raw.slice(0, -segment.name.length);
+      const levels = marker === "(...)" ? parts.length : marker === "(..)(..)" ? 2 : marker === "(..)" ? 1 : 0;
+      if (parts.length < levels) throw new Error(`Invalid interception route: ${segment.raw} cannot go up ${levels} URL segments`);
+      parts.splice(parts.length - levels, levels);
+      parts.push(parseSegment(segment.name));
+    } else if (segment.kind === "intercept") {
+      parts.push({ raw: segment.raw, kind: "static", name: segment.raw });
+    } else parts.push(segment);
+  }
+  return parts;
 }
 
 /** The URL path segments spell, as Next.js writes it in its docs and route types. */
 export function urlPath(segments: readonly Segment[]): string {
-  const parts: string[] = [];
-  for (const segment of segments) {
-    if (segment.kind === "group" || segment.kind === "slot") continue;
-    if (segment.kind === "intercept") parts.push(parseSegment(segment.name).raw);
-    else parts.push(segment.raw);
-  }
-  return "/" + parts.join("/");
+  return "/" + urlSegments(segments).map((s) => s.kind === "static" ? s.name : s.raw).join("/");
 }
 
 function paramsOf(segments: readonly Segment[]): string[] {
   return segments
-    .map((segment) => (segment.kind === "intercept" ? parseSegment(segment.name) : segment))
     .filter((s) => s.kind === "dynamic" || s.kind === "catchAll" || s.kind === "optionalCatchAll")
     .map((s) => s.name);
 }
@@ -150,7 +163,7 @@ export function appRouteFile(
     routesDir,
     path: urlPath(segments),
     segments,
-    params: paramsOf(segments),
+    params: paramsOf(urlSegments(segments)),
     slot,
   };
 }
@@ -179,7 +192,11 @@ export function pagesRouteFile(
     return { router: "pages", kind, file, routesDir, path, segments: [], params: [], slot: null };
   }
   if (parts.at(-1) === "index") parts.pop();
-  const segments = parts.map(parseSegment);
+  // Pages Router has dynamic routes, but no App Router groups, slots or private folders.
+  const segments = parts.map((raw) => {
+    const segment = parseSegment(raw);
+    return ["dynamic", "catchAll", "optionalCatchAll"].includes(segment.kind) ? segment : { raw, name: raw, kind: "static" as const };
+  });
   return {
     router: "pages",
     kind: segments[0]?.raw === "api" ? "api" : "page",
@@ -209,8 +226,7 @@ export function appPathForPagesFile(route: RouteFile, appDir: string): string | 
 
 /** How specific a route is, for picking the route an href goes to (higher wins). */
 function rank(segments: readonly Segment[]): number[] {
-  return segments
-    .filter((s) => s.kind !== "group" && s.kind !== "slot")
+  return urlSegments(segments)
     .map((s) => (s.kind === "static" ? 3 : s.kind === "dynamic" ? 2 : 1));
 }
 
@@ -218,14 +234,19 @@ function rank(segments: readonly Segment[]): number[] {
 export function routeMatches(route: Pick<RouteFile, "segments">, href: string): boolean {
   const path = href.split(/[?#]/)[0];
   const parts = path.split("/").filter(Boolean);
-  const segments = route.segments.filter((s) => s.kind !== "group" && s.kind !== "slot");
+  const segments = urlSegments(route.segments);
   let i = 0;
-  for (const segment of segments) {
-    const s = segment.kind === "intercept" ? parseSegment(segment.name) : segment;
+  for (const s of segments) {
     if (s.kind === "catchAll") return parts.length > i;
     if (s.kind === "optionalCatchAll") return true;
     if (i >= parts.length) return false;
-    if (s.kind === "static" && decodeURIComponent(parts[i]) !== s.name) return false;
+    if (s.kind === "static") {
+      try {
+        if (decodeURIComponent(parts[i]) !== s.name) return false;
+      } catch {
+        return false;
+      }
+    }
     i++;
   }
   return i === parts.length;

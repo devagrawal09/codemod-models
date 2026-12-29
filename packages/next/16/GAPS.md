@@ -17,7 +17,7 @@ Each entry gives what the model needed, the workaround it uses, and what jssg wo
   - Workaround: one rule per file name and extension, about 90 per app (`src/entries.ts`).
   - jssg needs: brace alternation.
 - **`entryPoints(lang, { rules })` takes one rule set per step.** A model can't call it itself without conflicting with the codemod's call or another model's.
-  - Workaround: `entryPointRules()` returns rules for the caller to merge.
+  - Workaround: `getEntryPointRules()` returns rules for the caller to merge.
   - jssg needs: rules that add up within a step, or rule sets keyed by name.
 - **`EntryPointRule` can't select by directive.** Every export of a `"use server"` module is a server action that the client calls, but such a module can be any file.
   - Workaround: none. `findServerActions` finds them, but `entryPoints` can't count them.
@@ -25,7 +25,7 @@ Each entry gives what the model needed, the workaround it uses, and what jssg wo
 - **A rule that names a kind the grammar lacks throws `` `rule` is not configured correctly ``, naming neither the rule nor the kind.** This happens for JSX kinds in a `typescript` file.
   - Workaround: skip JSX queries for `.ts` files (`findNavigations`).
   - jssg needs: the error names the kind, and an `any:` with an unknown kind skips that branch.
-- **There is no step-scoped cache that callbacks share.** Each `forEachFile` callback is its own isolate, so `appOf()` and `layoutsOf()` re-read package.json, the lockfile and the route list per file. The inventory takes about 50s on a 900-file app (debug build).
+- **There is no step-scoped cache that callbacks share.** Each `forEachFile` callback is its own isolate, so `appOf()` and `layoutsOf()` re-read package.json, the lockfile and the route list per file.
   - Workaround: a per-isolate cache. A codemod can also compute routes in one step and pass them as JSON.
   - jssg needs: a read-only value a step computes once and every callback sees, or `lookup()`-style results for non-node data.
 

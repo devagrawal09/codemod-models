@@ -1,0 +1,11 @@
+{
+  "name": "tanstack-start-server-apis",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemod-models/tanstack-react-start-1": "file:../.."
+  },
+  "devDependencies": {
+    "codemod": ">=2.2.0-0"
+  }
+}

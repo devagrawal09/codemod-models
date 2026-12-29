@@ -1,0 +1,8 @@
+{
+  "builtOn": [
+    "react",
+    "tanstack-react-router",
+    "tanstack-router",
+    "tanstack-start"
+  ]
+}

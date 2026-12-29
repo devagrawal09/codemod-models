@@ -1,0 +1,133 @@
+{
+  "shared": [
+    "Params", "utf8Length", "fingerprint", "FromStep", "FontOptions", "markerPath", "ROOT_PARAMS_MODULE",
+    "relativeImport", "START_SRC", "STAND_INS_DIR",
+    "STAND_IN_TEMPLATES", "TEST_ROUTER_FILE", "inApp", "fromApp", "Written", "relativePath",
+    "parseJsonc", "AppCodeFacts", "isAppJestConfig", "localNames", "specifierStrings",
+    "directiveOf", "NAVIGATION_MODULE", "LINK_MODULE", "fileOf", "FUNCTION_KINDS", "kindIn",
+    "RSC_REQUEST_ENTRY", "normalizePath"
+  ],
+  "model-helpers": [
+    "pathExists", "START_VERSION", "models", "start", "router", "serverFn"
+  ],
+  "inspect": [
+    "PACKAGE_MANAGER_CONFIG", "readIfThere", "installCommands", "LIFECYCLE_SCRIPTS",
+    "managerVersionWhy", "workspaceChildWhy", "MIGRATED_BY", "MARKER_VERSION",
+    "markerText", "Marker", "readMarker", "markerFilesWhy", "ROOT_FILES_THE_MIGRATION_EDITS",
+    "orphanedMigrations", "configChanges", "inventoryAppManifests", "migrationMarkers",
+    "alreadyMigratedMessage", "startOwned", "startFilesTaken", "readProxyFile",
+    "readInstrumentationFile", "readTailwind", "ReadConfig", "readNextConfig", "jsFilesWithJsx",
+    "writtenDirs", "DEFAULT_CONVENTION_EXTENSIONS", "REQUEST_BOUNDARIES", "INSTRUMENTATION",
+    "conventionCandidates", "conventionPrefix", "matchesConvention",
+    "conventionFileToMove", "otherEndingStop", "ConventionApp", "expectedConventions",
+    "checkConventionSources"
+  ],
+  "route-plan": [
+    "ParamSource", "PlannedRoute", "Plan", "RootParamsPlan", "planRootParams",
+    "PlanOptions", "planFileRoutes", "planRoutes", "PageMatch", "MATCH_RANK", "nextFallback",
+    "idSegments", "dirOf", "segmentDir", "spelled", "dirName", "expandOptional", "paramSources",
+    "PagesApiDiagnosticCode", "PagesApiDiagnostic", "PagesApiSegment", "PagesApiPlan",
+    "PagesApiClassification", "TakenRoute", "PAGES_API_CONFIG_KEYS", "PAGES_API_API_KEYS",
+    "takenRoutes", "planPagesApiRoutes", "unsupportedPagesApiConfig", "nextServerOnlyWhy",
+    "pagesApiFolder", "pagesApiFolderOrThrow", "pagesApiPlan", "urlShapes", "hasOutletSuspense"
+  ],
+  "fonts": [
+    "fontsCssFileOf", "fontSlug", "listOf", "GENERIC", "quoteFamily", "localFamily", "familyWords",
+    "genericFallback", "fontParts", "familyOf", "familyNameOf", "GEIST_FILES", "GEIST_FONTS_PREFIX",
+    "geistFontsAlias", "VARIABLE_WEIGHTS", "googleFontsModule", "resolveFrom", "FORMATS",
+    "googleFontsHref", "fontsCss"
+  ],
+  "stand-ins": [
+    "PAGES_API_STAND_IN", "PAGES_API_TYPES", "standInTemplates", "standInText", "standInsNeededBy",
+    "StandInOptions", "standInModules", "standInAliases", "MODULE_MAP", "mappedSpecifier",
+    "ALLOWED_ORIGINS_MODULE"
+  ],
+  "navigation": [
+    "NativeCount", "NavigationReport", "emptyNavigationReport", "addNavigationReport",
+    "NavigationFacts", "pagePaths", "Flow", "BuiltUrl", "builtUrl", "rebound",
+    "RouteTarget", "routeOfUrl", "routeTargetText", "STRING_TYPE", "paramText", "UrlSite", "urlSite",
+    "proven", "PropRoutes", "propRoutes", "propStringType", "within", "settleConstants",
+    "LINK_PROPS_NEXT_ONLY", "LinkSite", "linkSite", "importedFrom", "usesOf", "callOf", "argumentsOf",
+    "floating", "navigateOptions", "HOOK_CALL", "RouterSite", "routerSite", "throwable",
+    "NativeNavigation", "nativeNavigation"
+  ],
+  "module-rewrites": [
+    "rewriteModules", "compatibleTypeImport", "actionFacade", "migrateReactCache",
+    "instrumentationConditionFlags", "migrateWorkerUrls", "ServerActionExport", "parameterCount",
+    "serverActionExports", "moduleEdits"
+  ],
+  "config": [
+    "PLUGIN_NOTES", "DROPPED", "STATIC_EXPORT_GAP", "KEPT_PLUGINS", "KEPT", "allowedOriginsFlag",
+    "hasSyntaxError", "esmOnlyRequires", "decodedKey", "ConfigFacts", "TextEdit", "applyText",
+    "range", "stringIndex", "keyOf", "couldExport", "optionalStaticExport", "MigratedConfig", "MdxFacts", "mdxPluginName",
+    "readMdx", "mdxCompiles", "CONFIG_GLOBALS", "freeNames", "referencedNames", "configDeclarations",
+    "mdxPlugin", "migrateNextConfig", "withoutCommonJsGlobals", "FUNCTION_SCOPES", "BLOCK_SCOPES",
+    "bindingScope", "freeRequireReferences", "FALLBACK_REWRITES_GAP", "fallbackRewriteFlags",
+    "PARAM_HEADER_KEY_GAP", "paramHeaderKeyFlags", "SERVER_PHASE_GAP", "serverPhaseFlags",
+    "commonJsOnlyUses", "boundNames", "CONFIG_FUNCTION_KINDS", "requiresAsImports", "topLevelValue",
+    "importsUsedBy", "KEPT_CONFIG_NAMES", "PURE_PATH_FUNCTIONS", "pureCallees", "sideEffectFree",
+    "dropUnused", "nextAliasLines", "isModuleExports"
+  ],
+  "route-output": [
+    "emitMissingPage", "paramsExpression", "paramSpec", "readsSegments", "nextParamsExpression",
+    "METADATA_BODIES", "STATIC_METADATA_CACHE", "metadataRouteFiles", "imageRouteFiles", "slotFlags",
+    "RouteFacts", "outside", "fileRoutes", "routeModuleFlags", "emitPagesApiRoute", "pagesApiFlags",
+    "EmitContext", "renderHandler", "emitRoute", "Use", "importing", "Imports", "boundaries",
+    "mayBeAsync", "propsAlias", "handlerArgs", "nextProps", "headOptions", "failureView",
+    "deferredView", "emitServerPage", "emitClientPage", "noPageBeforeLoad", "isBeforeLoad",
+    "guardBoundaryHead", "clientImageHead", "emitClientLayout", "emitServerLayout", "emitHandler",
+    "RootParts", "Shell", "RootFonts", "migrateRoot", "nestedRootText", "fontLinks", "Declaration",
+    "topLevelDeclarations", "shellElement", "documentShell", "DOCUMENT_ATTRIBUTES", "DocumentSlice",
+    "documentSlice", "localDeclarationNames", "DOCUMENT_ATTRIBUTES_READER", "droppedNote",
+    "identifiersIn", "rebase", "namedOrDefault", "rscHandlerLoader"
+  ],
+  "tests": [
+    "routerTests", "SCRIPT_FILE", "NOT_A_MODULE", "MODULE_ENDINGS", "NODE_BUILTINS", "TEST_FILE",
+    "mocks", "TestLoads", "modulesTestsLoad", "ROUTER_MODULE", "HOOKS_MODULE",
+    "ROUTER_CONTEXT_IMPORT", "Context", "CONTEXTS", "TEST_CALLBACK", "Unsupported", "TestEdit",
+    "indexer", "unquote", "uiChildren", "named", "unwrap", "checkRouter", "body", "noop",
+    "historyCall", "providerValue", "tagName", "innerUi", "RouterTestMigration", "migrateRouterTest",
+    "convert", "makeAsync"
+  ],
+  "app-code": [
+    "AppCode", "navigationJsxFallback", "staticImagePropertyFlags", "CLIENT_HOOKS",
+    "typeOnlySpecifier", "serverClientHookFlags", "appCode", "dynamicWithoutSsr"
+  ],
+  "build-templates": [
+    "ViteConfigInput", "viteConfigText", "phaseFromViteCommand", "RUNTIME_FILES_PER_DIRECTORY",
+    "RUNTIME_FILES_RAISE_CAP", "runtimeFilesLimit", "runtimeFilesLimitFlags", "runtimeFileReadsText",
+    "SYNTAX_MATCHES", "inlineAssetReadsText", "JSX_IN_JS", "WORKFLOW_ONCE", "pathAliases",
+    "PublicMimeProfile", "staticProxyCallText", "staticProxyEntryText", "staticHeadersEntryText", "proxyPipelineText", "serverEntryText", "NEXT_CONFIG_AT_BUILD",
+    "basePathMiddlewareText", "routerText", "RSC_PROXY", "rscRequestsText", "instrumentationEntryText"
+  ],
+  "build-setup": [
+    "BuildSetup", "BuildFacts", "RouteFileFacts", "IMPORT_SPECIFIERS",
+    "serverFunctionPages", "sharedActionFlags", "buildSetup", "turboOutputs",
+    "checkConventionFilesMoved", "INSTRUMENTATION_ENTRY"
+  ],
+  "test-config": [
+    "typeAndTestSetup", "nextJestOptions", "matchingBrace", "migrateVitestConfig", "migrateTsconfig",
+    "readAppTsconfig"
+  ],
+  "manifests": [
+    "RUNS_FROM_APP_DIR", "dockerLeftovers", "SAME_MAJOR", "versionParts", "atLeast", "CatalogRaise",
+    "workspaceVersions", "DependencySection", "ManifestPlan", "lintUsers", "manifestPlan",
+    "SECTION_OF", "applyManifestPlan", "QUERY_VERSION", "VERSIONS", "NEXT_SCRIPTS", "NEXT_COMMAND",
+    "DROPPED_OPTIONS", "migrateNextCommand", "RUNS_NEXT_CLI", "FLOORS", "olderThan", "majorOf",
+    "migrateScript", "ManifestSections", "startDependencies"
+  ],
+  "write": [
+    "replaceWholeFile"
+  ],
+  "finalize": [
+    "checkConfig", "FORMATTERS",
+    "rootFormatter"
+  ],
+  "run-data": [
+    "navigationSummary", "unknownTestLoads", "migrationHeadline", "sortReport", "FORMATTED_FILE",
+    "FORMATS_CSS"
+  ],
+  "workflow": [
+    "nextToTanStackStart", "preflight", "finalizeMigration", "LIST_PHYSICAL_CONVENTIONS"
+  ]
+}
