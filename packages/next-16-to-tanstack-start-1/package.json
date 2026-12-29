@@ -53,6 +53,7 @@
     "test:cold-dev": "node tests/tools/cold-dev-reload.mjs",
     "test:not-found-head": "node tests/tools/not-found-metadata.mjs",
     "test:scoped-styles": "node tests/tools/scoped-garden-parity.mjs",
+    "test:google-fonts:browser": "node tests/tools/google-font-browser.mjs",
     "test:stand-ins": "node --test tests/stand-in-inventory.test.ts && node tests/tools/stand-in-runtime.mjs",
     "test:stand-ins:browser": "node tests/tools/stand-in-runtime.mjs --browser",
     "typecheck": "tsc -p tsconfig.json",

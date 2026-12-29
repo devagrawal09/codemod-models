@@ -43,7 +43,7 @@ import { createFile, files } from "codemod/files";
 import { parse } from "codemod/ast-grep";
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
-import { fontsCssFileOf, googleFontsHref } from "./fonts.ts";
+import { fontsCssFileOf, googleFontRequests, remoteGeistFonts } from "./fonts.ts";
 import { moduleEdits } from "./module-rewrites.ts";
 import { MODULE_MAP, PAGES_API_STAND_IN, mappedSpecifier } from "./stand-ins.ts";
 import { keyOf, mdxCompiles } from "./config.ts";
@@ -494,6 +494,8 @@ export function fileRoutes(
     ? { from: inventory.config.file, to: inApp(app, "app.config.ts") } : null;
   const rscHandlers: string[] = [];
   const fonts = inventory.fonts as { calls: FontCall[] };
+  const remoteGeist = remoteGeistFonts(fonts.calls);
+  let emitsRemoteGeist = false;
   const facts = (file: string): RouteModuleFacts => {
     const found = inventory.routeModules[file];
     if (!found)
@@ -704,7 +706,10 @@ ${cases}
       const rootFonts = fonts.calls.length
         ? {
             css: relativePath(route.routeFile, fontsCssFileOf(app)),
-            google: googleFontsHref(fonts.calls),
+            google: remoteGeist?.href ?? null,
+            preloads: !plan.multipleDocuments && googleFontRequests(fonts.calls, [route.document ?? route.source]).some(font => font.preload?.length)
+              ? relativeImport(route.routeFile, inApp(app, `${STAND_INS_DIR}/google-font-preloads`))
+              : null,
           }
         : undefined;
       const document = route.document
@@ -733,6 +738,7 @@ ${cases}
         rootSlots.map((slot) => slot.name),
       );
       flags.push(...root.flagged);
+      if (rootFonts?.google && root.routeText.includes(rootFonts.google)) emitsRemoteGeist = true;
       const codeOf = (file: string) =>
         moduleEdits(
           parse({ text: files.read(file), path: file, language: "tsx" }).root(),
@@ -816,6 +822,7 @@ ${cases}
     skipped: [...skipped, ...metadata.skipped, ...images.skipped],
     flagged: [
       ...flags,
+      ...(emitsRemoteGeist ? remoteGeist?.flagged ?? [] : []),
       ...[...unsupportedBoundaries].map(([file, gap]) => ({
         file,
         why: `${gap.why} (affected routes: ${[...gap.routes].sort().join(", ")})`,
@@ -1840,10 +1847,11 @@ interface Shell {
   component?: { local: string; exported: string; statement: SgNode; source: string };
 }
 
-/** next/font's stylesheet for the root route: fonts.css relative to the route file, and the Google Fonts URL. */
+/** Local fonts and any preload module for the root route, plus the legacy Geist browser stylesheet. */
 interface RootFonts {
   css: string;
   google: string | null;
+  preloads: string | null;
 }
 
 /** Only the boundary's direct, title-only metadata export; never evaluate the module. */
@@ -2084,7 +2092,7 @@ ${notFound}import { DEFAULT_VIEWPORT, metadataToHead, routeHead } from ${JSON.st
 import { NavigationError } from ${JSON.stringify(support(route.routeFile, "client-navigation"))};
 import { blockingRouteWork, ${ownSlice ? "documentAttributesWork, " : ""}finishBlockingFlight } from ${JSON.stringify(support(route.routeFile, "route-work"))};
 ${carried.length ? `import { SlotOutlet, startSlots } from ${JSON.stringify(support(route.routeFile, "slots"))};\nimport { slots } from "./-slots";\n` : ""}${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
-${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${fontImports(fonts)}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 const loadRoot = ${serverFn({ method: "GET", handler: `async () => blockingRouteWork(async () => ({\n  layout: await finishBlockingFlight(() => createCompositeComponent((props: { children?: ReactNode }${carried.length ? ` & Record<${carried.map((slot) => JSON.stringify(slot)).join(" | ")}, () => ReactNode>` : ""}) => RootLayout({ children: props.children${carried.map((slot) => `, ${JSON.stringify(slot)}: props[${JSON.stringify(slot)}]()`).join("")} }))),${returned.map((r) => `\n  ${r},`).join("")}\n}))` })};
 ${ownSlice ? `
@@ -2191,7 +2199,7 @@ import { createRootRouteWithContext, HeadContent, Outlet, Scripts${slice ? ", us
 import { NavigationError } from ${JSON.stringify(navigationImport)};
 import { routeHead } from ${JSON.stringify(metadataImport)};
 ${css.map((c) => `import ${c.name} from ${JSON.stringify(`${c.from}?url`)};`).join("\n")}
-${fonts ? `import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n` : ""}${copied.join("\n")}
+${fontImports(fonts)}${copied.join("\n")}
 ${declarationOrder.length ? `\n${declarationOrder.join("\n\n")}\n` : ""}
 // Next.js's root layout is ${route.source}; it renders under this route, without <html> and <body>.
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -2226,6 +2234,12 @@ ${params.length ? `  const { ${params.join(", ")} } = useParams({ strict: false 
 `;
 }
 
+function fontImports(fonts: RootFonts | undefined): string {
+  if (!fonts) return "";
+  const preloads = fonts.preloads ? `import { googleFontPreloads } from ${JSON.stringify(fonts.preloads)};\n` : "";
+  return `${preloads}import nextFonts from ${JSON.stringify(`${fonts.css}?url`)};\n`;
+}
+
 function fontLinks(fonts: RootFonts | undefined): string[] {
   if (!fonts) return [];
   const google = fonts.google
@@ -2235,7 +2249,7 @@ function fontLinks(fonts: RootFonts | undefined): string[] {
         `{ rel: "stylesheet", href: ${JSON.stringify(fonts.google)} }`,
       ]
     : [];
-  return [...google, `{ rel: "stylesheet", href: nextFonts }`];
+  return [...google, ...(fonts.preloads ? ["...googleFontPreloads"] : []), `{ rel: "stylesheet", href: nextFonts }`];
 }
 
 interface Declaration {

@@ -359,7 +359,8 @@ async function migrateNextApp(
   const setup: FromStep<Written & BuildSetup> = await step(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
-        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true, publicMime ?? undefined),
+        tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true, publicMime ?? undefined,
+        plan.multipleDocuments ? null : routes.documentLayout ?? routes.rootLayout),
   );
   if (setup.facts.staticExportLine !== undefined) {
     await step("Reject an unproved static-export deployment before writing", () => {

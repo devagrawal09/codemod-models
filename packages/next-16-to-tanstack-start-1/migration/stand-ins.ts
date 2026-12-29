@@ -104,6 +104,10 @@ export function standInModules(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (!fonts.calls.some(call => call.kind === "google")) {
+    delete all["google-fonts.ts"];
+    delete all["google-font-preloads.ts"];
+  }
   if (!options.styledJsx) {
     delete all["styled-jsx.ts"];
     delete all["styled-jsx-env.d.ts"];

@@ -42,6 +42,8 @@ interface ViteConfigInput {
   traceRoutes?: readonly string[];
   /** More resolve.alias entries (fonts.css's geist font files) and the imports they need. */
   extraAliases?: { imports: string[]; lines: string[] }[];
+  /** Stylesheets the build downloads for next/font/google. */
+  googleFonts?: readonly { family: string; url: string; preload?: string[] }[];
   /** Packages the old framework kept out of the server bundle by default. */
   serverExternals: readonly string[];
   serverFileAssetPackages: readonly string[];
@@ -63,6 +65,7 @@ export function viteConfigText({
   workspaceDepth = 0,
   traceRoutes = [],
   extraAliases = [],
+  googleFonts = [],
   serverExternals,
   serverFileAssetPackages,
   nextPeers,
@@ -116,6 +119,7 @@ export function viteConfigText({
     'import { appEnv } from "./src/start/app-env";',
     ...(facts.styledJsx ? ['import { styledJsx } from "./src/start/styled-jsx";'] : []),
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
+    ...(googleFonts.length ? ['import { googleFonts } from "./src/start/google-fonts";'] : []),
     'import { actionReferenceEnvironments, basePathDev, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
     'import { serverFunctionPages } from "./src/start/server-function-pages";',
@@ -124,6 +128,7 @@ export function viteConfigText({
     'import { nextConfigAtBuild } from "./src/start/next-config-at-build";',
   ];
   const plugins = [
+    ...(googleFonts.length ? [`googleFonts(${JSON.stringify(googleFonts)})`] : []),
     "forwardedHeadersDev()",
     // Refuse public-file aliases before forwarding any outside-mount request to Nitro.
     facts.proxyAssets ? "staticProxyDev(basePath)" : "staticHeadersDev(basePath)",

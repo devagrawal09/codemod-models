@@ -27,6 +27,8 @@ export const infrastructure = {
   "flight-rows.ts": ["rsc", "checkFlightRows"],
   "forwarded-headers.ts": ["config/nitro", "fillForwardedHeaders"],
   "forwarded-headers-nitro.ts": ["nitro", "default"],
+  "google-font-preloads.ts": ["config", "googleFontPreloads"],
+  "google-fonts.ts": ["config", "googleFonts"],
   "html-navigation.ts": ["ssr", "streamWithNavigation"],
   "page-redirect-headers.ts": ["ssr", "defaultPageRedirectType"],
   "instrumentation-startup.ts": ["nitro", "instrumentationStartup"],

@@ -52,7 +52,7 @@ import type { AppCode } from "./app-code.ts";
 import { MODULE_MAP, standInAliases } from "./stand-ins.ts";
 import { dependencies } from "codemod/deps";
 import { outputIgnores } from "./ignore-files.ts";
-import { geistFontsAlias } from "./fonts.ts";
+import { fontFallbackMetricsFlags, geistFontsAlias, googleFontRequests, sharedFontFamilies } from "./fonts.ts";
 import { replace } from "codemod/ast-edit";
 
 /** Compare the current conventions to the exact server entry and Nitro plugins about to be written. */
@@ -292,6 +292,7 @@ export function buildSetup(
   fumadocsVite: FumadocsViteEntry = "unverified",
   confirmServerOutput = false,
   mimeProfile?: PublicMimeProfile,
+  preloadFontLayout?: string | null,
 ): Written & BuildSetup {
   const { instrumentationFile } = inventory;
   if (instrumentationFile && /\.tsx?$/.test(instrumentationFile)) {
@@ -468,6 +469,7 @@ export function buildSetup(
         traceRoutes: routeFiles.filter(route => route.kind === "page" || route.kind === "route")
           .map(route => route.path),
         extraAliases: geistFonts ? [geistFontsAlias] : [],
+        googleFonts: googleFontRequests(inventory.fonts.calls as FontScan["calls"], preloadFontLayout ? [preloadFontLayout] : []),
         serverExternals: inventory.serverExternals,
         serverFileAssetPackages: inventory.serverFileAssetPackages,
         nextPeers: inventory.packagesImportingNext,
@@ -545,6 +547,8 @@ export function buildSetup(
       ...(facts.unreadConfig ? [facts.unreadConfig] : []),
       ...(facts.computedTargets ?? []),
       ...(config ? (facts.aliasFlags ?? []).map(flag => ({ file: config.file, ...flag })) : []),
+      ...sharedFontFamilies(inventory.fonts.calls as FontScan["calls"]),
+      ...fontFallbackMetricsFlags(inventory.fonts.calls as FontScan["calls"]),
       ...(config ? (facts.commonJsOnly ?? []).map(({ name, line }) => ({
         file: config.file,
         line,

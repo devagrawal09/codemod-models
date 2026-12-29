@@ -34,8 +34,8 @@
   "fonts": [
     "fontsCssFileOf", "fontSlug", "listOf", "GENERIC", "quoteFamily", "localFamily", "familyWords",
     "genericFallback", "fontParts", "familyOf", "familyNameOf", "GEIST_FILES", "GEIST_FONTS_PREFIX",
-    "geistFontsAlias", "VARIABLE_WEIGHTS", "googleFontsModule", "resolveFrom", "FORMATS",
-    "googleFontsHref", "fontsCss"
+    "geistFontsAlias", "googleFontsModule", "resolveFrom", "FORMATS",
+    "googleFontRequests", "sharedFontFamilies", "fontFallbackMetricsFlags", "remoteGeistFonts", "fontsCss"
   ],
   "stand-ins": [
     "PAGES_API_STAND_IN", "PAGES_API_TYPES", "standInTemplates", "standInText", "standInsNeededBy",
@@ -76,7 +76,7 @@
     "mayBeAsync", "propsAlias", "handlerArgs", "nextProps", "headOptions", "failureView",
     "deferredView", "emitServerPage", "emitClientPage", "noPageBeforeLoad", "isBeforeLoad",
     "guardBoundaryHead", "clientImageHead", "emitClientLayout", "emitServerLayout", "emitHandler",
-    "RootParts", "Shell", "RootFonts", "migrateRoot", "nestedRootText", "fontLinks", "Declaration",
+    "RootParts", "Shell", "RootFonts", "migrateRoot", "nestedRootText", "fontLinks", "fontImports", "Declaration",
     "topLevelDeclarations", "shellElement", "documentShell", "DOCUMENT_ATTRIBUTES", "DocumentSlice",
     "documentSlice", "localDeclarationNames", "DOCUMENT_ATTRIBUTES_READER", "droppedNote",
     "identifiersIn", "rebase", "namedOrDefault", "rscHandlerLoader"

@@ -85,7 +85,8 @@ For a codemod that moves an app off Next.js, or audits one. Each reader takes th
 | `getParallelSlots(app)` | the `@slot` folders next to each layout, by layout file |
 | `getMetadataFiles(app)`, `getImageFiles(app)` | root robots, sitemap and manifest script modules; opengraph-image, twitter-image, icon and apple-icon script modules. Static image variants and numbered metadata files are not enumerated. |
 | `getSourceFiles(app, { outside? })` | JS and TS modules in the app package (even alongside `src/`), excluding root `public/`, nested packages and conventional build output. Scripts/tests can import Next and are included unless opted out. |
-| `getFonts(app, sources)` | the `next/font` and `geist/font` calls of the app and of the workspace packages it uses, with their options and the local files that exist |
+| `getFonts(app, sources)` | the `next/font` and `geist/font` calls of the app and the workspace packages it uses, with file/line, options, existing local files and sites where the Google options can't be represented |
+| `googleFontUrl(family, options?)` | Next's Google CSS stylesheet request for supported literal options and known variable axes, or `null` for an unproved request |
 | `getStyledJsxCompiler(app)` | Next compiler selection and the effective literal SWC `useLightningcss` setting, or Babel, disabled, or unknown with a reason. Styled JSX syntax itself is read by the styled-jsx model. |
 | `getStyleSources(app, outside)` | app and reachable workspace JS/TS sources, plus MDX for diagnostics |
 | `getNextConfig(app)` | `null` for absence; `{ kind: "object", file, start, end, wrappers, unknownOptions }` for a single object; `{ kind: "unknown", file, unknownOptions, start: null, end: null }` for unreadable or phase-dependent config. Never choose one branch's edit range. |

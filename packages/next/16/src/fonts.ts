@@ -2,6 +2,7 @@ import { parse, type SgNode } from "codemod/ast-grep";
 import { files } from "codemod/files";
 
 import type { Flag } from "./assets.ts";
+import { googleFontOptionsProblem, googleFontUrl } from "./google-fonts.ts";
 import { findNextImports } from "./syntax.ts";
 
 export interface FontFile {
@@ -31,6 +32,7 @@ export interface FontOptions {
 /** One font the app loads: a next/font/google or next/font/local call, or a geist/font import. */
 export interface FontCall {
   file: string;
+  line: number;
   /** The family the loader names; null for a local font, which has only its files. */
   family: string | null;
   /** The call's options as written. */
@@ -38,7 +40,7 @@ export interface FontCall {
   /** A local font's files that exist, each with the weight and style its face declares, as paths relative to `file`. */
   sources?: FontFile[];
   /** "geist": the geist package's own font files, which fonts.css serves from the package. */
-  kind: "google" | "local" | "geist";
+  kind: "google" | "local" | "geist" | "geist-fallback";
 }
 
 /**
@@ -79,7 +81,7 @@ function literal(node: SgNode): unknown {
       return values.includes(undefined) ? undefined : values;
     }
     case "object": {
-      const out: Record<string, unknown> = {};
+      const out: Record<string, unknown> = Object.create(null);
       const members = node.children().filter((c) => c.isNamed() && c.kind() !== "comment");
       if (members.some((m) => m.kind() !== "pair")) return undefined;
       for (const pair of members) {
@@ -131,10 +133,8 @@ export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?
         }
       } else if (source === "geist/font/sans" || source === "geist/font/mono") {
         const mono = source.endsWith("mono");
-        if (!geistFiles) {
-          flagged.push({ file, line: statement.range().start.line + 1, why: "Geist loads from Google Fonts: the app's geist range isn't one whose font files the migration knows (1.x from 1.1), so a Content-Security-Policy has to allow fonts.googleapis.com and fonts.gstatic.com" });
-        }
-        calls.push({ file, family: mono ? "Geist Mono" : "Geist", options: { variable: mono ? "--font-geist-mono" : "--font-geist-sans" }, kind: geistFiles ? "geist" : "google" });
+        calls.push({ file, line: statement.range().start.line + 1, family: mono ? "Geist Mono" : "Geist",
+          options: { variable: mono ? "--font-geist-mono" : "--font-geist-sans" }, kind: geistFiles ? "geist" : "geist-fallback" });
       }
     }
     if (!loaders.size) continue;
@@ -161,10 +161,15 @@ export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?
       if (loader.kind === "local") {
         const { sources, problems } = localSources(file, fontOptions);
         for (const why of problems) flagged.push({ file, line, why });
-        calls.push({ file, family: null, options: fontOptions, sources, kind: "local" });
+        calls.push({ file, line, family: null, options: fontOptions, sources, kind: "local" });
         continue;
       }
-      calls.push({ file, family: loader.family, options: fontOptions, kind: loader.kind });
+      const problem = googleFontOptionsProblem(options as Record<string, unknown>);
+      if (problem || !googleFontUrl(loader.family!, fontOptions)) {
+        flagged.push({ file, line, why: `${loader.family}: unsupported Google font options (${problem ?? "the model cannot determine the requested weights or axes"}); there is no downloaded face for this call. Use supported literal options or bundle a local font` });
+        continue;
+      }
+      calls.push({ file, line, family: loader.family, options: fontOptions, kind: loader.kind });
     }
   }
   return { calls, googleExports: [...googleExports].sort(), flagged };

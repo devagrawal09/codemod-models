@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { manifest, migrate, outputOf } from "./harness.ts";
+import type { MigrationReport } from "@codemod-models/migration-report";
+import { fixtureApp, manifest, migrate, outputOf, runFixture } from "./harness.ts";
 
 const withGeist = (range: string) => manifest({ dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7", geist: range } });
 
@@ -61,11 +62,66 @@ const own = localFont({ src: "./Code-Book.woff2", variable: "--own", fallback: [
   );
 });
 
-test("the root route loads the app's Google fonts, with the whole weight range of a variable font", async () => {
+test("the build requests the whole Inter weight range and only the app's own resources reach the browser", async () => {
   const out = await migrate({
     "app/layout.tsx": layoutWith(`import { Inter } from "next/font/google";\nconst inter = Inter({ subsets: ["latin"] });`, "className={inter.className}"),
   });
-  assert.ok(out["src/routes/__root.tsx"]!.includes(`{ rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" }`));
+  assert.match(out["vite.config.ts"]!, /googleFonts\(\[.*Inter:wght@100\.\.900&display=swap.*"preload":\["latin"\]/);
+  assert.doesNotMatch(out["src/routes/__root.tsx"]!, /fonts\.(googleapis|gstatic)\.com/);
+  assert.match(out["src/routes/__root.tsx"]!, /\.\.\.googleFontPreloads/);
+  assert.ok(out["src/start/google-fonts.ts"]);
+});
+
+test("Google calls with unproved options get no downloaded face and keep a site warning", async () => {
+  const files = {
+    "app/fonts.ts": `import { Inter } from "next/font/google";
+export const unsupported = Inter({ subsets: ["latin"], axes: ["not-an-axis"], variable: "--unsupported" });
+export const malformed = Inter({ subsets: ["latin"], fallback: "serif", variable: "--malformed" });
+export const guarded = Inter({ subsets: ["latin"], adjustFontFallback: false, variable: "--guarded" });
+export const ordinary = Inter({ subsets: ["latin"], variable: "--ordinary" });`,
+  };
+  const run = await runFixture(fixtureApp(files));
+  assert.equal(run.status, "succeeded");
+  const { flagged, report } = run.output as {
+    flagged: Awaited<ReturnType<typeof outputOf>>["flagged"];
+    report: MigrationReport;
+  };
+  assert.deepEqual(flagged.filter(flag => /unsupported Google font options/.test(flag.why)).map(flag => flag.line), [2, 3]);
+  assert.deepEqual(flagged.filter(flag => /fallback metrics/.test(flag.why)).map(flag => flag.line), [5]);
+  assert.doesNotMatch(run.changes["src/start/next/fonts.css"]!, /--unsupported|--malformed/);
+  assert.match(run.changes["src/start/next/fonts.css"]!, /--guarded|--ordinary/);
+  assert.ok(!report.issues.some(issue => issue.id === "remote-font-delivery"));
+});
+
+test("a still-remote browser font is reported at its own site, not beside a self-hosted call", async () => {
+  const files = {
+    "package.json": withGeist("latest"),
+    "app/layout.tsx": layoutWith(
+      `import { GeistSans } from "geist/font/sans";\nimport { Inter } from "next/font/google";\nconst inter = Inter({ subsets: ["latin"], adjustFontFallback: false });`,
+      "className={[GeistSans.variable, inter.className].join(' ')}",
+    ),
+  };
+  const run = await runFixture(fixtureApp(files));
+  assert.equal(run.status, "succeeded");
+  const { report } = run.output as { report: MigrationReport };
+  const delivery = report.issues.find(issue => issue.id === "remote-font-delivery");
+  assert.equal(delivery?.severity, "changes-behavior");
+  assert.deepEqual(delivery?.locations.map(({ file, line }) => [file, line]), [["app/layout.tsx", 1]]);
+  assert.match(run.changes["src/routes/__root.tsx"]!, /fonts\.googleapis\.com\/css2\?family=Geist:/);
+  assert.doesNotMatch(run.changes["src/routes/__root.tsx"]!, /fonts\.googleapis\.com\/css2\?family=Inter:/);
+});
+
+test("two calls sharing a CSS family are flagged only for different effective font options", async () => {
+  const distinct = (second: string) => outputOf({
+    "app/fonts.ts": `import { Inter } from "next/font/google";
+export const first = Inter({ weight: "400", adjustFontFallback: false, preload: false });
+export const second = Inter({ weight: "400", adjustFontFallback: false, preload: false${second} });`,
+  });
+  for (const second of [', display: "optional"', ', fallback: ["Georgia"]']) {
+    const { flagged } = await distinct(second);
+    assert.deepEqual(flagged.filter(flag => flag.why.includes("loaded with different options")).map(flag => [flag.file, flag.line]), [["app/fonts.ts", 3]]);
+  }
+  assert.deepEqual((await distinct("")).flagged, []);
 });
 
 test("next/font/google imports go to a module with one loader per imported font", async () => {

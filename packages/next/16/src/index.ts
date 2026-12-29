@@ -22,6 +22,7 @@ export { unreadSentryWrapper } from "./config.ts";
 export { turbopackAliasFacts } from "./turbopack-aliases.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
+export { googleFontUrl } from "./google-fonts.ts";
 export type { RouteModule } from "./route-module.ts";
 export type { PagesApiRoute } from "./pages-api.ts";
 export type { Change } from "./edits.ts";

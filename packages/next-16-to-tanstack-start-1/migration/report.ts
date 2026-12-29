@@ -312,6 +312,16 @@ const details = {
     appChange: "A separately prepared original checkout with dependencies present lets the planner inspect currently unresolved imports. The workflow itself performs no pre-write install.",
     verify: "The original and migrated builds and affected tests can verify whether the retained stand-ins preserved behavior.",
   },
+  "remote-font-delivery": {
+    bucket: "verify", severity: "changes-behavior",
+    verify: "Compare fonts and browser requests on both production builds without relaxing the existing content security policy.",
+    appChange: "Bundle authorized local font assets if the application must retain self-hosted delivery.",
+  },
+  "font-fallback-metrics": {
+    bucket: "verify", severity: "changes-behavior",
+    verify: "Compare text metrics and layout while the font is loading, not just after it loads.",
+    appChange: "Supply an adjusted fallback face if text shifts in the migrated app.",
+  },
   "source-review": {
     bucket: "verify", severity: "review",
     verify: "Run the relevant typecheck, build and route or browser comparison.",
@@ -361,6 +371,8 @@ const observed: Record<Kind, string> = {
   "page-extensions-proof": "A config wrapper could not be inspected; default convention extensions were assumed and its full route inventory is not proved.",
   "typescript-paths-proof": "The app's TypeScript config extends could not all be read; inherited aliases are not established.",
   "source-dependencies": "One or more source imports were unresolved, so the plan retained conservative stand-ins.",
+  "remote-font-delivery": "The emitted root route still requests a Google Fonts stylesheet from the browser.",
+  "font-fallback-metrics": "The self-hosted Google font does not carry its Next.js size-adjusted fallback face.",
   "source-review": "A retained source diagnostic needs independent verification.",
   "migration-stopped": "The run stopped and no specific report classification was established.",
 };
@@ -429,6 +441,8 @@ function reportKind(text: string, file = ""): Kind {
   if (/tsconfig extends could not be resolved/.test(text)) return "typescript-paths-proof";
   if (/default pageExtensions were assumed/.test(text)) return "page-extensions-proof";
   if (/what tests load is unknown/.test(text)) return "source-dependencies";
+  if (text.startsWith("Geist loads from Google Fonts:")) return "remote-font-delivery";
+  if (text.includes("adjusted fallback metrics")) return "font-fallback-metrics";
   if (/next\/dist\//.test(text)) return "private-next-import";
   if (/streaming notFound\(\)/.test(text)) return "streaming-not-found";
   if (/styled-jsx|style jsx/i.test(text)) return "styled-jsx";
