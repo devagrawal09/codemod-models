@@ -3,18 +3,81 @@
 
 import { googleFontUrl } from "@codemod-models/next-16";
 import type { Flag, FontCall, AppRouterApp as NextApp } from "@codemod-models/next-16";
+import { files } from "codemod/files";
+import { dependencies } from "codemod/deps";
 import { STAND_INS_DIR, inApp, relativePath } from "./shared.ts";
 import type { FontOptions } from "./shared.ts";
 
 export const fontsCssFileOf = (app: NextApp) =>
   inApp(app, `${STAND_INS_DIR}/next/fonts.css`);
 
-/** How the next/font stand-in names a font's classes and stack (stand-ins/next/font.ts); fonts.css is written from the same rules. */
-const fontSlug = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_|_$/g, "");
+const FONT_NAMESPACE = "next-to-start-font";
+const SOURCE_FILES = "**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs,html,mdx,css,scss,sass,less}";
+const NON_SOURCE_DIR = /(?:^|\/)(?:node_modules|vendor|\.git|\.next|\.output|\.tanstack|\.turbo|dist|coverage)\//;
+const namespaceIn = /\b(next-to-start-font(?:-\d+)?)-(?:class|variable)-/gi;
+
+/**
+ * Reserve any literal use of a font namespace in source, even outside selectors/className.
+ * Scan readable sources under the selected app only. Dynamically assembled classes,
+ * generated CSS and external packages are outside this collision check.
+ */
+export function fontClassNamespace(app: NextApp): string {
+  const reserved = new Set<string>();
+  const reserve = (text: string) => {
+    for (const match of text.matchAll(namespaceIn)) reserved.add(match[1]!.toLowerCase());
+  };
+  const char = (code: number) => code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+  const unescapeCss = (text: string) => text.replace(
+    /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|([^\r\n\f]))/gi,
+    (_, hex: string | undefined, literal: string | undefined) => hex ? char(parseInt(hex, 16)) : literal!,
+  );
+  const prefix = inApp(app, "");
+  // Match the source reader's package boundary, not just the path prefix.
+  const nested = dependencies().packages({ all: true }).map(pkg => pkg.dir)
+    .filter(dir => dir !== app.dir && dir.startsWith(prefix)).map(dir => `${dir}/`);
+  for (const file of files.list(SOURCE_FILES)) {
+    if (!file.startsWith(prefix) || NON_SOURCE_DIR.test(file) || nested.some(dir => file.startsWith(dir))) continue;
+    let text: string;
+    try {
+      text = files.read(file);
+    } catch {
+      // An unrelated binary or unreadable asset with a text suffix isn't a
+      // reason to abort a migration. Never use it as evidence of a match.
+      continue;
+    }
+    reserve(text);
+    if (text.includes("\\")) {
+      reserve(unescapeCss(text));
+      // A string or template can carry a class directly or carry escaped CSS.
+      const unescaped = text.replace(
+        /\\(?:u\{([0-9a-f]+)\}|u([0-9a-f]{4})|x([0-9a-f]{2})|\r?\n|(\\))/gi,
+        (_, codePoint, unit, byte, slash) => slash ?? (codePoint || unit || byte ? char(parseInt(codePoint ?? unit ?? byte, 16)) : ""),
+      );
+      reserve(unescaped);
+      reserve(unescapeCss(unescaped));
+    }
+    if (text.includes("&#")) {
+      reserve(text.replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (_, hex, decimal) =>
+        char(hex ? parseInt(hex, 16) : Number(decimal)),
+      ));
+    }
+  }
+  let namespace = FONT_NAMESPACE;
+  for (let suffix = 2; reserved.has(namespace); suffix++) namespace = `${FONT_NAMESPACE}-${suffix}`;
+  return namespace;
+}
+
+/** Write the same namespace into the runtime and its stylesheet. */
+export function fontStandIn(source: string, namespace: string): string {
+  const declaration = `const FONT_CLASS_NAMESPACE = ${JSON.stringify(FONT_NAMESPACE)};`;
+  if (!source.includes(declaration)) throw new Error("The font stand-in's namespace declaration is missing.");
+  return source.replace(declaration, `const FONT_CLASS_NAMESPACE = ${JSON.stringify(namespace)};`);
+}
+
+// Keep this in step with stand-ins/next/font.ts. The registry package embeds that file as
+// app source, but does not ship it as an importable workflow module.
+const classPart = (text: string) =>
+  text.replace(/[^a-y0-9]/g, (char) => `z${char.charCodeAt(0).toString(16).padStart(4, "0")}`) || "z";
 
 const listOf = (value: string | string[] | undefined) =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
@@ -27,14 +90,26 @@ const quoteFamily = (family: string) =>
     ? family
     : `"${family}"`;
 
-/** The family a next/font/local call declares: its first file's name (Next.js derives one too). */
-function localFamily(options: Pick<FontOptions, "src" | "family">): string {
+/** Keep registrations with different descriptors apart even when they read the same files. */
+function localFamily(options: FontOptions): string {
   if (options.family) return options.family;
+  const explicit = options.declarations?.find(({ prop }) => prop === "font-family");
+  if (explicit) return explicit.value.replace(/['"]/g, "");
   const first =
     typeof options.src === "string"
       ? options.src
       : (options.src?.[0]?.path ?? "local");
-  return `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
+  const name = `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
+  if (!options.declarations?.length && options.adjustFontFallback !== "Times New Roman") return name;
+  const descriptors = JSON.stringify([
+    typeof options.src === "string" ? options.src : options.src?.map(({ path, weight, style }) => [path, weight, style]),
+    options.display ?? "swap", options.weight, options.style, options.adjustFontFallback === "Times New Roman",
+    options.declarations?.length ? options.declarations.map(({ prop, value }) => [prop, value]) : undefined,
+  ]);
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < descriptors.length; i++)
+    hash = ((hash ^ BigInt(descriptors.charCodeAt(i))) * 0x100000001b3n) & 0xffffffffffffffffn;
+  return `${name} ${hash.toString(36)}`;
 }
 
 /** The words of a family name: `nf GeistMono-Variable` is nf, geist, mono, variable. */
@@ -46,7 +121,7 @@ const familyWords = (family: string) =>
     .filter(Boolean);
 
 /**
- * The generic family after a font with no `fallback`, from whole words of its name: "Mono" or
+ * The generic family after a nonlocal font with no `fallback`, from whole words of its name: "Mono" or
  * "Code" (Fira Code, Source Code Pro) is monospace, so "Codemod Sans" isn't; "Serif" (not "Sans
  * Serif") and a few serif families are serif; the rest sans-serif.
  */
@@ -68,32 +143,31 @@ function genericFallback(family: string): string[] {
   return ["system-ui", "sans-serif"];
 }
 
-/** The class names, CSS variable and font-family stack a font call stands for; fonts.css is written from the same. */
-function fontParts(family: string, options: FontOptions = {}) {
+function fontParts(family: string, options: FontOptions, namespace: string, local: boolean) {
   const weights = listOf(options.weight).filter((w) => w !== "variable");
   const styles = listOf(options.style);
-  const key = fontSlug(
-    [
-      family,
-      weights.length === 1 ? weights[0] : "",
-      styles.length === 1 ? styles[0] : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
+  const single = typeof options.src === "string"
+    ? { weight: weights[0], style: styles[0] }
+    : options.src?.length === 1 ? options.src[0] : undefined;
+  const fixed = (value: string | undefined) => value && !value.trim().includes(" ") ? value : undefined;
+  const weight = local ? fixed(single?.weight) : weights.length === 1 ? Number(weights[0]) : undefined;
+  const style = local ? fixed(single?.style) : styles.length === 1 ? styles[0] : undefined;
+  // Preserve Next's unadjusted system face and stack order; we can't compute
+  // font metrics here. Never add a generic to a nested, range-only stack.
+  const localFallback = local && options.adjustFontFallback !== false ? `${family} Fallback` : undefined;
+  const fallback = options.fallback ?? (local ? [] : genericFallback(family));
+  const names = localFallback ? [family, localFallback] : [family];
+  const stack = (local ? [...names.map(name => JSON.stringify(name)), ...fallback] : [...names, ...fallback].map(quoteFamily)).join(", ");
+  const families = [...names, ...fallback];
+  const key = (parts: string[]) => parts.map(classPart).join("-");
   return {
-    family,
-    stack: [
-      quoteFamily(family),
-      ...(options.fallback ?? genericFallback(family)).map(quoteFamily),
-    ].join(", "),
-    className: `__nf_${key}`,
-    variableClass: options.variable
-      ? `__nfv_${fontSlug(`${options.variable} ${family}`)}`
-      : "",
+    stack,
+    className: `${namespace}-class-${key([String(weight || ""), String(style || ""), ...families])}`,
+    variableClass: options.variable ? `${namespace}-variable-${key([String(options.variable), ...families])}` : "",
     variable: options.variable,
-    weight: weights.length === 1 ? Number(weights[0]) : undefined,
-    style: styles.length === 1 ? styles[0] : undefined,
+    localFallback,
+    weight,
+    style,
   };
 }
 
@@ -187,7 +261,7 @@ export function sharedFontFamilies(calls: FontCall[]): Flag[] {
 }
 
 export function fontFallbackMetricsFlags(calls: FontCall[]): Flag[] {
-  return calls.filter(call => call.kind === "google" && call.options.adjustFontFallback !== false).map(call => ({
+  return calls.filter(call => (call.kind === "google" || call.kind === "local" && call.sources?.length) && call.options.adjustFontFallback !== false).map(call => ({
     file: call.file, line: call.line,
     why: `${familyNameOf(call)}: the font is self-hosted, but Next's adjusted fallback metrics (size, ascent and descent) aren't carried over. Check text layout while the font loads`,
   }));
@@ -211,11 +285,11 @@ export function remoteGeistFonts(calls: FontCall[]): { href: string; flagged: Fl
 }
 
 /** fonts.css, at `cssFile` (relative to the target): each call's classes and each local font's faces. */
-export function fontsCss(calls: FontCall[], cssFile: string): string {
+export function fontsCss(calls: FontCall[], cssFile: string, namespace: string): string {
   const rules = new Map<string, string>();
   for (const call of calls) {
     const family = familyNameOf(call);
-    const parts = fontParts(family, call.options);
+    const parts = fontParts(family, call.options, namespace, call.kind === "local");
     if (call.kind === "geist") {
       const face = [
         `  font-family: "${family}";`,
@@ -228,20 +302,33 @@ export function fontsCss(calls: FontCall[], cssFile: string): string {
     }
     if (call.kind === "local") {
       const sources = call.sources ?? [];
-      for (const source of sources) {
+      const descriptors = call.options.declarations ?? [];
+      const customFamily = descriptors.findIndex(({ prop }) => prop === "font-family");
+      for (const [index, source] of sources.entries()) {
         const url = relativePath(cssFile, resolveFrom(call.file, source.path));
         const format = FORMATS[source.path.split(".").at(-1)!.toLowerCase()];
         const face = [
-          `  font-family: "${family}";`,
+          ...descriptors.map(({ prop, value }, i) =>
+            `  ${prop}: ${i === customFamily ? JSON.stringify(family) : value};`),
+          ...(customFamily === -1 ? [`  font-family: ${JSON.stringify(family)};`] : []),
           `  src: url(${JSON.stringify(url)})${format ? ` format("${format}")` : ""};`,
           `  font-display: ${call.options.display ?? "swap"};`,
           ...(source.weight ? [`  font-weight: ${source.weight};`] : []),
           ...(source.style ? [`  font-style: ${source.style};`] : []),
         ];
         rules.set(
-          `face ${family} ${url}`,
+          `face ${index}\n${face.join("\n")}`,
           `@font-face {\n${face.join("\n")}\n}`,
         );
+      }
+      if (parts.localFallback && sources.length) {
+        const systemFont = call.options.adjustFontFallback === "Times New Roman" ? "Times New Roman" : "Arial";
+        rules.set(`fallback ${parts.localFallback} ${systemFont}`, [
+          "@font-face {",
+          `  font-family: ${JSON.stringify(parts.localFallback)};`,
+          `  src: local(${JSON.stringify(systemFont)});`,
+          "}",
+        ].join("\n"));
       }
     }
     const declarations = [

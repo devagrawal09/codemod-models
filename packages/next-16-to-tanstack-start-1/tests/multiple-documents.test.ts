@@ -15,6 +15,19 @@ export default function Home() { return <Link href="/store/highlight?q=1#detail"
 export default function Page() { return <Link href="/">Home</Link>; }`,
 };
 
+test("the emitted manifest is linked above nested and multiple document layouts", async () => {
+  const home = Object.fromEntries(Object.entries(fixture).filter(([file]) => !file.includes("(store)")));
+  for (const app of [home, fixture]) {
+    const run = await runFixture({ ...app, "app/manifest.webmanifest": '{"name":"Gallery"}' });
+    assert.equal(run.status, "succeeded", run.error);
+    assert.match(run.changes["src/routes/__root.tsx"] ?? "", /fileManifest\(undefined, "\/manifest\.webmanifest"\)/);
+  }
+  const unknown = await runFixture({ ...fixture, "app/manifest.ts": "export default function manifest() { return { name: process.env.NAME }; }" });
+  assert.equal(unknown.status, "failed");
+  assert.match(unknown.error ?? "", /manifest.*document/);
+  assert.deepEqual(unknown.changes, {});
+});
+
 test("multiple literal App Router documents are dispatched by matched page id and keep Link document reloads", async () => {
   const run = await runFixture(fixture);
   assert.equal(run.status, "succeeded", run.steps.find(step => step.error)?.error ?? run.error);

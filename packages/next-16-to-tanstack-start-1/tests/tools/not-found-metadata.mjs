@@ -57,8 +57,8 @@ const nextTitles = {
 const startTitles = { ...nextTitles, "/guard/deep/leaf": "Site" };
 // The HTML of a 404, before any script runs, has the layouts' tags on both, for a browser and for a crawler: every
 // title, description, keywords, og:title and robots tag in it is compared. Known difference: a nested
-// not-found.tsx's own metadata export, which Next.js adds to that HTML, isn't read.
-const notFoundFileMetadata = ["/custom/missing", "/custom-parent/inner/missing"];
+// not-found.tsx's non-title-only metadata export, which Next.js adds to that HTML, isn't read.
+const notFoundFileMetadata = ["/custom/missing"];
 // A crawler that can't run scripts gets a different head from Next.js: the layouts' and the
 // not-found.tsx's metadata, not the page's. So does the migrated app, but for the not-found.tsx's.
 const nextCrawlerTitles = {
@@ -249,7 +249,9 @@ try {
       assert.deepEqual(start[path].document, expected, `${path}: the document's head`);
       const { sameDocument, ...navigated } = start[path].navigation;
       const { sameDocument: _, ...nextNavigated } = next[path].navigation;
-      assert.equal(sameDocument, true, `${path}: client navigation`);
+      // Only /nope has no page: Next loads a new document for that link.
+      if (path === "/nope") assert.equal(next[path].navigation.sameDocument, false, `${path}: Next document navigation`);
+      assert.equal(sameDocument, path !== "/nope", `${path}: same document`);
       assert.deepEqual(navigated, expected === next[path].document ? nextNavigated : expected, `${path}: the head after client navigation`);
       // /streamed/missing is a 404 document here and the end of a 200 stream on Next.js (startStatus).
       if (path in startStatus) continue;

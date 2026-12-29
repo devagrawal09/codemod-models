@@ -90,7 +90,12 @@ export function multipleDocuments(inventory: FromStep<NextInventory>, config: st
   if (roots.length !== layouts.length) fail("a document layout was not inventoried");
   if (config || inventory.proxyFile || inventory.proxyFlag || inventory.instrumentationFile || inventory.instrumentationFlag || inventory.pagesApiRoutes.length)
     fail("request policy, Next config, instrumentation, and Pages API cannot be proven for every document");
-  if (inventory.metadataFiles.length || inventory.imageFiles.length || inventory.fonts.calls.length)
+  // A single static app-root manifest is shared, byte-for-byte, by all
+  // documents. A module may depend on the request or choose a different URL.
+  const asset = inventory.metadataFiles[0];
+  if (asset?.name === "manifest" && (!asset.static || asset.unsupported || inventory.metadataFiles.length !== 1))
+    fail(`${asset.file}: a single shared static web manifest cannot be proven for every document`);
+  if ((asset && asset.name !== "manifest") || inventory.imageFiles.length || inventory.fonts.calls.length)
     fail("document-scoped assets cannot be proven");
   if (routeFiles.some(route => !["layout", "page"].includes(route.kind) || route.slot !== null ||
     route.segments.some(segment => !["group", "static", "dynamic"].includes(segment.kind) ||
@@ -111,6 +116,8 @@ export function multipleDocuments(inventory: FromStep<NextInventory>, config: st
     source: route.file, path: route.path, document: ownerOf(route.file),
     segments: route.segments.filter(segment => segment.kind !== "group").map(segment => segment.kind === "dynamic" ? null : segment.name),
   }));
+  if (asset && pages.some(page => page.segments.length === 1 && page.segments[0] === null))
+    fail(`${asset.file}: a dynamic document path overlaps the manifest`);
   if (documents.some((_, index) => !pages.some(page => page.document === index))) fail("a document has no page");
   for (const [i, page] of pages.entries()) {
     if (pages.slice(i + 1).some(other => (other.document !== page.document ||

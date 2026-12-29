@@ -94,3 +94,15 @@ test("only a proven outlet Suspense can defer across a layout without loading.ts
   assert.doesNotMatch(covered, /<Suspense fallback=/);
   assert.match(out["src/routes/sibling/child/index.tsx"]!, /return blockingRouteWork/);
 });
+
+test("a deferred layout streams on first load but client retries cannot reuse a redirect or missing result", async () => {
+  const out = await migrate({
+    "app/loading.tsx": `export default function Loading() { return <p>Waiting</p>; }`,
+    "app/account/layout.tsx": `import { check } from '../check'; export default async function Layout({ children }) { await check(); return <main>{children}</main>; }`,
+    "app/check.ts": `import { redirect } from 'next/navigation'; export function check() { redirect('/login'); }`,
+    "app/account/page.tsx": `export default function Page() { return <p>Account</p>; }`,
+  });
+  const route = out["src/routes/account/route.tsx"]!;
+  assert.match(route, /deferredLayout\(\{ result: loadLayout\(/);
+  assert.match(route, /<Await promise=/);
+});

@@ -1,4 +1,4 @@
-import { redirect, useRouter } from "@tanstack/react-router";
+import { notFound, redirect, useRouter, type NotFoundError } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
 import { NavigationError } from "./client-navigation";
 import DefaultNotFound from "./default-not-found";
@@ -30,12 +30,7 @@ export function DeferredRouteResult({
 
 function DeferredRedirect({ href, to, params }: Extract<RouteTerminal, { kind: "redirect" }>) {
   const router = useRouter();
-  // The server resolved the Next call to href or to + params. Its route key
-  // is dynamic here, so defer validation/interpolation to the live router.
-  const result = useMemo(() => {
-    const options = { ...(href === undefined ? {} : { href }), ...(to === undefined ? {} : { to }), ...(params ? { params: () => params } : {}), replace: true } as unknown as Parameters<typeof redirect>[0];
-    return router.resolveRedirect(redirect(options));
-  }, [href, to, params, router]);
+  const result = useMemo(() => router.resolveRedirect(layoutRedirect({ kind: "redirect", href, to, params })), [href, to, params, router]);
   const location = result.headers.get("Location");
   const content = `0;url=${location}`;
   // Once the HTML shell has gone out, only a meta refresh can redirect a
@@ -46,4 +41,23 @@ function DeferredRedirect({ href, to, params }: Extract<RouteTerminal, { kind: "
   // A client navigation to the intermediate route has already spent a
   // history entry. Replace it, and don't emit a tag that reloads the document.
   return location && !fromDocument ? <NavigationError error={result} /> : null;
+}
+
+function layoutRedirect({ href, to, params }: Extract<RouteTerminal, { kind: "redirect" }>) {
+  // The route key is dynamic here, so defer validation/interpolation to the live router.
+  return redirect({ ...(href === undefined ? {} : { href }), ...(to === undefined ? {} : { to }), ...(params ? { params: () => params } : {}), replace: true } as unknown as Parameters<typeof redirect>[0]);
+}
+
+/** Stream the first document, but never cache a client guard failure as a successful layout. */
+export async function deferredLayout<T extends { result: Promise<{ ok: true } | { ok: false; failure: RouteTerminal }> }>(
+  data: T, routeId: NotFoundError["routeId"],
+): Promise<T> {
+  if (typeof window !== "undefined") {
+    const result = await data.result;
+    if (!result.ok) {
+      if (result.failure.kind === "redirect") throw layoutRedirect(result.failure);
+      if (result.failure.kind === "not-found") throw notFound(routeId === undefined ? {} : { routeId });
+    }
+  }
+  return data;
 }

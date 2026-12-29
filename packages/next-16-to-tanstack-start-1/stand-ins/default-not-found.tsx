@@ -13,8 +13,15 @@ const css =
   "body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}";
 
 export default function DefaultNotFound() {
-  // The browser shows a document's first title, which in Next.js is the layouts' when they have one.
-  const titled = useMatches({ select: (matches) => matches.some(({ meta }) => meta?.some((tag) => tag && "title" in tag && tag.title)) });
+  // Like HeadContent, don't read head tags below the match that presents this
+  // 404: a skipped layout can still have cached metadata on client navigation.
+  const titled = useMatches({ select: (matches) => {
+    for (const match of matches) {
+      if (match.meta?.some((tag) => tag && "title" in tag && tag.title)) return true;
+      if (match._notFound || match.status !== "success") break;
+    }
+    return false;
+  } });
   return (
     <>
       {titled ? null : <title>404: This page could not be found.</title>}

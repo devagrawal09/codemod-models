@@ -2,35 +2,35 @@
 // Written by the Next.js to TanStack Start codemod: route files pass each page's and layout's
 // `metadata` / `generateMetadata()` result through metadataToHead().
 
+import { alternateUrl, applyTitleTemplate, formatDetectionContent, inheritedSocialImageUrl, openGraphUrl, resolveAppleWebApp, resolveSocialDefaults, resolveTwitterCard, robotsContent, selectIcons, specifiedFields, type HeadField, type AppleWebApp, type FormatDetection, type Referrer, type Robots, type SocialFields, type TwitterFields } from "@codemod-models/next-16/metadata-fields";
+
+export type { FileSizeSuffix, ResponseLimit, SizeLimit } from "./size-limits";
+
+declare const NEXT_TO_START_METADATA_TRAILING_SLASH: boolean;
+declare const NEXT_TO_START_METADATA_BASE_PATH: string;
+const slash = typeof NEXT_TO_START_METADATA_TRAILING_SLASH !== "undefined" && NEXT_TO_START_METADATA_TRAILING_SLASH;
+
 type Url = string | URL;
 type IconDescriptor = { url: Url; type?: string; sizes?: string; color?: string; rel?: string; media?: string; fetchPriority?: "high" | "low" | "auto" };
 type Icon = Url | IconDescriptor;
 type Image = Url | { url: Url; width?: number | string; height?: number | string; alt?: string; type?: string };
 type Images = Image | Image[];
 type Alternate = Url | null | undefined | { url: Url; title?: string }[];
-type Robots = string | {
-  index?: boolean;
-  follow?: boolean;
-  noarchive?: boolean;
-  nosnippet?: boolean;
-  noimageindex?: boolean;
-  nocache?: boolean;
-  googleBot?: string | Record<string, unknown>;
-  [key: string]: unknown;
-};
-
 export interface Metadata {
   metadataBase?: URL | null;
   title?: string | null | { default?: string; template?: string; absolute?: string };
   description?: string | null;
   applicationName?: string | null;
+  appleWebApp?: AppleWebApp | null | undefined;
   keywords?: string | string[] | null;
   authors?: { name?: string; url?: Url } | { name?: string; url?: Url }[] | null;
   creator?: string | null;
   publisher?: string | null;
-  robots?: Robots | null;
+  referrer?: Referrer | null | undefined;
+  formatDetection?: FormatDetection | null | undefined;
+  robots?: Robots | null | undefined;
   alternates?: {
-    canonical?: Url | null;
+    canonical?: Url | { url: Url } | null;
     languages?: Record<string, Alternate>;
     media?: Record<string, Alternate>;
     types?: Record<string, Alternate>;
@@ -63,6 +63,12 @@ export interface Metadata {
 
 export type ResolvingMetadata = Promise<Metadata>;
 
+/** Next applies the file convention after the root layout's metadata, before descendants. */
+export function fileManifest(metadata: Metadata | null | undefined, path: string,
+  basePath = typeof NEXT_TO_START_METADATA_BASE_PATH === "string" ? NEXT_TO_START_METADATA_BASE_PATH : ""): Metadata {
+  return { ...metadata, manifest: basePath + path };
+}
+
 export interface Viewport {
   width?: string | number;
   height?: string | number;
@@ -72,7 +78,7 @@ export interface Viewport {
   userScalable?: boolean;
   viewportFit?: "auto" | "contain" | "cover";
   interactiveWidget?: "resizes-visual" | "resizes-content" | "overlays-content";
-  themeColor?: string | { media?: string; color: string } | { media?: string; color: string }[];
+  themeColor?: string | ThemeColor | ThemeColor[] | null;
   colorScheme?: string;
 }
 
@@ -83,6 +89,7 @@ export type { MetadataRoute };
 export type * as Instrumentation from "./instrumentation-types";
 
 type Meta = Record<string, string>;
+type ThemeColor = { media?: string; color: string };
 type Link = Record<string, string>;
 
 function absolute(url: Url | undefined | null, base: URL | null | undefined): string | undefined {
@@ -93,15 +100,14 @@ function absolute(url: Url | undefined | null, base: URL | null | undefined): st
 }
 
 /** alternates.languages, media and types as Next.js renders them: one <link rel="alternate"> per URL, in that order. */
-function alternateLinks(alternates: Metadata["alternates"], base: URL | null | undefined): Link[] {
+function alternateLinks(alternates: Metadata["alternates"], resolve: (url: Url) => string): Link[] {
   const links: Link[] = [];
   const groups = [["hrefLang", alternates?.languages], ["media", alternates?.media], ["type", alternates?.types]] as const;
   for (const [attribute, group] of groups) {
     for (const [key, value] of Object.entries(group ?? {})) {
       const descriptors = Array.isArray(value) ? value : value === null || value === undefined ? [] : [{ url: value }];
       for (const descriptor of descriptors) {
-        const href = absolute(descriptor.url, base);
-        if (href === undefined) continue;
+        const href = resolve(descriptor.url);
         const title: Link = "title" in descriptor && typeof descriptor.title === "string" ? { title: descriptor.title } : {};
         links.push({ rel: "alternate", [attribute]: key, href, ...title });
       }
@@ -115,13 +121,13 @@ function list<T>(value: T | T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [value];
 }
 
-function iconLinks(icons: Metadata["icons"], base: URL | null | undefined): Link[] {
+function iconLinks(icons: Metadata["icons"]): Link[] {
   if (!icons) return [];
   const link = (icon: Icon, rel: string): Link => {
-    if (typeof icon === "string" || icon instanceof URL) return { rel, href: absolute(icon, base) ?? "" };
+    if (typeof icon === "string" || icon instanceof URL) return { rel, href: String(icon) };
     const { url, rel: own, fetchPriority, ...rest } = icon;
     const attributes = Object.fromEntries(Object.entries(rest).filter((entry): entry is [string, string] => entry[1] !== undefined));
-    return { rel: own ?? rel, href: absolute(url, base) ?? "", ...attributes, ...(fetchPriority ? { fetchpriority: fetchPriority } : {}) };
+    return { rel: own ?? rel, href: String(url), ...attributes, ...(fetchPriority ? { fetchpriority: fetchPriority } : {}) };
   };
   if (typeof icons === "string" || icons instanceof URL || Array.isArray(icons) || "url" in icons) return list(icons as Icon | Icon[]).map((icon) => link(icon, "icon"));
   return [
@@ -135,33 +141,116 @@ function iconLinks(icons: Metadata["icons"], base: URL | null | undefined): Link
 function titleOf(title: Metadata["title"]): string | undefined {
   if (!title) return undefined;
   if (typeof title === "string") return title;
-  return title.absolute ?? title.default;
+  return title.absolute || title.default;
 }
 
-function robotsContent(robots: Robots): string {
-  if (typeof robots === "string") return robots;
-  const parts: string[] = [];
-  if (robots.index !== undefined) parts.push(robots.index ? "index" : "noindex");
-  if (robots.follow !== undefined) parts.push(robots.follow ? "follow" : "nofollow");
-  for (const key of ["noarchive", "nosnippet", "noimageindex", "nocache"] as const) {
-    if (robots[key]) parts.push(key);
-  }
-  return parts.join(", ");
-}
+type SocialImageTag = [suffix: string, content: string];
 
-function images(prefix: "og" | "twitter", value: Images | undefined, base: URL | null | undefined): Meta[] {
-  const key = prefix === "og" ? "property" : "name";
-  const out: Meta[] = [];
+function socialImages(value: Images | undefined, base: URL | null | undefined): SocialImageTag[] | undefined {
+  if (value == null) return undefined;
+  const out: SocialImageTag[] = [];
   for (const image of list(value)) {
+    if (!image) continue;
     const url = typeof image === "string" || image instanceof URL ? image : image.url;
-    out.push({ [key]: `${prefix}:image`, content: absolute(url, base) ?? "" });
+    if (!url) continue;
+    out.push(["image", absolute(url, base) ?? ""]);
     if (typeof image === "object" && !(image instanceof URL)) {
-      if (image.width) out.push({ [key]: `${prefix}:image:width`, content: String(image.width) });
-      if (image.height) out.push({ [key]: `${prefix}:image:height`, content: String(image.height) });
-      if (image.alt) out.push({ [key]: `${prefix}:image:alt`, content: image.alt });
+      if (image.width) out.push(["image:width", String(image.width)]);
+      if (image.height) out.push(["image:height", String(image.height)]);
+      if (image.alt) out.push(["image:alt", image.alt]);
     }
   }
   return out;
+}
+
+type OpenGraphSocial = SocialFields<SocialImageTag> & { siteName?: string | undefined; locale?: string | undefined; type?: string | undefined };
+type TwitterSocial = TwitterFields<SocialImageTag> & { site?: string | undefined; creator?: string | undefined };
+
+/** Keep the authored social fields distinct from the provisional per-segment
+ * tags. Missing inherits, null replaces, and {} enables default tags. */
+type SocialSegment = {
+  description?: string | null | undefined;
+  openGraph?: OpenGraphSocial | null | undefined;
+  twitter?: TwitterSocial | null | undefined;
+  openGraphFile?: SocialImageTag[] | undefined;
+  twitterFile?: SocialImageTag[] | undefined;
+  range: [number, number];
+};
+
+function socialSegment(metadata: Metadata, files: FileImages | undefined, start: number): SocialSegment {
+  const { description, openGraph: og, twitter } = metadata;
+  return {
+    description: Object.hasOwn(metadata, "description") ? description ?? null : undefined,
+    openGraph: og ? {
+      title: og.title, description: og.description, images: socialImages(og.images, metadata.metadataBase),
+      siteName: og.siteName, locale: og.locale, type: og.type,
+    } : Object.hasOwn(metadata, "openGraph") ? null : undefined,
+    twitter: twitter ? {
+      title: twitter.title, description: twitter.description, images: socialImages(twitter.images, metadata.metadataBase),
+      card: twitter.card, site: twitter.site, creator: twitter.creator,
+    } : Object.hasOwn(metadata, "twitter") ? null : undefined,
+    openGraphFile: og && Object.hasOwn(og, "images") ? undefined : socialImages(files?.openGraph, metadata.metadataBase),
+    twitterFile: twitter && Object.hasOwn(twitter, "images") ? undefined : socialImages(files?.twitter, metadata.metadataBase),
+    range: [start, start],
+  };
+}
+
+type SocialOwner<Fields> = { owner: number; imageOwner: number; fields: Fields };
+type SocialFamilies = {
+  description?: string | null | undefined;
+  openGraph?: SocialOwner<OpenGraphSocial> | undefined;
+  twitter?: SocialOwner<TwitterSocial> | undefined;
+};
+
+/** Authored keys replace whole families. A file at that or a later segment
+ * only overlays images, retaining already-resolved fields (including card). */
+function mergeSocialSegment(families: SocialFamilies, segment: SocialSegment, i: number): void {
+  if (segment.description !== undefined) families.description = segment.description;
+  if (segment.openGraph !== undefined) families.openGraph = segment.openGraph
+    ? { owner: i, imageOwner: i, fields: segment.openGraph } : undefined;
+  if (segment.twitter !== undefined) families.twitter = segment.twitter
+    ? { owner: i, imageOwner: i, fields: segment.twitter } : undefined;
+  if (segment.openGraphFile) {
+    const previous = families.openGraph;
+    families.openGraph = {
+      owner: previous?.owner ?? i, imageOwner: i,
+      fields: { ...previous?.fields, images: segment.openGraphFile },
+    };
+  }
+  if (segment.twitterFile) {
+    const previous = families.twitter;
+    families.twitter = {
+      owner: previous?.owner ?? i, imageOwner: i,
+      fields: {
+        ...previous?.fields, images: segment.twitterFile,
+        card: resolveTwitterCard(previous?.fields ?? { images: segment.twitterFile }),
+      },
+    };
+  }
+}
+
+function socialTags(
+  families: SocialFamilies,
+  { openGraph: og, twitter }: ReturnType<typeof resolveSocialDefaults<SocialImageTag>>,
+  url?: string,
+): Meta[] {
+  const tags: Meta[] = [];
+  if (og) {
+    const fields = families.openGraph?.fields;
+    for (const [suffix, content] of [
+      ["title", og.title], ["description", og.description], ["url", url],
+      ["site_name", fields?.siteName], ["locale", fields?.locale], ["type", fields?.type],
+      ...(og.images ?? []),
+    ]) if (content) tags.push({ property: `og:${suffix}`, content });
+  }
+  if (twitter) {
+    const fields = families.twitter?.fields;
+    for (const [suffix, content] of [
+      ["card", twitter.card], ["title", twitter.title], ["description", twitter.description],
+      ["site", fields?.site], ["creator", fields?.creator], ...(twitter.images ?? []),
+    ]) if (content) tags.push({ name: `twitter:${suffix}`, content });
+  }
+  return tags;
 }
 
 /** The routes the codemod wrote for a folder's opengraph-image, twitter-image, icon and apple-icon files. */
@@ -170,18 +259,16 @@ export interface FileImages {
   twitter?: Images;
   icon?: Icon | Icon[];
   apple?: Icon | Icon[];
-  favicon?: string;
+  favicon?: string | { url: string; sizes?: string };
 }
 
-/** Like Next.js, a folder's image files win over the images its metadata names. */
+/** Icon conventions are selected separately from social files and favicon. */
 function withFileImages(metadata: Metadata | null | undefined, images: FileImages): Metadata {
   const out: Metadata = { ...metadata };
-  if (images.openGraph) out.openGraph = { ...out.openGraph, images: images.openGraph };
-  if (images.twitter) out.twitter = { card: "summary_large_image", ...out.twitter, images: images.twitter };
   if (images.icon || images.apple) {
-    const icons = out.icons;
-    const named = icons && typeof icons === "object" && !(icons instanceof URL) && !Array.isArray(icons) && !("url" in icons) ? icons : icons ? { icon: icons } : {};
-    out.icons = { ...named, ...(images.icon ? { icon: images.icon } : {}), ...(images.apple ? { apple: images.apple } : {}) };
+    out.icons = selectIcons<NonNullable<Metadata["icons"]>>(out.icons, {
+      ...(images.icon ? { icon: images.icon } : {}), ...(images.apple ? { apple: images.apple } : {}),
+    });
   }
   return out;
 }
@@ -193,9 +280,26 @@ function withFileImages(metadata: Metadata | null | undefined, images: FileImage
  */
 export interface RouteHead {
   meta: Meta[];
+  themeColors?: ThemeColor[];
   links: Link[];
   title?: string;
   titleTemplate?: string;
+  fields?: HeadField[];
+  /** Structured tags precede social, verification, other and viewport tags. */
+  structuredEnd?: number;
+  verificationRange?: [number, number];
+  otherTags?: { range: [number, number]; keys: string[] };
+  /** Ranges distinguish generated links from unrelated rel values and favicon. */
+  iconRange?: [number, number];
+  conventionIcons?: Link[];
+  authoredIcons?: boolean;
+  manifestIndex?: number;
+  metadataBase?: string | null;
+  sameSegmentLayout?: boolean;
+  clearsTitle?: boolean;
+  alternateInputs?: { first: number; values: { input: string; isUrl: boolean }[] };
+  socialUrl?: { input: string; isUrl: boolean };
+  social?: SocialSegment;
 }
 
 /**
@@ -204,7 +308,7 @@ export interface RouteHead {
  * (route-work.ts, guardWithPageHead): Next.js sends a 404's HTML with the layouts' metadata only and shows the
  * page's in the browser, so that one is for the browser.
  */
-function notFoundData(error: unknown): { notFoundHead?: unknown; notFoundPageHead?: unknown; notFoundHeadMerged?: boolean } | undefined {
+function notFoundData(error: unknown): { notFoundHead?: unknown; notFoundPageHead?: unknown; notFoundLayouts?: RouteHead[]; nextToStartUnmatched?: boolean } | undefined {
   if (typeof error !== "object" || error === null || !("isNotFound" in error) || error.isNotFound !== true) return undefined;
   const data = "data" in error ? error.data : undefined;
   return typeof data === "object" && data !== null ? data : undefined;
@@ -220,6 +324,35 @@ function asHead(head: unknown): RouteHead | undefined {
 function loadedHead(loaderData: unknown): RouteHead | undefined {
   const loader = loaderData as { head?: unknown; value?: { head?: unknown }; ok?: boolean } | undefined;
   return asHead(loader?.ok ? loader.value?.head : loader?.head);
+}
+
+/** HeadContent deduplicates by name, not media. Render the nearest declared
+ * list in the document instead, including an empty list that clears a parent. */
+export function documentThemeColors(matches: readonly {
+  loaderData?: unknown; error?: unknown; status?: string; _notFound?: boolean; _assetEnd?: number;
+}[], hydrated = false): ThemeColor[] {
+  // Match Router's HeadContent presentation boundary, not a cached descendant
+  // beyond a pending or failed match. Hydration can supply its own cutoff.
+  let end = matches.length;
+  // A guard can prevent the page loader from running. Its boundary receives
+  // the layout head with the error, and the page's own head after hydration.
+  for (let index = 0; index < end; index++) {
+    const match = matches[index];
+    if (!match) continue;
+    if (match._assetEnd !== undefined) end = Math.min(end, Math.max(index + 1, match._assetEnd));
+    else if (match._notFound || (match.status && match.status !== "success")) end = index + 1;
+    const data = notFoundData(match.error);
+    if (!data || data.nextToStartUnmatched) continue;
+    const page = hydrated ? asHead(data.notFoundPageHead) : undefined;
+    const colors = page?.themeColors ?? asHead(data.notFoundHead)?.themeColors ??
+      data.notFoundLayouts?.slice().reverse().find(layout => layout.themeColors)?.themeColors;
+    if (colors) return colors;
+  }
+  for (let index = end - 1; index >= 0; index--) {
+    const colors = loadedHead(matches[index]?.loaderData)?.themeColors;
+    if (colors) return colors;
+  }
+  return [];
 }
 
 /** `meta` with its title tag set to `title`. Empty is specified, not missing: Next's Metadata renderer omits an empty result. */
@@ -240,9 +373,10 @@ function overlayHead(base: RouteHead, top: RouteHead): RouteHead {
   const meta = [...base.meta.filter((tag) => !replaced.has(key(tag)) && !(topTitle && "title" in tag)), ...top.meta];
   const links = [...base.links, ...top.links];
   const titleTemplate = top.titleTemplate ?? base.titleTemplate;
-  const template = titleTemplate === undefined ? {} : { titleTemplate };
+  const themeColors = top.themeColors ?? base.themeColors;
+  const template = { ...(titleTemplate === undefined ? {} : { titleTemplate }), ...(themeColors ? { themeColors } : {}) };
   if (top.title !== undefined && base.titleTemplate)
-    return { meta: withTitle(meta, base.titleTemplate.replace("%s", top.title)), links, ...template };
+    return { meta: withTitle(meta, applyTitleTemplate(base.titleTemplate, top.title)), links, ...template };
   const title = topTitle ? top.title : base.title;
   return { meta, links, ...(title === undefined ? {} : { title }), ...template };
 }
@@ -279,6 +413,18 @@ function showsPageHead(): boolean {
   return typeof document !== "undefined";
 }
 
+/** Don't let a more specific route's robots policy shadow the 404's noindex.
+ * Keep its other directives (e.g. nosnippet), not a conflicting index/all. */
+function noindexTags(meta: Meta[]): Meta[] {
+  return meta.map(tag => {
+    if (tag["name"]?.toLowerCase() !== "robots") return tag;
+    const directives = (tag["content"] ?? "").split(",").map(value => value.trim()).filter(Boolean);
+    const kept = directives.map(value => /^none$/i.test(value) ? "nofollow" : value)
+      .filter(value => !/^(all|index|noindex)$/i.test(value));
+    return { ...tag, content: ["noindex", ...new Set(kept)].join(", ") };
+  });
+}
+
 const swept = new WeakSet<object>();
 const metaSelector = (tag: Meta) =>
   tag["name"] ? `meta[name="${CSS.escape(tag["name"])}"]` : tag["property"] ? `meta[property="${CSS.escape(tag["property"])}"]` : undefined;
@@ -312,6 +458,137 @@ function dropServerTags(page: Meta[], final: Meta[]): void {
   setTimeout(() => observer.disconnect(), 10_000);
 }
 
+/** Titles in loader data are untemplated. Compose them only when the full
+ * match list is known, so an ancestor can also supply a social default. */
+function resolvedTitle(others: readonly (RouteHead | undefined)[], index: number): string | undefined {
+  for (let i = index; i >= 0; i--) {
+    const head = others[i];
+    if (!head) continue;
+    if (head.clearsTitle) return undefined;
+    if (head.title !== undefined) {
+      const before = head.sameSegmentLayout ? Math.max(0, i - 1) : i;
+      const parent = others.slice(0, before).reverse().find(item => item?.titleTemplate || item?.clearsTitle ||
+        item?.title !== undefined || item?.meta.some(tag => "title" in tag));
+      return applyTitleTemplate(parent?.titleTemplate, head.title) || undefined;
+    }
+    const absolute = head.meta.find(tag => "title" in tag)?.["title"];
+    if (absolute !== undefined) return absolute;
+  }
+  return undefined;
+}
+
+function resolveInheritedImages<T extends SocialFields<SocialImageTag>>(
+  family: SocialOwner<T> | undefined, others: readonly (RouteHead | undefined)[],
+): T | undefined {
+  if (!family) return undefined;
+  const { fields, imageOwner } = family;
+  if (!fields.images?.length || others[imageOwner]?.metadataBase !== undefined) return fields;
+  let base: string | null | undefined;
+  for (let i = imageOwner - 1; i >= 0; i--) {
+    base = others[i]?.metadataBase;
+    if (base !== undefined) break;
+  }
+  if (!base) return fields;
+  return { ...fields, images: fields.images.map<SocialImageTag>(([suffix, content]) =>
+    [suffix, suffix === "image" ? inheritedSocialImageUrl(content, base, URL) : content]) };
+}
+
+/** Each social family comes from its most specific owner, but its defaults
+ * depend on the whole route. Replace only our generated social tag range. */
+function projectSocialTags(head: RouteHead, others: readonly (RouteHead | undefined)[], index: number): Meta[] {
+  const social = head.social;
+  if (!social) return head.meta;
+  const families: SocialFamilies = {};
+  others.forEach((other, i) => {
+    if (other?.social) mergeSocialSegment(families, other.social, i);
+  });
+  const [from, to] = social.range;
+  const shouldRenderOg = index === families.openGraph?.owner;
+  const shouldRenderTwitter = index === (families.twitter?.owner ?? families.openGraph?.owner);
+  let tags: Meta[] = [];
+  if (shouldRenderOg || shouldRenderTwitter) {
+    const resolved = resolveSocialDefaults({
+      title: resolvedTitle(others, others.length - 1),
+      description: families.description,
+    }, resolveInheritedImages(families.openGraph, others), resolveInheritedImages(families.twitter, others));
+    const url = head.meta.slice(from, to).find(tag => tag["property"] === "og:url")?.["content"];
+    tags = socialTags(families, {
+      openGraph: shouldRenderOg ? resolved.openGraph : undefined,
+      twitter: shouldRenderTwitter ? resolved.twitter : undefined,
+    }, url);
+  }
+  return [...head.meta.slice(0, from), ...tags, ...head.meta.slice(to)];
+}
+
+/** Router deduplicates named tags, but can't tell that e.g. robots as a
+ * string clears an inherited Googlebot directive. Project each match against
+ * the already-loaded descendants. Never mutate cached layout loader data. */
+function inheritedHead(head: RouteHead, matches: readonly { loaderData?: unknown; pathname?: string }[], index: number) {
+  if (index < 0) return head;
+  const others = matches.map(match => loadedHead(match.loaderData));
+  others[index] = head;
+  const below = others.slice(index + 1);
+  const replaced = new Set(below.flatMap(child => child?.fields ?? []));
+  const hidden = new Set<string>();
+  for (const key of ["description", "creator", "publisher", "keywords"] as const)
+    if (replaced.has(key)) hidden.add(key);
+  if (replaced.has("applicationName")) hidden.add("application-name");
+  if (replaced.has("authors")) hidden.add("author");
+  if (replaced.has("appleWebApp")) {
+    hidden.add("mobile-web-app-capable");
+    hidden.add("apple-mobile-web-app-title");
+    hidden.add("apple-mobile-web-app-status-bar-style");
+  }
+  if (replaced.has("robots")) { hidden.add("robots"); hidden.add("googlebot"); }
+  if (replaced.has("referrer")) hidden.add("referrer");
+  if (replaced.has("formatDetection")) hidden.add("format-detection");
+  // Next merges metadata.other by key, independently of structured fields.
+  // Social projection changes the length of the middle of the array, so
+  // identify the original custom tags before projecting, not by name alone.
+  const verification = head.verificationRange && replaced.has("verification")
+    ? new Set(head.meta.slice(...head.verificationRange)) : undefined;
+  const custom = head.otherTags && new Set(head.meta.slice(...head.otherTags.range));
+  const replacedKeys = new Set(below.flatMap(child => child?.otherTags?.keys ?? []));
+  const meta = projectSocialTags(head, others, index).filter((tag, i) => {
+    const name = tag["name"] ?? "";
+    if (verification?.has(tag)) return false;
+    if (custom?.has(tag)) return !replacedKeys.has(name);
+    return i >= (head.structuredEnd ?? 0) || !hidden.has(name);
+  });
+  const base = head.metadataBase !== undefined ? head.metadataBase
+    : others.slice(0, index).reverse().find(parent => parent?.metadataBase !== undefined)?.metadataBase;
+  const pathname = matches.at(-1)?.pathname ?? "/";
+  const social = head.socialUrl;
+  if (social) {
+    const at = meta.findIndex(tag => tag["property"] === "og:url");
+    if (at >= 0) meta[at] = { property: "og:url", content: openGraphUrl(social.input, social.isUrl, base, pathname, slash, URL) };
+  }
+  // The last authored icons object (including {}) wins as a unit. Null
+  // restores the nearest file in each category, including files that were
+  // shadowed by an authored object in the same directory. Favicon is separate.
+  const iconOwner = others.map(part => Boolean(part?.fields?.includes("icons"))).lastIndexOf(true);
+  const useFiles = !others[iconOwner]?.authoredIcons;
+  const replacedFiles = new Set(below.flatMap(child => child?.conventionIcons?.map(link => link["rel"]) ?? []));
+  const links = head.links.flatMap((link, i) => {
+    const alternate = head.alternateInputs?.values[i - head.alternateInputs.first];
+    if (alternate) return replaced.has("alternates") ? [] : [{ ...link,
+      href: alternateUrl(alternate.input, alternate.isUrl, base, pathname, slash, URL) }];
+    if (head.iconRange && i >= head.iconRange[0] && i < head.iconRange[1] &&
+        (useFiles || index !== iconOwner)) return [];
+    if (i === head.manifestIndex && replaced.has("manifest")) return [];
+    return replaced.has("appleWebApp") && link["rel"] === "apple-touch-startup-image" ? [] : [link];
+  });
+  if (useFiles && head.conventionIcons) {
+    const selected = head.conventionIcons.filter(link => !replacedFiles.has(link["rel"]));
+    links.splice(head.iconRange?.[0] ?? links.length, 0, ...selected);
+  }
+  const clear = below.some((child, offset) => child?.clearsTitle ||
+    (child?.title === "" && !resolvedTitle(others, index + offset + 1)));
+  const title = clear ? "" : resolvedTitle(others, index);
+  const ownTitle = head.title !== undefined || head.meta.some(tag => "title" in tag);
+  return { ...head, meta: ownTitle ? withTitle(meta, title ?? "") : meta, links };
+}
+
 /**
  * A route's `head` option: its head with the nearest parent's title template applied, as Next.js
  * does (`title: { template: "%s | Site" }` in a layout, `title: "About"` in a page below it).
@@ -319,48 +596,100 @@ function dropServerTags(page: Meta[], final: Meta[]): void {
 export function routeHead(
   head: RouteHead | undefined,
   { matches, match }: {
-    matches: readonly { id: string; loaderData?: unknown }[];
-    match: { id: string; error?: unknown };
+    matches: readonly { id: string; loaderData?: unknown; pathname?: string; status?: string; _notFound?: boolean }[];
+    match: { id: string; error?: unknown; status?: string; _notFound?: boolean };
   },
+  fallback?: { title?: string; defaultNotFound?: boolean },
 ): { meta: Meta[]; links: Link[] } {
   const index = matches.findIndex((m) => m.id === match.id);
+  const isMissing = (entry: typeof match) => entry.status === "notFound" || entry._notFound;
+  const missing = matches.some(isMissing);
+  const browser = showsPageHead();
   // A notFound() shows at this match, the nearest not-found above what threw it: a layout's guard
   // or a page's loader. Next.js shows that 404 with the metadata of every segment down to the page,
   // so the heads of the layouts that did load below this match apply, then the one the 404 carries.
   // The router asks no route below this one for its head.
-  const data = notFoundData(match.error);
+  const signal = notFoundData(match.error);
+  const data = signal?.nextToStartUnmatched ? undefined : signal;
   if (data) {
-    if (!data.notFoundHeadMerged) {
-      const below = index < 0 ? [] : matches.slice(index + 1).flatMap((m) => loadedHead(m.loaderData) ?? []);
-      const layouts = [...below, asHead(data.notFoundHead)].flatMap((part) => part ?? []);
-      // The browser gets this match's error with the document, not what the matches below it
-      // loaded: keep the merged head on the error for the head it computes when it hydrates.
-      if (layouts.length) data.notFoundHead = layouts.reduce(overlayHead);
-      data.notFoundHeadMerged = true;
-    }
+    // The browser receives the boundary error, not the loaded descendants.
+    // Keep segment provenance until projection; an early merge would lose a
+    // relative canonical, explicit null, or the owner of a social family.
+    data.notFoundLayouts ??= index < 0 ? [] : matches.slice(index + 1).flatMap(m => loadedHead(m.loaderData) ?? []);
     // The page's own head is for the browser: the HTML of a 404 has the layouts' on Next.js, for every agent.
-    const own = showsPageHead() ? asHead(data.notFoundPageHead) : undefined;
-    for (const part of [asHead(data.notFoundHead), own])
-      if (part) head = head ? overlayHead(head, part) : part;
+    const page = asHead(data.notFoundPageHead);
+    const own = browser ? page : undefined;
+    // Recreate the missing segments for projection before combining their tags.
+    // Concatenating raw heads would keep the parent's card fields and resolve
+    // relative links against "/" instead of the requested document.
+    const layouts = [head, ...data.notFoundLayouts, asHead(data.notFoundHead)].flatMap(part => part ?? []);
+    const parents = matches.slice(0, Math.max(0, index));
+    const pathname = matches.at(-1)?.pathname ?? "/";
+    const project = (parts: RouteHead[]) => {
+      const chain = [...parents, ...parts.map(part => ({ pathname, loaderData: { head: part } }))];
+      return parts.map((part, offset) => inheritedHead(part, chain, parents.length + offset))
+        .reduce<RouteHead | undefined>((base, part) => base ? overlayHead(base, part) : part, undefined);
+    };
+    head = project(own ? [...layouts, own] : layouts);
+    // React leaves server-only head nodes in place on hydration. Identify
+    // only our own social fields that disappear with the browser's page;
+    // don't sweep a subsequent navigation's tags by property or name.
+    if (!browser && head && page?.social) {
+      const next = project([...layouts, page]);
+      head = { ...head, meta: head.meta.map(tag => {
+        const key = tag["property"] ?? tag["name"];
+        return key && /^(?:og|twitter):/.test(key) && !next?.meta.some(item => (item["property"] ?? item["name"]) === key)
+          ? { ...tag, "data-start-layout-card": "" } : tag;
+      }) };
+    }
     if (own && head && !swept.has(data)) {
       swept.add(data);
-      dropServerTags(own.meta, head.meta);
+      for (const tag of document.head.querySelectorAll('meta[data-start-layout-card=""]:is([property^="og:"],[name^="twitter:"])')) tag.remove();
+      dropServerTags(missing ? noindexTags(own.meta) : own.meta, missing ? noindexTags(head.meta) : head.meta);
     }
   }
-  if (!head) return { meta: [], links: [] };
-  const { meta, links, title } = head;
-  if (title === undefined) return { meta, links };
-  for (let i = (index < 0 ? matches.length : index) - 1; i >= 0; i--) {
-    const template = loadedHead(matches[i]?.loaderData)?.titleTemplate;
-    if (template) return { meta: withTitle(meta, template.replace("%s", title)), links };
+  const resolved = head && (data ? head : inheritedHead(head, matches, index));
+  let meta = resolved?.meta ?? [];
+  const links = resolved?.links ?? [];
+  // The fallback file's title is the server's head. Once hydrated, Next switches
+  // back to the regular segment metadata. The built-in error page is different:
+  // its fixed browser title wins after an explicit notFound(), not a route miss.
+  const fallbackTitle = isMissing(match) && !browser ? fallback?.title : undefined;
+  const title = fallbackTitle ?? ((data || index < 0) ? resolved?.title : undefined);
+  if (title !== undefined) {
+    const template = matches.slice(0, index < 0 ? matches.length : index).reverse()
+      .map(entry => loadedHead(entry.loaderData)?.titleTemplate).find(Boolean);
+    if (template || fallbackTitle !== undefined) meta = withTitle(meta, applyTitleTemplate(template, title));
   }
-  return { meta, links };
+  if (browser && fallback?.defaultNotFound && isMissing(match) && match.error && !signal?.nextToStartUnmatched)
+    meta = withTitle(meta, "404: This page could not be found.");
+  return { meta: missing ? noindexTags(meta) : meta, links };
 }
 
 export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport | null, fileImages?: FileImages): RouteHead {
   const meta: Meta[] = [];
   const links: Link[] = [];
-  if (fileImages?.favicon) links.push({ rel: "icon", href: fileImages.favicon, type: "image/x-icon" });
+  const fields = metadata ? specifiedFields(metadata) : [];
+  const baseUrl = metadata?.metadataBase;
+  // Only carry the public origin and path between loader results, never userinfo,
+  // query parameters or fragments from an otherwise unused base.
+  const metadataBase = baseUrl && /^https?:$/.test(baseUrl.protocol) ? baseUrl.origin + baseUrl.pathname : baseUrl === null ? null : undefined;
+  const input = metadata?.openGraph?.url;
+  const socialUrl = input ? { input: String(input), isUrl: input instanceof URL } : undefined;
+  const authoredIcons = Boolean(metadata?.icons);
+  let manifestIndex: number | undefined;
+  let alternateInputs: RouteHead["alternateInputs"];
+  let iconRange: [number, number] | undefined;
+  let social: SocialSegment | undefined;
+  let structuredEnd = 0;
+  let verificationRange: RouteHead["verificationRange"];
+  let otherTags: RouteHead["otherTags"];
+  if (fileImages?.favicon) {
+    const favicon = fileImages.favicon;
+    const href = typeof favicon === "string" ? favicon : favicon.url;
+    const sizes = typeof favicon === "string" ? undefined : favicon.sizes;
+    links.push({ rel: "icon", href, type: "image/x-icon", ...(sizes === undefined ? {} : { sizes }) });
+  }
   if (fileImages) metadata = withFileImages(metadata, fileImages);
   if (metadata) {
     const base = metadata.metadataBase;
@@ -372,44 +701,64 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
     for (const author of list(metadata.authors)) if (author.name) meta.push({ name: "author", content: author.name });
     if (metadata.creator) meta.push({ name: "creator", content: metadata.creator });
     if (metadata.publisher) meta.push({ name: "publisher", content: metadata.publisher });
-    if (metadata.robots) meta.push({ name: "robots", content: robotsContent(metadata.robots) });
-    const canonical = absolute(metadata.alternates?.canonical, base);
-    if (canonical) links.push({ rel: "canonical", href: canonical });
-    links.push(...alternateLinks(metadata.alternates, base));
-    links.push(...iconLinks(metadata.icons, base));
-    const manifest = absolute(metadata.manifest, base);
-    if (manifest) links.push({ rel: "manifest", href: manifest });
-    const og = metadata.openGraph;
-    if (og) {
-      const fields: [string, string | undefined][] = [
-        ["og:title", og.title ?? title],
-        ["og:description", og.description ?? metadata.description ?? undefined],
-        ["og:url", absolute(og.url, base)],
-        ["og:site_name", og.siteName],
-        ["og:locale", og.locale],
-        ["og:type", og.type ?? "website"],
-      ];
-      for (const [property, content] of fields) if (content) meta.push({ property, content });
-      meta.push(...images("og", og.images, base));
+    if (metadata.referrer) meta.push({ name: "referrer", content: metadata.referrer });
+    if (metadata.robots) {
+      const robots = robotsContent(metadata.robots);
+      if (robots) meta.push({ name: "robots", content: robots });
+      const bot = typeof metadata.robots === "object" && metadata.robots.googleBot;
+      const google = bot && robotsContent(bot);
+      if (google) meta.push({ name: "googlebot", content: google });
     }
-    const twitter = metadata.twitter;
-    if (twitter) {
-      const fields: [string, string | undefined][] = [
-        ["twitter:card", twitter.card ?? "summary"],
-        ["twitter:title", twitter.title ?? og?.title ?? title],
-        ["twitter:description", twitter.description ?? og?.description ?? metadata.description ?? undefined],
-        ["twitter:site", twitter.site],
-        ["twitter:creator", twitter.creator],
-      ];
-      for (const [name, content] of fields) if (content) meta.push({ name, content });
-      meta.push(...images("twitter", twitter.images, base));
+    const detection = metadata.formatDetection && formatDetectionContent(metadata.formatDetection);
+    if (detection) meta.push({ name: "format-detection", content: detection });
+    const apple = resolveAppleWebApp(metadata.appleWebApp);
+    if (apple) {
+      if (apple.capable) meta.push({ name: "mobile-web-app-capable", content: "yes" });
+      if (apple.title) meta.push({ name: "apple-mobile-web-app-title", content: apple.title });
+      if (apple.statusBarStyle) meta.push({ name: "apple-mobile-web-app-status-bar-style", content: apple.statusBarStyle });
+      for (const { url, media } of apple.startupImages)
+        links.push({ rel: "apple-touch-startup-image", href: url, ...(media === undefined ? {} : { media }) });
     }
+    const first = links.length;
+    const values: { input: string; isUrl: boolean }[] = [];
+    const resolve = (url: Url) => {
+      values.push({ input: String(url), isUrl: url instanceof URL });
+      return absolute(url, base) ?? "";
+    };
+    const canonical = metadata.alternates?.canonical;
+    if (canonical) links.push({ rel: "canonical", href: resolve(typeof canonical === "object" && "url" in canonical ? canonical.url : canonical) });
+    links.push(...alternateLinks(metadata.alternates, resolve));
+    if (values.length) alternateInputs = { first, values };
+    const icons = iconLinks(metadata.icons);
+    if (icons.length) iconRange = [links.length, links.length + icons.length];
+    links.push(...icons);
+    const manifest = metadata.manifest?.toString();
+    if (manifest) {
+      manifestIndex = links.length;
+      links.push({ rel: "manifest", href: manifest });
+    }
+    structuredEnd = meta.length;
+    const segment = socialSegment(metadata, fileImages, meta.length);
+    if (segment.description !== undefined || segment.openGraph !== undefined || segment.twitter !== undefined ||
+      segment.openGraphFile || segment.twitterFile) {
+      const url = socialUrl ? openGraphUrl(socialUrl.input, socialUrl.isUrl, metadataBase, "/", slash, URL) : undefined;
+      const families: SocialFamilies = {};
+      mergeSocialSegment(families, segment, 0);
+      const resolved = resolveSocialDefaults({ title, description: families.description }, families.openGraph?.fields, families.twitter?.fields);
+      meta.push(...socialTags(families, resolved, url));
+      segment.range[1] = meta.length;
+      social = segment;
+    }
+    const verificationStart = meta.length;
     for (const [name, value] of Object.entries(metadata.verification ?? {})) {
       for (const content of list(value)) meta.push({ name: name === "google" ? "google-site-verification" : name, content });
     }
+    if (meta.length > verificationStart) verificationRange = [verificationStart, meta.length];
+    const otherStart = meta.length;
     for (const [name, value] of Object.entries(metadata.other ?? {})) {
-      for (const content of list(value)) meta.push({ name, content: String(content) });
+      for (const content of list(value)) if (content != null && content !== "") meta.push({ name, content: String(content) });
     }
+    if (metadata.other) otherTags = { range: [otherStart, meta.length], keys: Object.keys(metadata.other) };
   }
   if (viewport) {
     const dimensions = [
@@ -423,16 +772,28 @@ export function metadataToHead(metadata?: Metadata | null, viewport?: Viewport |
       ["interactive-widget", viewport.interactiveWidget],
     ].flatMap(([key, value]) => value === undefined ? [] : [`${key}=${value}`]);
     if (dimensions.length) meta.push({ name: "viewport", content: dimensions.join(", ") });
-    for (const color of list(viewport.themeColor)) {
-      if (typeof color === "string") meta.push({ name: "theme-color", content: color });
-      else meta.push({ name: "theme-color", content: color.color, ...(color.media ? { media: color.media } : {}) });
-    }
     if (viewport.colorScheme) meta.push({ name: "color-scheme", content: viewport.colorScheme });
   }
   const head: RouteHead = { meta, links };
+  if (viewport && "themeColor" in viewport)
+    head.themeColors = list(viewport.themeColor).map(color => typeof color === "string" ? { color }
+      : { color: color.color, ...(color.media ? { media: color.media } : {}) });
+  if (metadataBase !== undefined) head.metadataBase = metadataBase;
+  if (alternateInputs) head.alternateInputs = alternateInputs;
+  if (socialUrl) head.socialUrl = socialUrl;
+  if (social) head.social = social;
+  if (fields.length) head.fields = fields;
+  if (structuredEnd && fields.length) head.structuredEnd = structuredEnd;
+  if (verificationRange) head.verificationRange = verificationRange;
+  if (otherTags) head.otherTags = otherTags;
+  if (iconRange) head.iconRange = iconRange;
+  if (authoredIcons) head.authoredIcons = true;
+  if (fileImages?.icon || fileImages?.apple) head.conventionIcons = iconLinks(withFileImages({}, fileImages).icons);
+  if (manifestIndex !== undefined) head.manifestIndex = manifestIndex;
   const own = metadata?.title;
+  if ((own == null && metadata && Object.hasOwn(metadata, "title")) || (own && typeof own === "object" && !own.absolute && own.default === undefined)) head.clearsTitle = true;
   if (typeof own === "string") head.title = own;
-  else if (own && own.absolute === undefined && own.default !== undefined) head.title = own.default;
+  else if (own && !own.absolute && own.default !== undefined) head.title = own.default;
   if (own && typeof own === "object" && own.template) head.titleTemplate = own.template;
   return head;
 }

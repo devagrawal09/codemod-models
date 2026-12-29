@@ -26,16 +26,41 @@ export interface FontOptions {
   family?: string;
 }
 
-const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+// Replaced at emission if the target already uses this namespace.
+const FONT_CLASS_NAMESPACE = "next-to-start-font";
+
+// Escape punctuation, case, and the escape marker itself. Fixed-width UTF-16 escapes
+// and an empty marker keep distinct names distinct without relying on a lossy slug or hash.
+const classPart = (text: string) =>
+  text.replace(/[^a-y0-9]/g, (char) => `z${char.charCodeAt(0).toString(16).padStart(4, "0")}`) || "z";
+
 const list = (value: string | string[] | undefined) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-\w+|emoji|math|fangsong|inherit)$/;
 const quote = (family: string) => (GENERIC.test(family) || /^[A-Za-z][\w-]*$/.test(family) ? family : `"${family}"`);
 
-/** The family a next/font/local call declares: its first file's name (Next.js derives one too). */
-export function localFamily(options: Pick<FontOptions, "src" | "family">): string {
+/** Keep registrations with different descriptors apart even when they read the same files. */
+export function localFamily(options: FontOptions): string {
   if (options.family) return options.family;
+  const declarations = Array.isArray(options.declarations)
+    ? options.declarations.filter(entry => typeof entry?.prop === "string" && typeof entry.value === "string")
+    : [];
+  const explicit = declarations.find(({ prop }) => prop === "font-family");
+  if (explicit) return explicit.value.replace(/['"]/g, "");
   const first = typeof options.src === "string" ? options.src : options.src?.[0]?.path ?? "local";
-  return `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
+  const name = `nf ${(first.split("/").at(-1) ?? first).replace(/\.[^.]+$/, "")}`;
+  if (!declarations.length && options.adjustFontFallback !== "Times New Roman") return name;
+  const descriptors = JSON.stringify([
+    typeof options.src === "string" ? options.src : options.src?.map(({ path, weight, style }) => [path, weight, style]),
+    options.display ?? "swap", options.weight, options.style, options.adjustFontFallback === "Times New Roman",
+    declarations.length ? declarations.map(({ prop, value }) => [prop, value]) : undefined,
+  ]);
+  // BigInt literals require an ES2020 TS target even with ESNext libs.
+  const prime = BigInt("0x100000001b3");
+  const mask = BigInt("0xffffffffffffffff");
+  let hash = BigInt("0xcbf29ce484222325");
+  for (let i = 0; i < descriptors.length; i++)
+    hash = ((hash ^ BigInt(descriptors.charCodeAt(i))) * prime) & mask;
+  return `${name} ${hash.toString(36)}`;
 }
 
 /** The words of a family name: `nf GeistMono-Variable` is nf, geist, mono, variable. */
@@ -47,7 +72,7 @@ const words = (family: string) =>
     .filter(Boolean);
 
 /**
- * The generic family after a font with no `fallback`, from whole words of its name: "Mono" or
+ * The generic family after a nonlocal font with no `fallback`, from whole words of its name: "Mono" or
  * "Code" (Fira Code, Source Code Pro) is monospace, so "Codemod Sans" isn't; "Serif" (not "Sans
  * Serif") and a few serif families are serif; the rest sans-serif.
  */
@@ -60,32 +85,47 @@ function genericFallback(family: string): string[] {
 }
 
 /** The class names, CSS variable and font-family stack a font call stands for; fonts.css is written from the same. */
-export function fontParts(family: string, options: FontOptions = {}) {
+export function fontParts(family: string, options: FontOptions = {}, namespace = FONT_CLASS_NAMESPACE, local = false) {
   const weights = list(options.weight).filter((w) => w !== "variable");
   const styles = list(options.style);
-  const key = slug([family, weights.length === 1 ? weights[0] : "", styles.length === 1 ? styles[0] : ""].filter(Boolean).join(" "));
+  const single = typeof options.src === "string"
+    ? { weight: weights[0], style: styles[0] }
+    : options.src?.length === 1 ? options.src[0] : undefined;
+  const fixed = (value: string | undefined) => value && !value.trim().includes(" ") ? value : undefined;
+  const weight = local ? fixed(single?.weight) : weights.length === 1 ? Number(weights[0]) : undefined;
+  const style = local ? fixed(single?.style) : styles.length === 1 ? styles[0] : undefined;
+  const localFallback = local && options.adjustFontFallback !== false ? `${family} Fallback` : undefined;
+  const fallback = options.fallback ?? (local ? [] : genericFallback(family));
+  const names = localFallback ? [family, localFallback] : [family];
+  const stack = (local ? [...names.map(name => JSON.stringify(name)), ...fallback] : [...names, ...fallback].map(quote)).join(", ");
+  const families = [...names, ...fallback];
+  const key = (parts: string[]) => parts.map(classPart).join("-");
   return {
     family,
-    stack: [quote(family), ...(options.fallback ?? genericFallback(family)).map(quote)].join(", "),
-    className: `__nf_${key}`,
-    variableClass: options.variable ? `__nfv_${slug(`${options.variable} ${family}`)}` : "",
+    stack,
+    className: `${namespace}-class-${key([String(weight || ""), String(style || ""), ...families])}`,
+    variableClass: options.variable ? `${namespace}-variable-${key([String(options.variable), ...families])}` : "",
     variable: options.variable,
-    weight: weights.length === 1 ? Number(weights[0]) : undefined,
-    style: styles.length === 1 ? styles[0] : undefined,
+    weight,
+    style,
   };
 }
 
 export function nextFont(family: string, options: FontOptions = {}): NextFont {
-  const parts = fontParts(family, options);
+  return fontResult(fontParts(family, options));
+}
+
+function fontResult(parts: ReturnType<typeof fontParts>): NextFont {
+  const weight = Number(parts.weight);
   return {
     className: parts.className,
     variable: parts.variableClass,
-    style: { fontFamily: parts.stack, ...(parts.weight ? { fontWeight: parts.weight } : {}), ...(parts.style ? { fontStyle: parts.style } : {}) },
+    style: { fontFamily: parts.stack, ...(!Number.isNaN(weight) ? { fontWeight: weight } : {}), ...(parts.style ? { fontStyle: parts.style } : {}) },
   };
 }
 
 export function localFont(options: FontOptions): NextFont {
-  return nextFont(localFamily(options), options);
+  return fontResult(fontParts(localFamily(options), options, FONT_CLASS_NAMESPACE, true));
 }
 
 export default localFont;

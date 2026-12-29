@@ -95,6 +95,32 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
     typeof (value as { then?: unknown }).then === "function";
 }
 
+/** A server-function call gets a stream handle before Flight invokes the layout. Wait for the
+ * layout itself (not its children) so a helper's redirect/notFound fails the loader rather than
+ * caching a failed stream as a successful layout. Keep the call inside Flight for slots and cache. */
+export async function createCompositeComponentWithGuard<Props, T>(
+  layout: (props: Props) => ReactNode,
+  create: (render: (props: Props) => Promise<ReactNode>) => Promise<T>,
+): Promise<T> {
+  let finish!: () => void;
+  const ready = new Promise<void>(resolve => { finish = resolve; });
+  let control: unknown;
+  const result = await create(async props => {
+    try {
+      return await layout(props);
+    } catch (error) {
+      if (!isRedirect(error) && !isNotFound(error)) throw error;
+      control = error;
+      return null;
+    } finally {
+      finish();
+    }
+  });
+  await ready;
+  if (control) throw control;
+  return result;
+}
+
 /** Finish Flight work that can fail the HTML shell before leaving the loader.
  * A Flight stream can close normally with encoded errors, so draining bytes
  * alone isn't enough: unwrap its unshielded lazy children as well. */
@@ -192,6 +218,30 @@ export async function recoverRouteWork<T, Head = undefined>(
 
 // Next 16's HTML-limited agents block on metadata, unlike JS-capable browsers
 // (including Googlebot). This deliberately isn't Start's broader SSR bot test.
+// Pattern from Next.js 16.2.0, src/shared/lib/router/utils/html-bots.ts.
+/*
+The MIT License (MIT)
+
+Copyright (c) 2025 Vercel, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
 const HTML_LIMITED_BOTS = /[\w-]+-Google|Google-[\w-]+|Chrome-Lighthouse|Slurp|DuckDuckBot|baiduspider|yandex|sogou|bitlybot|tumblr|vkShare|quora link preview|redditbot|ia_archiver|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|Yeti|googleweblight/i;
 
 /** Metadata has an independent streamed boundary in Next for browser requests. */

@@ -63,13 +63,30 @@ export interface FontScan {
 
 const familyOf = (exportName: string) => exportName.replace(/_/g, " ");
 
+/** Cook JS literal strings without executing the app. Font descriptors often quote feature tags. */
+function stringLiteral(text: string): string {
+  return text.slice(1, -1).replace(
+    /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n?|[\n\u2028\u2029])|(.))/gs,
+    (_, codePoint: string | undefined, unit: string | undefined, byte: string | undefined, newline: string | undefined, char: string | undefined) => {
+      const hex = codePoint ?? unit ?? byte;
+      if (hex) {
+        const code = parseInt(hex, 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+      }
+      if (newline) return "";
+      const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", v: "\v", f: "\f", "0": "\0" };
+      return char && Object.hasOwn(escapes, char) ? escapes[char]! : char ?? "";
+    },
+  );
+}
+
 /** A literal's value: strings, numbers, booleans, arrays and objects of them; undefined for anything else. */
 function literal(node: SgNode): unknown {
   switch (node.kind()) {
     case "string":
-      return node.text().slice(1, -1);
+      return stringLiteral(node.text());
     case "template_string":
-      return node.children().some((c) => c.kind() === "template_substitution") ? undefined : node.text().slice(1, -1);
+      return node.children().some((c) => c.kind() === "template_substitution") ? undefined : stringLiteral(node.text());
     case "number":
       return Number(node.text());
     case "true":
@@ -89,12 +106,22 @@ function literal(node: SgNode): unknown {
         const value = literal(pair.field("value")!);
         if (value === undefined) return undefined;
         if (!["string", "identifier", "property_identifier"].includes(String(key.kind()))) return undefined;
-        out[key.kind() === "string" ? key.text().slice(1, -1) : key.text()] = value;
+        out[key.kind() === "string" ? stringLiteral(key.text()) : key.text()] = value;
       }
       return out;
     }
     default:
       return undefined;
+  }
+}
+
+function declarationsProblem(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return "expected a literal array of { prop, value }";
+  for (const entry of value) {
+    if (!entry || typeof entry.prop !== "string" || !/^[-a-z][-\w]*$/i.test(entry.prop) || typeof entry.value !== "string")
+      return "expected literal CSS property names and string values";
+    if (/^(?:src|font-display|font-weight|font-style)$/i.test(entry.prop))
+      return `${entry.prop} is set by the local font loader, not by declarations`;
   }
 }
 
@@ -151,13 +178,28 @@ export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?
         continue;
       }
       const arg = call.field("arguments")?.children().find((c) => c.isNamed() && c.kind() !== "comment");
+      const binding = declaration.field("name")?.text() ?? "font";
+      if (loader.kind === "local" && arg?.kind() === "object") {
+        const descriptorKey = (key: SgNode | null) => key?.kind() === "string" ? stringLiteral(key.text()) : key?.text();
+        const descriptors = arg.children().filter(member =>
+          (member.kind() === "pair" && descriptorKey(member.field("key")) === "declarations") ||
+          (member.kind() === "shorthand_property_identifier" && member.text() === "declarations")).at(-1);
+        if (descriptors) {
+          const value = descriptors.field("value");
+          const problem = declarationsProblem(value ? literal(value) : undefined);
+          if (problem) {
+            flagged.push({ file, line, why: `next/font/local ${binding}: cannot preserve declarations (${problem}); no @font-face was emitted for this call` });
+            continue;
+          }
+        }
+      }
       const options = arg ? literal(arg) : {};
       if (!options || typeof options !== "object" || Array.isArray(options)) {
-        flagged.push({ file, line: call.range().start.line + 1, why: "font options aren't literals, so fonts.css has no rule for this font's classes" });
+        const name = loader.kind === "local" ? `next/font/local ${binding}: ` : "";
+        flagged.push({ file, line, why: `${name}font options aren't literals, so fonts.css has no rule for this font's classes` });
         continue;
       }
       const fontOptions = options as FontOptions;
-      if (fontOptions.declarations?.length) flagged.push({ file, line, why: "the font's `declarations` aren't added to its @font-face rules" });
       if (loader.kind === "local") {
         const { sources, problems } = localSources(file, fontOptions);
         for (const why of problems) flagged.push({ file, line, why });

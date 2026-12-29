@@ -77,6 +77,45 @@ test("the stylesheet and font files become the app's own, under the base path, a
     assert.equal(seen.length, 3);
   }));
 
+test("quoted sources with or without format keep the chosen subset when two faces share a file", () =>
+  inTemp(async (root) => {
+    const source = "https://fonts.gstatic.com/s/inter/shared.woff2";
+    const stylesheet = `/* Google Fonts stylesheet */
+/* cyrillic */
+@font-face {
+  SRC: URL( "${source}" ) FORMAT('woff2') ;
+  unicode-range: U+0400-045F;
+}
+/* latin */
+@font-face
+{
+  src: url(
+    '${source}'
+  );
+  unicode-range: U+0000-00FF;
+}
+body { font-family: 'Inter'; }`;
+    const seen: string[] = [];
+    const request = (async (input: string) => {
+      seen.push(input);
+      return new Response(input === url ? stylesheet : "shared bytes");
+    }) as typeof fetch;
+    const build = run(root, "build", request, [font], "/docs/");
+    const css = await build.css();
+    await build.bundle();
+    const [name] = build.emitted.keys();
+    assert.ok(name);
+    assert.deepEqual([...build.emitted.values()], ["shared bytes"]);
+    assert.deepEqual(seen, [url, source]);
+    const href = `/docs/${name}`;
+    assert.ok(css.includes(`SRC: url(${href}) FORMAT('woff2') ;`));
+    assert.ok(css.includes(`src: url(${href});`));
+    assert.ok(css.includes("/* Google Fonts stylesheet */"));
+    assert.ok(css.includes("unicode-range: U+0000-00FF;"));
+    assert.doesNotMatch(css, /gstatic|body \{/);
+    assert.equal((await build.preloads()).split(href).length, 2, "one preload for the shared file");
+  }));
+
 test("a failed download fails the build, and vite dev warns and shows the fallback font", () =>
   inTemp(async (root) => {
     let tries = 0;
@@ -101,34 +140,59 @@ test("a font file that answers with an error fails the build, and nothing outsid
     assert.deepEqual(seen, []);
   }));
 
-test("unexpected sheets cannot make browsers load a remote stylesheet or enter the app as other CSS", () =>
-  inTemp(async (root) => {
-    for (const suffix of ['@import "https://example.com/elsewhere.css";', "p { color: red; }"]) {
+test("unexpected sheets cannot make browsers load a remote stylesheet or enter the app as other CSS", async () => {
+  for (const suffix of ['@import "https://example.com/elsewhere.css";', "p { color: red; }", "/* not closed"]) {
+    await inTemp(async (root) => {
       const request = (async (_input: string, init: RequestInit) => {
         assert.equal(init.redirect, "error");
         return new Response(sheet + suffix);
       }) as unknown as typeof fetch;
       await assert.rejects(run(root, "build", request).css(), /unsupported Google Fonts CSS/);
-    }
-  }));
+    });
+  }
+});
 
-test("Google-only font download policy rejects redirects, foreign hosts, credentials, and custom ports", () =>
-  inTemp(async (root) => {
-    const seen: string[] = [];
-    for (const bad of [
-      "https://example.com/s/font/a.woff2",
-      "https://fonts.gstatic.com:444/s/font/a.woff2",
-      "https://u:p@fonts.gstatic.com/s/font/a.woff2",
-      "http://fonts.gstatic.com/s/font/a.woff2",
-    ]) {
+test("an unsupported source in one face rejects the sheet before downloading any font files", async () => {
+  const source = "https://fonts.gstatic.com/s/inter/l.woff2";
+  for (const declaration of [
+    `src: url(${source}) format('woff2')`, // no semicolon
+    `src: url(${source}), url(${source});`,
+    `src: url(${source}); src: url(${source});`,
+    `src: url(${source}); font-family: /* unsupported here */ 'Inter';`,
+  ]) {
+    await inTemp(async (root) => {
+      const seen: string[] = [];
       const request = (async (input: string) => {
         seen.push(input);
-        return new Response(sheet.replace("https://fonts.gstatic.com/s/inter/c.woff2", bad));
+        return new Response(face("cyrillic", "c") + `/* latin */ @font-face { ${declaration} }`);
+      }) as unknown as typeof fetch;
+      await assert.rejects(run(root, "build", request).css(), /unsupported font source/);
+      assert.deepEqual(seen, [url], declaration);
+    });
+  }
+});
+
+test("Google-only font download policy rejects foreign hosts, credentials, custom ports, schemes, and paths", async () => {
+  for (const bad of [
+    "https://example.com/s/font/a.woff2",
+    "https://fonts.gstatic.com:444/s/font/a.woff2",
+    "https://u:p@fonts.gstatic.com/s/font/a.woff2",
+    "http://fonts.gstatic.com/s/font/a.woff2",
+    "https://fonts.gstatic.com/elsewhere/a.woff2",
+    "https://fonts.gstatic.com/s/font/a.css",
+  ]) {
+    await inTemp(async (root) => {
+      const seen: string[] = [];
+      const request = (async (input: string, init: RequestInit) => {
+        seen.push(input);
+        assert.equal(init.redirect, "error");
+        return new Response(sheet.replace("https://fonts.gstatic.com/s/inter/l.woff2", bad));
       }) as unknown as typeof fetch;
       await assert.rejects(run(root, "build", request).css(), /not a Google Fonts URL/);
-    }
-    assert.deepEqual(seen, [url], "only the cached Google stylesheet was fetched");
-  }));
+      assert.deepEqual(seen, [url], bad);
+    });
+  }
+});
 
 test("under Vitest nothing is downloaded", () =>
   inTemp(async (root) => {

@@ -1,5 +1,5 @@
 // Real production Next and migrated Start, one build per side. The CLI can be
-// overridden to compare with a specific published binary.
+// overridden to replay against the exact published binary for the synthetic comparison.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -8,8 +8,10 @@ import { resolve, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildNext, buildMigrated, request, run, withBuiltServer } from "./built-fixture.mjs";
 
-const inputs = process.argv.slice(2).filter((arg) => arg !== "--browser");
+const inputs = process.argv.slice(2).filter((arg) => !["--browser", "--external-browser"].includes(arg));
 const useBrowser = process.argv.includes("--browser");
+const externalBrowser = process.argv.includes("--external-browser");
+assert.ok(!externalBrowser || (useBrowser && process.env.PLAYWRIGHT_MODULE), "--external-browser requires --browser and PLAYWRIGHT_MODULE");
 const stage = inputs[0] ?? "both";
 assert.ok(["next", "start", "both"].includes(stage), "choose next, start, or both");
 const dir = inputs[1] ? resolve(inputs[1]) : mkdtempSync(resolve(tmpdir(), "model-test-streaming-"));
@@ -55,7 +57,7 @@ function fixture() {
     dependencies: { next: "16.4.6", react: "19.2.0", "react-dom": "19.2.0" },
     devDependencies: {
       typescript: "5.9.3", "@types/react": "^19.2.0", "@types/node": "^24.0.0",
-      ...(useBrowser ? { playwright: "1.65.1" } : {}),
+      ...(useBrowser && !externalBrowser ? { playwright: "1.65.1" } : {}),
     },
   }));
   write(".gitignore", "node_modules/\n.next/\n.output/\n");
@@ -296,7 +298,7 @@ async function probe(side) {
  * mounted, type in the other field. "before the form": the same, typing as soon as the HTML is parsed.
  */
 async function typedAfterLoad(origin) {
-  const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
+  const { chromium } = await browserDriver();
   const client = await chromium.launch();
   const slow = await slowScripts(origin);
   const result = {};
@@ -354,7 +356,7 @@ async function slowScripts(origin) {
 }
 
 async function checkBrowser(origin) {
-  const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
+  const { chromium } = await browserDriver();
   const client = await chromium.launch();
   try {
     const tab = await client.newPage();
@@ -553,9 +555,13 @@ function assertResponses(side, log) {
 }
 
 function installBrowser() {
-  if (!useBrowser) return;
+  if (!useBrowser || externalBrowser) return;
   process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(dir, "browsers");
   run(dir, process.execPath, ["node_modules/playwright/cli.js", "install", "chromium", "--only-shell"]);
+}
+
+function browserDriver() {
+  return import(pathToFileURL(externalBrowser ? resolve(process.env.PLAYWRIGHT_MODULE) : resolve(dir, "node_modules/playwright/index.mjs")).href);
 }
 
 function assertStreamed(response, trailer, message) {

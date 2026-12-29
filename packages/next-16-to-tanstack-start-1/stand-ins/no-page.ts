@@ -13,7 +13,7 @@ import { notFound, rootRouteId } from "@tanstack/react-router";
  */
 export function noPageNotFound(matches: readonly { staticData?: unknown; params?: unknown }[]): void {
   const last = matches.at(-1);
-  if (!isPage(last)) throw notFound({ routeId: rootRouteId });
+  if (!isPage(last)) throw notFound({ routeId: rootRouteId, data: { nextToStartUnmatched: true } });
 }
 
 function isPage(match: { staticData?: unknown; params?: unknown } | undefined): boolean {

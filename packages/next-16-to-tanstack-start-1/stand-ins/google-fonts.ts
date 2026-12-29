@@ -31,7 +31,65 @@ const USER_AGENT =
 const MIME: Record<string, string> = {
   woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf", eot: "application/vnd.ms-fontobject",
 };
-const FONT_SOURCE = /\bsrc:\s*url\(\s*(?:"([^"]+)"|'([^']+)'|([^)'"\s]+))\s*\)\s*(?:format\([^)]*\))?\s*;/gi;
+interface FontSource {
+  source: string;
+  subset: string;
+  start: number;
+  end: number;
+}
+
+/** Read one literal url() and its optional format(), without rescanning the rule for replacements. */
+function fontSource(rule: string, sheetUrl: string) {
+  const opening = /\bsrc:\s*url\(/i.exec(rule);
+  const value = /\s*(?:"([^"]+)"|'([^']+)'|([^)'"\s]+))\s*\)/y;
+  const tail = /\s*(?:;|format\([^)]*\)\s*;)/iy;
+  if (opening) {
+    value.lastIndex = opening.index + opening[0].length;
+    const match = value.exec(rule);
+    if (match) {
+      tail.lastIndex = value.lastIndex;
+      const source = match[1] ?? match[2] ?? match[3];
+      if (source && tail.test(rule) && !/url\s*\(|@|\\|\/\*/i.test(rule.slice(0, opening.index) + rule.slice(tail.lastIndex))) {
+        return { source, start: opening.index + opening[0].length - "url(".length, end: value.lastIndex };
+      }
+    }
+  }
+  throw new Error(`${sheetUrl} contains an unsupported font source`);
+}
+
+/** Google describes each subset in a comment before its @font-face. Consume only these rules and top-level comments. */
+function fontSources(css: string, sheetUrl: string): FontSource[] {
+  const whitespace = /\s*/y;
+  const face = /@font-face\s*\{([^{}]+)\}/y;
+  const sources: FontSource[] = [];
+  let cursor = 0;
+  let subset = "";
+  while (cursor < css.length) {
+    whitespace.lastIndex = cursor;
+    whitespace.test(css);
+    cursor = whitespace.lastIndex;
+    if (cursor === css.length) break;
+
+    if (css.startsWith("/*", cursor)) {
+      const end = css.indexOf("*/", cursor + 2);
+      if (end === -1) throw new Error(`${sheetUrl} contains unsupported Google Fonts CSS`);
+      const comment = css.slice(cursor + 2, end).trim();
+      subset = /^[\w-]+$/.test(comment) ? comment : "";
+      cursor = end + 2;
+      continue;
+    }
+
+    face.lastIndex = cursor;
+    const rule = face.exec(css)?.[1];
+    if (rule === undefined) throw new Error(`${sheetUrl} contains unsupported Google Fonts CSS`);
+    const { source, start, end } = fontSource(rule, sheetUrl);
+    const ruleStart = face.lastIndex - rule.length - 1;
+    sources.push({ source, subset, start: ruleStart + start, end: ruleStart + end });
+    cursor = face.lastIndex;
+    subset = "";
+  }
+  return sources;
+}
 
 function googleUrl(url: string, kind: "sheet" | "font"): URL {
   const parsed = new URL(url);
@@ -95,21 +153,11 @@ export function googleFonts(fonts: GoogleFont[], options: GoogleFontsOptions = {
       fonts.map(async ({ family, url, preload }) => {
         try {
           googleUrl(url, "sheet");
-          let [css = ""] = (await fetchOnce(url)).toString("utf8").split("body {", 1);
+          const [css = ""] = (await fetchOnce(url)).toString("utf8").split("body {", 1);
           // Do not emit an unexpected @import, selector or font source to browsers.
-          // Google describes each subset in a comment before its @font-face.
-          const face = /(?:\/\*\s*([\w-]+)\s*\*\/\s*)?@font-face\s*\{([^{}]+)\}/g;
+          const sources = fontSources(css, url);
           const found = new Map<string, boolean>();
-          if (css.replaceAll(face, "").replaceAll(/\/\*[^]*?\*\//g, "").trim())
-            throw new Error(`${url} contains unsupported Google Fonts CSS`);
-          for (const [, subset = "", rule = ""] of css.matchAll(face)) {
-            const sources = [...rule.matchAll(FONT_SOURCE)];
-            const [sourceMatch] = sources;
-            if (!sourceMatch || sources.length !== 1 || /url\s*\(|@|\\|\/\*/i.test(rule.replaceAll(FONT_SOURCE, "")))
-              throw new Error(`${url} contains an unsupported font source`);
-            const [, plainDouble, plainSingle, unquoted] = sourceMatch;
-            const source = plainDouble ?? plainSingle ?? unquoted;
-            if (!source) throw new Error(`${url} contains an empty font source`);
+          for (const { source, subset } of sources) {
             googleUrl(source, "font");
             found.set(source, found.get(source) || (preload?.includes(subset) ?? false));
           }
@@ -126,9 +174,16 @@ export function googleFonts(fonts: GoogleFont[], options: GoogleFontsOptions = {
               if (preloaded) preloads.add(name);
             }),
           );
-          css = css.replaceAll(FONT_SOURCE, (declaration: string, double?: string, single?: string, bare?: string) =>
-            declaration.replace(/url\([^)]*\)/i, replacements.get(double ?? single ?? bare ?? "") ?? ""));
-          return css;
+          const rewritten: string[] = [];
+          let cursor = 0;
+          for (const { source, start, end } of sources) {
+            const replacement = replacements.get(source);
+            if (!replacement) throw new Error(`${source} was not downloaded`);
+            rewritten.push(css.slice(cursor, start), replacement);
+            cursor = end;
+          }
+          rewritten.push(css.slice(cursor));
+          return rewritten.join("");
         } catch (error) {
           const cause = error instanceof Error ? error.message : String(error);
           const message = `next/font: Failed to fetch \`${family}\` from Google Fonts: ${cause}. Check the network connection; behind a proxy, set NODE_USE_ENV_PROXY=1 with HTTPS_PROXY.`;

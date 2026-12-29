@@ -20,7 +20,7 @@ import { Await, useRouterState, type AnyRouter } from "@tanstack/react-router";
 // server build has no effects, refs or stores to name in an import.
 import * as React from "react";
 import { createElement, Suspense, useMemo, type ComponentType, type ReactNode } from "react";
-import { nextParams, type NextParams, type ParamSpec } from "./next/route-params";
+import { nextParams, selectedSegments, type NextParams, type ParamSpec, type SegmentSpec } from "./next/route-params";
 import { syncable } from "./next/syncable";
 import { DeferredRouteResult, ROUTE_FAILURE_MESSAGE } from "./route-result";
 import type { RouteTerminal } from "./route-work";
@@ -47,6 +47,7 @@ export interface SlotView {
 }
 
 export interface SlotPage extends SlotView {
+  segments?: SegmentSpec;
   /** The URL the page serves, from the root. */
   path: readonly SlotSegment[];
   /** Its params, as src/start/next/route-params.ts reads them from the matched path. */
@@ -70,7 +71,7 @@ export interface Slot {
 }
 
 /** The slot contents a layout's loader started for the location it loaded at, by slot name. */
-export type StartedSlots = Record<string, { key: string; result: Promise<unknown> | null }>;
+export type StartedSlots = Record<string, { key: string; result: Promise<unknown> | null; segments?: string[] | undefined }>;
 
 interface Place {
   pathname: string;
@@ -79,7 +80,7 @@ interface Place {
 }
 
 interface Match {
-  page: SlotView & Pick<SlotPage, "layouts" | "pending" | "layoutsOutsidePending">;
+  page: SlotView & Pick<SlotPage, "segments" | "layouts" | "pending" | "layoutsOutsidePending">;
   key: string;
   data: SlotData;
 }
@@ -156,6 +157,11 @@ function matchSlot(slot: Slot, location: Place): Match | null {
   return null;
 }
 
+function selection(match: Match | null): string[] | undefined {
+  if (!match) return ["__DEFAULT__"];
+  return match.page.segments && selectedSegments(match.page.segments, match.data.params);
+}
+
 const NO_DATA: SlotData = { params: {}, search: {} };
 
 /**
@@ -170,17 +176,18 @@ export function startSlots(slots: Record<string, Slot>, location: Place): Starte
     const result = match ? match.page.load?.(match.data) : slot.fallback?.load?.(NO_DATA);
     // The outlet reads a failure where it renders; one nothing renders isn't an unhandled rejection.
     result?.catch(() => undefined);
-    started[name] = { key: match?.key ?? "", result: result ?? null };
+    started[name] = { key: match?.key ?? "", result: result ?? null, segments: selection(match) };
   }
   return started;
 }
 
 // The slots the page shows now: next/link and useRouter() ask them whether a navigation is intercepted, and
 // useParams() adds the params of the pages they show.
-const mounted = new Map<object, { slot: Slot; params: NextParams }>();
+const mounted = new Map<object, { slot: Slot; params: NextParams; route: string; name: string; segments: string[] | undefined }>();
 const listeners = new Set<() => void>();
 let slotParams: NextParams = {};
 const NO_PARAMS: NextParams = {};
+const NO_SEGMENTS: string[] = [];
 
 function publish() {
   slotParams = Object.assign({}, ...[...mounted.values()].map((entry) => entry.params)) as NextParams;
@@ -190,6 +197,18 @@ function publish() {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
+}
+
+/** Use the loader on the server and during hydration. On soft navigations the outlet can
+ * keep a previous selection even though the new URL would render the default on reload. */
+export function useSlotSegments(route: string, name: string, data: unknown): string[] | undefined {
+  const slots = (data as { nextToStartSlots?: StartedSlots } | undefined)?.nextToStartSlots;
+  // An absent key selects nothing. A known interception with no spec uses the URL fallback.
+  const initial = slots && Object.hasOwn(slots, name) ? slots[name]?.segments : NO_SEGMENTS;
+  return React.useSyncExternalStore(subscribe, () => {
+    for (const slot of mounted.values()) if (slot.route === route && slot.name === name) return slot.segments;
+    return initial;
+  }, () => initial);
 }
 
 /** The params of the pages the mounted slots show: Next.js's useParams() reads every parallel route's. */
@@ -231,8 +250,8 @@ function SlotFailure(digest: string) {
 /** A Client Component page or layout gets Next.js's props: params and searchParams as promises that also read synchronously. */
 function ClientView({ component, data, children }: { component: ComponentType<never>; data: SlotData; children?: ReactNode }) {
   const Component = component as ComponentType<{ params: unknown; searchParams?: unknown; children?: ReactNode }>;
-  const props = useMemo(() => ({ params: syncable(data.params), searchParams: syncable(data.search) }), [data]);
-  return children === undefined ? <Component {...props} /> : <Component params={props.params}>{children}</Component>;
+  const pageProps = useMemo(() => ({ params: syncable(data.params), searchParams: syncable(data.search) }), [data]);
+  return children === undefined ? <Component {...pageProps} /> : <Component params={pageProps.params}>{children}</Component>;
 }
 
 function outcomeView(result: Outcome): ReactNode {
@@ -327,7 +346,8 @@ function useCommitted(effect: () => void, deps: readonly unknown[]) {
  * slot's, to read what the layout's loader started.
  */
 export function SlotOutlet({ slot, route, name }: { slot: Slot; route: string; name: string }) {
-  const location = useRouterState({ select: (state) => state.location });
+  const location = useRouterState({ select: (state) => Object.hasOwn(state.location.state ?? {}, "__nextToStartShallow")
+    ? state.resolvedLocation ?? state.location : state.location });
   const started = useRouterState({
     select: (state) => {
       const data = state.matches.find((match) => match.routeId === route)?.loaderData as { nextToStartSlots?: StartedSlots } | undefined;
@@ -365,21 +385,21 @@ export function SlotOutlet({ slot, route, name }: { slot: Slot; route: string; n
       const kept = memory.shown.get(entry) ?? now;
       if (kept) return kept;
       const fallback = slot.fallback;
-      if (!fallback) return { key: "", generation, node: null, settled: null, params: NO_PARAMS };
+      if (!fallback) return { key: "", generation, node: null, settled: null, segments: selection(null), params: NO_PARAMS };
       const node = createElement(SlotContent, { key: "", match: { page: fallback, key: "", data: NO_DATA }, ...load("", fallback, NO_DATA), before });
-      return { key: "", generation, node, settled: before, params: NO_PARAMS };
+      return { key: "", generation, node, settled: before, segments: selection(null), params: NO_PARAMS };
     }
     if (now && now.key === match.key && now.generation === generation) return now;
     const view = load(match.key, match.page, match.data);
     const node = createElement(SlotContent, { key: match.key, match, ...view, before });
-    return { key: match.key, generation, node, settled: view.own && view.started ? before : node, params: match.data.params };
+    return { key: match.key, generation, node, settled: view.own && view.started ? before : node, segments: selection(match), params: match.data.params };
   }, [outlet, slot, match, entry, started]);
   const id = React.useRef({});
   useCommitted(() => {
     remember(outlet, entry, display);
-    mounted.set(id.current, { slot, params: display.params });
+    mounted.set(id.current, { slot, route, name, segments: display.segments, params: display.params });
     publish();
-  }, [outlet, slot, entry, display]);
+  }, [outlet, slot, route, name, entry, display]);
   React.useEffect(() => {
     const key = id.current;
     return () => {
@@ -419,6 +439,7 @@ function remember(outlet: object, entry: string, display: Shown): void {
 }
 
 interface Shown {
+  segments: string[] | undefined;
   key: string;
   /** The layout load it belongs to. */
   generation: object;
