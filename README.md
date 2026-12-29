@@ -125,7 +125,9 @@ npm install
 npm test --workspace packages/next-16-to-tanstack-start-1   # one package
 ```
 
-The migration's package README lists its default and opt-in fixture suites.
+The published CLI runs the migration specs. Some other workspaces still need a different engine build or test manifest.
+
+Some packages have slower suites that build synthetic fixture apps. The Next.js to TanStack Start migration README explains when to run `npm run test:built`.
 
 Set `CODEMOD_BINARY` to run the specs through another build of the CLI (an
 engine checkout's `target/release/codemod`), as the packages above were

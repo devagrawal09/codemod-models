@@ -304,3 +304,8 @@ Use `--param app=.` for a root app. Omit both skip parameters to exercise
 normal finalization on a separate fresh source worktree; do not retry over
 the previous marker when testing changed transformation logic. A
 `reportOnly=true` check can use a separate sidecar name or no sidecar at all.
+
+`npm run embed` also copies the Next model's standalone `metadata-fields`
+resolver and rewrites its import to the local module in the generated app.
+Keep that model entry free of transitive imports and add runtime exports to
+`tests/stand-in-inventory.ts`; edit the model, not its embedded copy.

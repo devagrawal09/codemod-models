@@ -1,8 +1,9 @@
-# Data expressions in a wrapped config
+# Data expression add-on
 
-An installed `next-intl` wrapper with a literal request-config path wraps a
-config that uses string templates and immutable array expressions. Only
-`middleware.ts` is active; `middleware.check.ts` is a decoy. Expect
-`x-orchard-middleware: ordinary` and the page values `silver-meadow`,
-`garden:open`, and `moss/pebble/fern`. Setting `GARDEN_MOOD=other` changes
-the middle value to `garden:still`.
+Synthetic must-migrate fixture, Dec 28 2026. One non-ESM root npm package; Node 24 / npm 10.9.9 intended. Pins: Next 16.4.6, next-intl 4.14.9, React and React DOM 19.2.4, TypeScript 6.0.2, @types/node 24.10.1, @types/react 19.2.7, @types/react-dom 19.2.3. Strict TypeScript with bundler resolution. No custom page extensions, auth, or security configuration.
+
+The stock literal-path next-intl wrapper is accompanied by unrelated data expressions: literal-array join, a conditional on literal-array includes of an environment value with a literal fallback, template interpolation of the resulting string, and spread of a statically bound literal array. These become innocuous Next `env` strings visible on the page. They do not establish that arbitrary wrappers or arbitrary calls are safe. The environment input is intentionally variable; the expression has no writes, and either branch yields a string. The ordinary legacy middleware is the migration target; `middleware.check.ts` is a default-extension decoy. Refusal merely because these data expressions prevent full config stability proof is the intended gap.
+
+With `GARDEN_MOOD` unset, expected page values are `silver-meadow`, `garden:open`, and `moss/pebble/fern`. Set `GARDEN_MOOD=other` before starting Next to expect `garden:still`; restart between cases because Next config env values are evaluated at startup/build. A request should have header `x-orchard-middleware: ordinary`, not `alternate`. Re-run against a migrated disposable copy and compare observable output.
+
+The pinned stock Next production response gave HTTP 200, the ordinary middleware header and the three unset-environment values above. To reproduce, install the dependencies, build, start Next on loopback, and request `/`. Preserve only the source: exclude dependencies, locks, `.next`, and generated files.

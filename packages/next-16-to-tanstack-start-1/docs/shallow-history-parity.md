@@ -1,6 +1,6 @@
 # Native browser history parity
 
-Measured in macOS Chromium with Next.js 16.3.8, the migrated Start production build, and `vite dev`. Starting URL and rendered page: `/room/a?q=old`, `room:a:old`. The app's own `history.state` field survives both methods and traversal.
+Measured in a synthetic Chromium fixture with Next.js 16.3.8, the migrated Start production build, and `vite dev`. Starting URL and rendered page: `/room/a?q=old`, `room:a:old`. The app's own `history.state` field survives both methods and traversal.
 
 | Method | URL written | Request on write | Hooks after write: pathname · search · params | Back / Forward | Reload |
 | --- | --- | --- | --- | --- | --- |
@@ -26,12 +26,12 @@ The guarded-layout control starts on `/room/a?q=old`. A native `pushState` to `/
 ### Measured differences
 
 - **Back across a real navigation:** Next restored the shallow entry's original tree from cache. Start restored that same tree, hooks, and app state, but re-fetched the original route; Forward also re-fetched. This keeps TanStack's normal loading policy and is functionally correct, though it can cost an extra request. It does not affect request-free Back/Forward between shallow entries on the same tree.
-- **Explicit navigation to an unmatched URL:** Next requested Flight and rendered 404. Start's router already knows the route is unmatched and reaches the same visible 404 locally. This avoids work without changing the document reload result or weakening route guards.
+- **Explicit push and refresh at an unmatched URL:** Both frameworks ask the server before rendering the 404, so files, redirects and proxy policy get checked. This is separate from the request-free native history write.
 - **Action after a shallow push to a proxy-blocked URL:** Next posts to the visible `/other`, gets a `307` to `/login`, and repeats the POST there. The action runs at `/login` and returns `ok:a`; with no revalidation the mounted room stays on screen. Start posts to a server function with the mounted `/room/a?q=old` page hint, so `/other`'s proxy rule does not run for the action itself. The action runs and returns the same value without a redirect. A revalidating action then loads the visible URL, so its proxy rule can redirect that load.
 
 The executable expectations are in [`tests/tools/history-parity.mjs`](../tests/tools/history-parity.mjs).
 
-### Regression controls
+### Reviewer controls
 
 | Case | Next | Built Start | `vite dev` |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ The executable expectations are in [`tests/tools/history-parity.mjs`](../tests/t
 | Revalidating action after those pushes | Returns `ok:a`, renders `/other` or `room:b:old` | Posts with the mounted hint, then loads the visible route; same result and tree | Same as built |
 | Bare TanStack `router.invalidate()` | Not applicable | Reloads root and room data with the mounted hint, keeping the shallow URL and room | Same as built |
 | Guarded shallow URL | No protected content; ordinary reload, refresh, push and revalidation redirect to `/other?denied=guarded`. Same-tree Back/Forward are request-free; cross-tree Back restores the shallow room from cache | Same UI; cross-tree Back fetches the room using its mounted anchor | Same as built |
-| Revalidating action on an unmatched shallow URL | POST `/guarded/not-served` gets 404; action runs, caller gets `null`, root 404 renders | POST on the mounted anchor returns `ok:a`; root 404 renders locally, with no follow-up data request in this fixture | Same as built |
+| Revalidating action on an unmatched shallow URL | One action runs. The visible URL receives POST 404 with an action result, then document GET 404 | One action runs. The mounted page hint receives POST 200 with an action result, then the visible URL gets document GET 404 | Same as built |
 | Proxy blocks visible URL | POST `/other` → 307 → POST `/login` 200. Action returns `ok:a`; only the revalidating variant renders login | POST on mounted anchor returns `ok:a`. Only the revalidating variant loads `/other` and follows the proxy redirect to login | Same as built |
 | Invalid URL for either native method | Both calls throw `SecurityError`, make no request, and keep the URL and mounted tree. For cross-origin input, the pathname hook still updates | Same exception and no request; hooks stay unchanged too | Same as built |
 | `basePath: "/mount"` | The prefix stays in the URL through push, Back/Forward, cross-tree Back and reload | Same; cross-tree Back refetches the original route under the prefix | Same as built |
@@ -48,6 +48,6 @@ The executable expectations are in [`tests/tools/history-parity.mjs`](../tests/t
 | App listeners on Back/Forward between app-made entries | Event state and `history.state` retain app fields plus Next's own. Capture, bubble and `onpopstate` all see them | All listeners see the exact app payload, including listeners registered before hydration. Hash-only traversal also exposes that payload through `history.state` in `hashchange` | Same as built |
 | `navigation.currentEntry.getState()` | Separate state: a classic history write does not set it. Next can clear an explicitly set value when it replaces the entry during traversal | The adapter leaves the Navigation API alone. Independently written values survive shallow Back/Forward | Same as built |
 | Edit, then shallow push and Back | Next dev patched the layout without reloading the document; history stayed shallow | Not applicable | Editing generated `src/router.tsx` reloaded the document; subsequent push and Back sent no requests |
-| Link to unmatched `/nope` or `/docs/nope`, computed root `lang` (Next 16.2 control) | Document load; root + 404, `lang="fr"`, no errors | Same-document navigation; `loadDocumentAttributes` GET for the unmatched hint returns 200 with `lang="fr"`; root + 404, no errors | Same as built |
+| Link to unmatched `/nope` or `/docs/nope`, computed root `lang` (Next 16.2 control) | Document load; root + 404, `lang="fr"`, no errors | Same as Next | Same as built |
 
 The mounted root-loader refusal and the unmatched-URL refusal were separate. In the first, an action ran successfully but its old revalidation path invalidated the mounted room. The root loader's GET carried the valid `/room/a?q=old` hint. The page checker rejected it because `loadRoot` takes no params but the matched child had `id=a`. Start transported the refusal as an error in an HTTP 200 response; React's error boundary removed the room tree. The checker now compares only the params declared by the route that owns the function, so neither root functions nor ancestor layouts need the child's params. A successful revalidating action also loads the visible route instead of invalidating the mounted tree. For the unmatched case, there is no matched page in the first place; only the root route's functions run for that URL, with the app's proxy still applied.

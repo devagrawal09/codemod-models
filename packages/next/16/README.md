@@ -56,6 +56,8 @@ Import it as `@codemod-models/next-16`. `src/index.ts` is the entry; the package
 | `findDataFetching(node)` | `getServerSideProps`, `getStaticProps`, `getStaticPaths`, `getInitialProps`, `generateStaticParams` |
 | `findMetadata(node)` / `findSegmentConfig(node)` | `metadata`, `generateMetadata`…; `dynamic`, `revalidate`… with literal values |
 | `findRequestApis(node)` | `cookies()`, `headers()`, `draftMode()`, `connection()`, `params`, `searchParams`, each `access: "awaited" \| "read" \| "passed"` |
+| `connectionUses(root)` | Potential runtime `connection` sites in `next/server` and `next/server.js`; `handler` proves a direct awaited App Router handler call. Erased inline import types are not runtime sites. |
+| `isServerImportType(specifier)` | Proves a `next/server` or `next/server.js` specifier is in an erased TypeScript `import(...)` type rather than a runtime loader. |
 | `findNavigations(node, { flagged? })` / `routerModule(receiver)` | Proven literal navigations; an optional `flagged` array receives unknown router origins for literal `push`/`replace`/`prefetch` calls. `routerModule` returns a module string, `null`, or an unknown fact. |
 | `middlewareOf(nodeOrPath)` | proxy.ts, else the deprecated middleware.ts: the handler, `config.matcher` |
 | `configOf(nodeOrPath)` | An editable next.config object through wrappers, variables and config functions; requires one unambiguous object. For a nonthrowing inventory use `getNextConfig(app)`. |
@@ -190,3 +192,14 @@ HTTP method exports. Deferred callbacks, other function bodies, module-level
 uses, cache directives, explicit dynamic settings and unclassified reads don't
 get that mark. This is a conservative site classification, not a guarantee
 about whether Next prerenders a route. See `tests/connection.test.ts`.
+
+`@codemod-models/next-16/metadata-fields` is dependency-free so migrations
+can resolve dynamic App Router metadata at request time. `resolveAppleWebApp`
+distinguishes boolean opt-in from the defaults on an options object.
+
+`next().findStaticImageModules(root)` records literal ESM requests for the
+built-in image extensions, including re-exports, namespace and dynamic
+imports. It does not claim a file exists. Resource queries, declarations and
+type-only imports are not ordinary asset requests. Check `stockImageLoader`
+separately: unoptimized delivery still has object imports, but disabled image
+imports, custom build rules and unreadable config do not establish that shape.

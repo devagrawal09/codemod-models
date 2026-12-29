@@ -13,7 +13,7 @@ This directory is published to the Codemod Registry as **`next-to-tanstack-start
 
 `codemod publish` bundles `workflow.ts` with the models it imports into one `workflow.ts` that imports only `codemod/*` modules, and uploads that with the other staged files (37 files, about 750 KB gzipped for 0.1.0). The development manifest `codemod.yaml` here is `private`, so an accidental publish of this directory isn't public.
 
-`tests/registry-bundle.test.ts` (part of `npm test`) stages the package, runs `codemod publish` against a local HTTP server standing in for the registry (nothing is sent anywhere), unpacks the upload outside the repo and runs its bundle on a small app. It checks the file list, the manifest name and version, that the bundle imports nothing but `codemod/*` and `node:*`, and that it names no absolute path.
+`tests/registry-bundle.test.ts` stages the package, runs `codemod publish` against a local HTTP server standing in for the registry (nothing is sent anywhere), unpacks the upload outside the repo and runs its bundle on a small synthetic app. It checks the file list, manifest, allowed bundle imports, and absence of absolute paths.
 
 ## Checklist
 
@@ -43,19 +43,19 @@ Use `codemod@2.2.1` or `codemod@latest`, not `codemod@next` as some Codemod docs
 
 ## Check the published package
 
-Use a clean copy of the `pages-api` fixture from `tests/fixtures/pages-api` in a temporary directory outside the checkout. From the fixture copy:
+From outside this repository, run the published package on a disposable copy
+of `tests/fixtures/default-slash-order`. It is a synthetic app; do not use a
+working project for this check.
 
 ```sh
-npx codemod@latest search next-to-tanstack-start
 npx codemod@latest next-to-tanstack-start --param reportOnly=true --no-interactive
 npx codemod@latest next-to-tanstack-start --param install=false --param finalize=false --approve=shell --no-interactive
 ```
 
-Check that the first run writes nothing and the migration produces the marker and report. Compare the resulting files with a run using the staged bundle on a fresh copy of the same fixture. The local publishing contract is covered by [tests/registry-bundle.test.ts](tests/registry-bundle.test.ts); the fixture's route behavior is checked by [tests/tools/pages-api-parity.mjs](tests/tools/pages-api-parity.mjs).
-
-**0.1.2** fixes two rewrites of package.json scripts: `corepack pnpm next start` became `corepack node …`, which isn't a command, and `echo "next start needs a build"` lost its closing quote. Known limit: only simple scripts whose next command is plain text get the fixes. One with a `$(…)`, an escaped quote, a parenthesis, a comment, a redirect, a second line, or a variable or quote in the command comes out as 0.1.1 wrote it ([GAPS.md](GAPS.md) has the list).
-
-With `install=false finalize=false`, the same source inputs and package version should produce the same migrated tree. A full run installs from npm, so its lockfile and output can drift with the registry.
+Check that the first command leaves the fixture unchanged and the second
+writes the migration with no compatibility-mode notice. Compare the generated
+files to the staged workflow's output on a separate copy of the same fixture.
+See the fixture's `NOTES.md` for the build and HTTP check.
 
 ## If something is wrong
 
@@ -73,15 +73,17 @@ Copies already downloaded stay downloaded, and a later version can't make a publ
 
 ## Not done
 
+- **No `repository` in the manifest.** Add a source link when there is a public source URL for the published version.
 - **Licence:** `package.json` says Apache-2.0 and the development `codemod.yaml` says MIT. `registry/codemod.yaml` says Apache-2.0. The bundle also inlines the TanStack model packages, whose `package.json` says MIT. No LICENSE file is staged.
 - **No GitHub Actions trusted publishing.** That needs a public repository whose owner matches the scope. The name is unscoped.
+- **`tools/check-models` wasn't run.** It needs a 2.1 CLI binary under `.iso/`.
 - The report still names the workflow `next-16-to-tanstack-start-1` (`report.workflow`), and the migration marker's `migratedBy` is `@codemod-models/next-16-to-tanstack-start-1`. They're identities that existing migrated apps and tests read, so they weren't renamed.
 
 ## Known limits a reader can hit
 
 These aren't all flagged at run time. `registry/README.md` lists them too.
 
-- Pages Router `pages/` files other than `pages/api` aren't moved, and the report may not mention them.
+- Pages Router `pages/` files other than `pages/api` aren’t moved, and the report may not mention them.
 - No-JS form submits: a native Server Action form submit doesn't run the action before hydration.
 - Server actions don't enforce Next's request body limit, and production action error text can reach the browser.
 - `install=false finalize=false` isn't read-only: on an app the workflow accepts, it writes the whole migration. `reportOnly=true` is the read-only mode.

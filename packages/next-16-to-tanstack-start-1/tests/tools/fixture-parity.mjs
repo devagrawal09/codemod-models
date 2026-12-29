@@ -16,6 +16,7 @@
 //                  comparing (in Next.js's, with side "expected")
 //   knownFailing   [{ at, why }]: the expected answer is right and the migration doesn't give it yet; when it does, the
 //                  run fails so the entry is removed
+//                  Optional exact: {expected, actual} pins both complete values at one literal path.
 // `at` is a path in the answers ("nothingHere.text"), with * for one step.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -24,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { migrateFixture, run, withBuiltServer } from "./built-fixture.mjs";
+import { acceptsDifference, pathMatches } from "./fixture-differences.mjs";
 
 const [name, mode = "start"] = process.argv.slice(2);
 assert.ok(name && ["start", "next", "record"].includes(mode), "usage: fixture-parity.mjs <fixture> [start|next|record]");
@@ -31,12 +33,6 @@ const fixture = fileURLToPath(new URL(`../fixtures/${name}/`, import.meta.url));
 const settings = JSON.parse(readFileSync(join(fixture, "parity.json"), "utf8"));
 const work = mkdtempSync(join(tmpdir(), `fixture-parity-${name}-`));
 const dir = join(work, "app");
-
-const pathMatches = (pattern, path) => {
-  const wanted = pattern.split(".");
-  const parts = path.split(".");
-  return parts.length >= wanted.length && wanted.every((part, i) => part === "*" || part === parts[i]);
-};
 
 /** Every leaf that differs, as [path, expected, actual]. */
 function differences(expected, actual, path = "") {
@@ -97,13 +93,13 @@ try {
       const found = mode === "start" ? differences(rewrite("expected", expected), rewrite("actual", actual)) : differences(expected, actual);
       const known = mode === "start" ? settings.knownFailing ?? [] : [];
       for (const [path, wanted, got] of found) {
-        const entry = known.find(({ at }) => pathMatches(at, path));
+        const entry = known.find(rule => acceptsDifference(rule, path, wanted, got));
         if (entry) { console.log(`known failing: ${path} (${entry.why})`); continue; }
         failed++;
         console.error(`DIFFERENT ${file} ${path}\n  Next.js: ${JSON.stringify(wanted)}\n  ${mode}: ${JSON.stringify(got)}`);
       }
       for (const entry of known)
-        if (!found.some(([path]) => pathMatches(entry.at, path))) { failed++; console.error(`FIXED ${file} ${entry.at}: remove it from knownFailing`); }
+        if (!found.some(([path]) => entry.exact ? entry.at === path : pathMatches(entry.at, path))) { failed++; console.error(`FIXED ${file} ${entry.at}: remove it from knownFailing`); }
     } finally {
       for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }

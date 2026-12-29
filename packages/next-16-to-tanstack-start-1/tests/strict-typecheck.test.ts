@@ -178,6 +178,15 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
     }
     assert.ok(written["vite.config.ts"]?.includes("runtimeFileReads()"), "the fixture's vite.config carries the runtime-file reads");
     assert.ok(written["vite.config.ts"]?.includes("staticProxyDev"), "and the public-file guard");
+    // Next explicitly permits undefined here even with exactOptionalPropertyTypes.
+    writeFileSync(join(dir, "src/start/metadata-inputs.ts"), `import type { Metadata } from "./metadata";
+export const examples: Metadata[] = [
+  { referrer: undefined, appleWebApp: undefined, robots: undefined, formatDetection: undefined },
+  { appleWebApp: { title: undefined, startupImage: { url: "/splash", media: undefined } } },
+  { formatDetection: { telephone: undefined } },
+  { robots: { "max-snippet": undefined, googleBot: { follow: undefined } } },
+];
+`);
     const checked = [
       ...filesUnder(join(dir, "src/start"), /\.tsx?$/),
       ...["vite.config.ts", "app.config.ts", "src/server.ts", "src/router.tsx", "src/routeTree.gen.ts", "app/actions.ts"].map((path) => join(dir, path)),

@@ -1,7 +1,11 @@
 # Scoped styles in client components
 
-`npm run test:scoped-styles` compares the source and migrated production builds
-before hydration, after hydration, and after a client-side navigation. Expect
-matching computed styles for scoped, dynamic, global, and imported CSS,
-including pseudo-elements and keyframes. An ordinary style edit should take
-effect after rebuilding.
+Kind: must migrate; source last observed 2026-12-29; not a protection. Next 16.4.6 (stock Turbopack), React 19.2.4, TypeScript 6.0.2 strict/bundler, npm 11.19.0, Node 24.21.0, Playwright 1.58.2. `Extra.tsx` separately covers interpolated styles, global styles and imported CSS templates. `control/dynamic-example.txt` is a textual example; `Extra.tsx` is the executed dynamic control.
+
+Rule: Next's static scoped style tag in a client component scopes its browser styles; a migration must preserve the actual computed result, not just suppress a type error. The fixture has independent selectors, a media rule and a pseudo-element, a style behind a rendered conditional, same-named authored keyframes, and an unstyled same-class outsider. Nothing promises these keyframes are renamed independently: stock Next 16.4.6 gave them the same computed name in this fixture. Both scopes in the unhydrated production HTML had absent styles, then acquired styles after hydration. These are measured source behaviors, not general claims about the library or framework.
+
+On separate source and migrated copies, install, build and start each as a production server on loopback. With any installed Chromium supplied in `CHROME`, record `BASE_URL=http://127.0.0.1:$PORT node check/browser.cjs > source.json` against stock Next; run it against Start with `COMPARE_WITH=source.json` and point `BASE_URL` at Start. This derives expected answers from Next each time: computed color/background/pseudo-element/animation grouping and duration before hydration (JS disabled), after hydration and after a genuine SPA navigation. It normalizes generated animation names to equivalence groups but preserves whether they are distinct. All requests are loopback and telemetry is off.
+
+`node control/compiler-counterexample.cjs.txt`, after installing the fixture, compares the installed Next compiler and the documented `styled-jsx/babel` compiler on the two actual component files. In the pinned versions the former leaves their animation names equal and the latter assigns distinct names. Therefore adding that Babel plugin alone is not a behavior-preserving solution. The script uses private Next internals as a diagnostic, not as a supported compiler integration.
+
+The `npm run test:scoped-styles` workflow test uses the public SWC plugin API with `@swc/core` 1.15.47, `@swc/plugin-styled-jsx` 13.19.0 and `styled-jsx` 5.1.6 in the migrated app. It compares this fixture, including a comment that looks like a style tag, to a newly built Next source in no-JavaScript, hydrated and navigation states. It also runs the target typecheck and confirms an ordinary style edit is reflected after a rebuild, even with a comment containing the old tag. These pinned results do not establish equivalence for other source versions or CSS forms.

@@ -38,7 +38,7 @@ run(process.env.CODEMOD_CLI || "codemod", ["workflow", "run", "-w", resolve(work
   "--allow-dirty", "--disable-analytics", "--param", "install=false", "--param", "finalize=false"], app);
 const bridge = join(app, "src/start/server-externals.ts");
 assert.ok(existsSync(bridge), "the generated project contains the bridge");
-// Red: substitute only the vanilla Round 3 generated stand-in, so the two builds
+// Red: substitute only the baseline generated stand-in, so the two builds
 // differ by the stand-in under test and not by generated page or config.
 if (baseline === "red") {
   assert.ok(process.env.BASELINE_STAND_IN);

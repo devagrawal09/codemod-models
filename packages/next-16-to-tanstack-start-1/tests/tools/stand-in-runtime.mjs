@@ -28,6 +28,10 @@ const write = (path, contents) => {
   writeFileSync(target, contents);
 };
 const locale = "/en";
+const routeCookieLines = [
+  "login=; Path=/; Max-Age=0", "default-scope=; Max-Age=0", "theme=raw; Path=/",
+  "repeat=one; Path=/", "repeat=two; Path=/", "repeat=one; Path=/",
+];
 const writeApp = (path, contents) => write(`app/[locale]/${path}`, contents.replace(
   /(?:\.\.\/)+src\/start/g, reference => `../${reference}`,
 ));
@@ -78,6 +82,12 @@ export default async function Page() {
   cache.cacheLife("default"); cache.unstable_cacheLife("default");
   cache.cacheTag("fixture"); cache.unstable_cacheTag("fixture");
   const metadata = meta.metadataToHead({ title: "fixture title" });
+  const mobile = meta.metadataToHead(meta.fileManifest(undefined, "/manifest.webmanifest", "/gallery"), {
+    themeColor: [{ media: "screen", color: "ivory" }, { media: "print", color: "navy" }],
+  });
+  const colors = meta.documentThemeColors([{ loaderData: { head: mobile } }]);
+  if (mobile.links[0]?.["href"] !== "/gallery/manifest.webmanifest" ||
+      colors.map(item => item.color).join(",") !== "ivory,navy") throw new Error("lost mobile document metadata");
   const head = meta.routeHead(meta.metadataToHead({ title: "fixture head" }), { matches: [], match: { id: "/server" } });
   const robots = meta.robotsToText({ rules: { userAgent: "*", allow: "/" } });
   const sitemap = meta.sitemapToXml([{ url: "https://fixture.invalid/" }]);
@@ -109,6 +119,9 @@ import * as nav from "../../../src/start/next/navigation";
 import { useReportWebVitals } from "../../../src/start/next/web-vitals";
 import { formatUrl } from "../../../src/start/next/link";
 import { Examples } from "../../examples/shared";
+// Importing request APIs through a shared dependency must build. Deliberately
+// invoke them only in the negative browser probe below.
+import { headers, cookies } from "../../../src/start/next/headers";
 const ClientOnly = dynamic(() => import("../../examples/lazy"), {
   ssr: false, loading: () => <p>fixture browser-only fallback</p>
 });
@@ -126,6 +139,16 @@ export default function Page() {
     <p>{path}::{params.slug}::{search.get("search")}::{typeof router.push}</p>
     <p>{segments.join(",")}::{segment ?? "no segment"}</p>
     <p>{formatUrl({ pathname: "/server", hash: "format-url" })}</p>
+    <button id="request-boundary" onClick={async event => {
+      const button = event.currentTarget;
+      let denied = 0;
+      for (const read of [headers, cookies]) {
+        try { await read(); } catch (error) {
+          if (error instanceof Error && error.message.includes("only be called on the server")) denied++;
+        }
+      }
+      button.textContent = String(denied);
+    }}>check request boundary</button>
     <Examples /><ClientOnly />
   </>;
 }`;
@@ -537,6 +560,19 @@ async function browserControls(origin, prefix, side) {
   const browser = await chromium.launch();
   try {
     const results = {};
+    if (side === "start") {
+      const page = await browser.newPage();
+      try {
+        await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+        await page.goto(`${origin}${prefix}/client/example?search=value`);
+        await page.locator("text=fixture browser-only fallback").waitFor({ state: "hidden" });
+        const button = page.locator("#request-boundary");
+        await button.click();
+        await page.waitForFunction(() => document.querySelector("#request-boundary")?.textContent === "2");
+      } finally {
+        await page.close();
+      }
+    }
     for (const [name, slug] of controls) {
       const page = await browser.newPage();
       try {
@@ -864,6 +900,7 @@ try {
     // at the same versions migration/styled-jsx.ts emits for apps with scoped styles.
     devDependencies: {
       "@swc/core": "1.15.47", "@swc/plugin-styled-jsx": "13.19.0",
+      "image-size": "2.4.0", // The fixture installs pruned static-images.ts too.
       typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@types/node": "^22.0.0",
     },
   }));
@@ -909,7 +946,33 @@ try {
   writeApp("client/[slug]/page.tsx", client);
   writeApp("imports/page.tsx", imports);
   writeApp("cache/route.ts", `
+    import { cookies } from "next/headers";
+    import { setCookie } from "@tanstack/react-start/server";
     import * as cache from "../../src/start/next/cache";
+    export async function GET(request: Request) {
+      const mode = new URL(request.url).searchParams.get("mode");
+      if (mode === "start-only") {
+        setCookie("login", "staged", { path: "/" });
+      } else if (mode === "mixed-different" || mode === "mixed-shared") {
+        const store = await cookies();
+        if (mode === "mixed-shared") store.set({ name: "theme", value: "staged", path: "/" });
+        setCookie("login", "native", { path: "/" });
+        store.set("unrelated", "staged", { path: "/" });
+        setCookie("last", "native", { path: "/" });
+      } else if (mode === "separate") {
+        (await cookies()).set("unrelated", "staged", { path: "/" });
+      } else if (mode !== "raw") {
+        const store = await cookies();
+        store.set("login", "staged", { path: "/" });
+        store.set("default-scope", "staged", { path: "/en" });
+        store.delete("theme");
+        store.set("theme", "nested", { path: "/settings" });
+        store.set("theme", "domain", { path: "/", domain: "example.invalid" });
+      }
+      const headers = new Headers({ location: "/en" });
+      for (const line of ${JSON.stringify(routeCookieLines)}) headers.append("set-cookie", line);
+      return new Response(null, { status: mode === "redirect" ? 303 : 200, headers });
+    }
     export async function POST() {
       cache.revalidateTag("fixture"); cache.updateTag("fixture"); cache.revalidatePath("/en/server");
       cache.refresh(); cache.unstable_expireTag("fixture"); cache.unstable_expirePath("/en/server");
@@ -936,6 +999,9 @@ try {
   const negative = join(dir, "src/routes/$locale/forbidden");
   const parked = join(dir, "negative-routes");
   renameSync(negative, parked);
+  // A server API mentioned by a top-level type query can survive Start's
+  // client transform when TypeScript preserves imports verbatim.
+  write("src/start/next/tsconfig.json", JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }));
   run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
   // Every stand-in and the generated config, server and router, with React, TanStack and Nitro's own types,
   // under the strictest flags and the fixture's (the build wrote the route tree the router imports).
@@ -972,6 +1038,35 @@ try {
     catch (error) { failures.push(new Error(label, { cause: error })); }
   };
   const startClient = await withBuiltServer(dir, { framework: "start", ready: locale }, async origin => {
+    for (const mode of ["start-only", "raw", "separate", "staged", "redirect", "mixed-different", "mixed-shared", "start-only"]) {
+      const response = await fetch(`${origin}${locale}/cache?mode=${mode}`, { redirect: "manual" });
+      check(`route cookie order: ${mode}`, () => {
+        assert.equal(response.status, mode === "redirect" ? 303 : 200);
+        assert.equal(response.headers.get("location"), "/en");
+        const actual = response.headers.getSetCookie();
+        if (mode === "start-only") {
+          assert.equal(JSON.stringify(actual) === JSON.stringify([...routeCookieLines.slice(1), "login=staged; Path=/"]),
+            true, "native Start helper precedence must not depend on an earlier shim request");
+          return;
+        }
+        if (mode === "separate") {
+          assert.equal(JSON.stringify(actual) === JSON.stringify([...routeCookieLines, "unrelated=staged; Path=/"]),
+            true, "unrelated staged cookies should keep Start's ordinary append behavior");
+          return;
+        }
+        if (mode === "mixed-different" || mode === "mixed-shared") {
+          const expected = [...routeCookieLines.slice(1), "login=native; Path=/", "unrelated=staged; Path=/", "last=native; Path=/"];
+          assert.equal(JSON.stringify(actual) === JSON.stringify(expected),
+            true, "only a name written by the shim and returned by the route should change precedence");
+          return;
+        }
+        assert.equal(JSON.stringify(actual.slice(-routeCookieLines.length)) === JSON.stringify(routeCookieLines),
+          true, "explicit cookie lines must be sent verbatim, in order");
+        const retained = mode === "raw" ? [] : ["default-scope=staged; Path=/en", "theme=nested; Path=/settings", "theme=domain; Domain=example.invalid; Path=/"];
+        assert.equal(JSON.stringify(actual.slice(0, -routeCookieLines.length).sort()) === JSON.stringify(retained.sort()),
+          true, "only staged cookies at other explicit paths or domains should remain");
+      });
+    }
     const imported = await request(origin, `${locale}/imports`);
     check("RSC module import audit", () => {
       assert.equal(imported.status, 200);

@@ -63,3 +63,13 @@ A known array of strings is not a known set of extensions. Even an immutable
 `const suffixes = ['entry.tsx']; export default { pageExtensions: [...suffixes, 'entry.ts'] }`
 remains unproved. Compare the literal and mutated variants in the migration's
 `tests/conventions.test.ts` before adding a value proof for this case.
+
+### Static image modules
+
+The source reader does not evaluate custom loader functions, package aliases,
+resource queries, ambient module declarations or the contents of an asset.
+`tests/static-image-modules.test.ts` separates loader selection from recognized
+request syntax. For a disabled image loader, check webpack and Turbopack
+separately: Next 16.2 can still render an object under Turbopack after removing
+the global types, while webpack without a replacement loader fails to parse it.
+Static redirect analysis leaves imported object properties unproved: `as const` does not freeze a value or establish runtime ownership.

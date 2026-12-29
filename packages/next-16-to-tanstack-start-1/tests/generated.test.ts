@@ -1,7 +1,7 @@
 // What the migration writes, checked by the tools that will read it: strict tsc and Node itself,
 // not the text of the output.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -67,8 +67,7 @@ export default function Layout({ children }: { children: React.ReactNode; params
       beforeLoad?: (context: { matches: Array<{ staticData: {}; params: object }> }) => void;
       component: () => React.JSX.Element;
     }) => { useParams: () => object };
-    export function notFound(options?: { routeId?: string }): Error;
-    export const rootRouteId: "__root__";
+    export { notFound, rootRouteId } from "@tanstack/router-core";
     export function useLocation<T>(options: { select: (location: { pathname: string }) => T }): T;
   }`;
   const app = {
@@ -78,6 +77,10 @@ export default function Layout({ children }: { children: React.ReactNode; params
   const out = await migrate(app);
   const dir = written({ ...app, ...out, "stubs.d.ts": stubs });
   try {
+    // Stub only the route tree. Check the generated guard against the installed
+    // Router as well, without the ambient layout fixture declarations.
+    symlinkSync(dirname(NODE_TYPES), join(dir, "node_modules"), "dir");
+    assert.equal(typecheck(dir, "src/start/no-page.ts"), "");
     assert.equal(typecheck(dir, ...routes, "stubs.d.ts"), "");
     for (const route of routes) assert.match(out[route]!, /children: <Outlet \/>/);
     assert.doesNotMatch(out[routes[0]!]!, /Route\.useParams|\[params\]/);
