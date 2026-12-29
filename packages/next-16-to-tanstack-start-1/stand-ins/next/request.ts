@@ -263,7 +263,7 @@ function sourceAsRouterReads(source: string): string {
 
 /** A rule's params, by where they come from: its source (the path) and its has items. Null when it doesn't match. */
 function matchRuleParts(rule: Matchable, request: Request, url: URL, pathname: string, raw = false): { path: Record<string, string>; has: Record<string, string> } | null {
-  // `raw`: a path as it was sent (a file name the router has no path for), matched against the source as written.
+  // `raw`: a path as sent (a spelling redirect or a non-route file), matched against the source as written.
   const { regex } = compileSource(raw ? rule.source : sourceAsRouterReads(rule.source));
   const match = regex.exec(pathname);
   if (!match) return null;
@@ -754,6 +754,21 @@ export async function runNextPipeline(
   staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean },
   entry?: Request,
 ): Promise<Response> {
+  const scope = { request: { live: true } };
+  try {
+    return await connectionContext.run(scope, () => runNextPipelineInContext(request, pipeline, handle, staticRewrite, entry));
+  } finally {
+    scope.request.live = false;
+  }
+}
+
+async function runNextPipelineInContext(
+  request: Request,
+  pipeline: Pipeline,
+  handle: (request: Request) => Promise<Response> | Response,
+  staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean },
+  entry?: Request,
+): Promise<Response> {
   const { config, proxy } = pipeline;
   // This run decides next.config's headers() for the answer (otherAnswersWithRuleHeaders adds them to no answer of its).
   claimRuleHeaders();
@@ -794,7 +809,22 @@ export async function runNextPipeline(
     const final = requestPath(finalPath);
     const again = shared.__nextToStartPublicAssets?.canonicalPathOf?.(finalPath);
     if (!final || "redirect" in final || (again !== undefined && again !== finalPath)) return outsideMountResponse();
-    return new Response(new TextEncoder().encode(location), { status: 308, headers: { location, refresh: `0;url=${location}` } });
+    // Match the incoming spelling, as Next does, not a second path the browser
+    // hasn't requested yet. In particular, never set a destination-only cookie.
+    let headers: Headers;
+    try {
+      headers = ruleHeadersFrom((await config.headers?.()) ?? [], request, url, url.pathname, config, true);
+    } catch (error) {
+      if (!(error instanceof HeaderRuleError)) throw error;
+      reportHeaderRule(error);
+      return ruleErrorResponse();
+    }
+    // A user-supplied rule can't change this redirect's destination or describe
+    // bytes we generated. Keep the already validated one-hop local target.
+    for (const key of STATIC_FILE_ONLY_HEADERS) headers.delete(key);
+    headers.set("location", location);
+    headers.set("refresh", `0;url=${location}`);
+    return new Response(new TextEncoder().encode(location), { status: 308, headers });
   }
   const path = "path" in form ? form.path : url.pathname;
   let responseHeaders: Headers;
@@ -992,6 +1022,7 @@ export type Pipeline = {
 // may run in another bundle of the server than src/server.ts.
 const shared = globalThis as typeof globalThis & {
   __nextToStartPipeline?: Pipeline;
+  __nextToStartConnectionContext?: AsyncLocalStorage<{ request: { live: boolean }; handler?: { active: boolean } } | undefined>;
   __nextToStartPageHeaders?: AsyncLocalStorage<Headers>;
   __nextToStartPublicAssets?: {
     has(pathname: string): boolean;
@@ -1012,6 +1043,7 @@ const shared = globalThis as typeof globalThis & {
   __nextToStartRuleHeaderClaims?: AsyncLocalStorage<{ claimed: boolean }>;
 };
 const pageHeaders = (shared.__nextToStartPageHeaders ??= new AsyncLocalStorage<Headers>());
+const connectionContext = (shared.__nextToStartConnectionContext ??= new AsyncLocalStorage<{ request: { live: boolean }; handler?: { active: boolean } } | undefined>());
 const ruleHeaderClaims = (shared.__nextToStartRuleHeaderClaims ??= new AsyncLocalStorage<{ claimed: boolean }>());
 
 /**

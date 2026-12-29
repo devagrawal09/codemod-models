@@ -256,18 +256,27 @@ export function appCode(
   const badHookFiles = new Set(clientHookFlags.map(({ file }) => file));
   const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx), ...clientHookFlags];
   for (const path of inventory.sources) {
+    // Root documents are rewritten elsewhere, but their request-time uses still need review.
+    const text = source.get(path) ?? "";
+    const root = parse({ text, path, language: "tsx" }).root();
+    if (text.includes("next/server")) {
+      const handler = plan.routes.some(route => route.kind === "handler" && route.source === path);
+      for (const use of next().connectionUses(root)) {
+        if (handler && use.handler) continue;
+        flagged.push({
+          file: path,
+          line: use.node.range().start.line + 1,
+          why: "next/server connection() only resolves in a live route handler. Rendering, module loading and after callbacks are not supported; review unclassified calls and move request-dependent work into the handler. Start does not reproduce Next's prerender or cache behavior.",
+        });
+      }
+    }
     if (skipped.has(path)) {
-      const text = source.get(path) ?? "";
       for (const specifier of [LINK_MODULE, NAVIGATION_MODULE])
         if (new RegExp(`["']${specifier}["']`).test(text))
           standInsKept.add(specifier);
       continue;
     }
-    const root = parse({
-      text: source.get(path) ?? "",
-      path,
-      language: "tsx",
-    }).root();
+
     for (const tag of root.findAll({ rule: { any: [{kind: "jsx_opening_element"}, {kind: "jsx_self_closing_element"}] } })) {
       if (tag.field("name")?.text() === "style" && tag.children().some(attribute =>
         attribute.kind() === "jsx_attribute" && ["jsx", "global"].includes(attribute.child(0)?.text() ?? "")

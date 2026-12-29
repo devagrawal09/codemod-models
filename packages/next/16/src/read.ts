@@ -157,6 +157,58 @@ export function findCachedFunctions(node: SgNode): { node: SgNode; profile: stri
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 const METHODS: readonly HttpMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
+/**
+ * Sites that can read next/server's connection, with a narrow proof of direct
+ * request-handler use. Pages can ask Next to stop prerendering; cached work,
+ * module loading and after callbacks do not have that same contract. Never
+ * infer the caller of an escaped binding or an unclassified loader.
+ */
+export function connectionUses(root: SgNode, options: NextOptions = {}): { node: SgNode; handler: boolean }[] {
+  const result: { node: SgNode; handler: boolean }[] = [];
+  const server = (source: SgNode | null) => ["next/server", "next/server.js"].includes(stringValue(source) ?? "");
+  const typeOnly = (node: SgNode) => node.children().some(child => child.kind() === "type");
+  const unknown = (node: SgNode) => result.push({ node, handler: false });
+  let handlers: RouteHandler[] | undefined;
+  const cached = (node: SgNode) => directivesOf(node).some(({ value }) => /^use cache(?:$|:)/.test(value));
+  for (const statement of root.children()) {
+    if (!["import_statement", "export_statement"].includes(String(statement.kind())) ||
+        !server(statement.field("source")) || typeOnly(statement)) continue;
+    if (statement.kind() === "export_statement") {
+      if (statement.children().some(child => child.kind() === "*" || child.kind() === "namespace_export") ||
+          statement.findAll({ rule: { kind: "export_specifier" } }).some(spec => !typeOnly(spec) && spec.field("name")?.text() === "connection")) unknown(statement);
+      continue;
+    }
+    const namespace = statement.find({ rule: { kind: "namespace_import" } });
+    if (namespace && /\bconnection\b/.test(root.text())) unknown(namespace);
+    for (const spec of statement.findAll({ rule: { kind: "import_specifier" } })) {
+      if (typeOnly(spec) || spec.field("name")?.text() !== "connection") continue;
+      const binding = spec.field("alias") ?? spec.field("name")!;
+      const uses = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
+        .filter(node => node.text() === binding.text() && !node.equals(binding));
+      if (!uses.length) unknown(binding);
+      for (const node of uses) {
+        const call = node.parent();
+        const fn = enclosingFunction(node);
+        if (!fn || call?.kind() !== "call_expression" || !call.field("function")?.equals(node) ||
+            call.parent()?.kind() !== "await_expression" || cached(fn) || cached(root) ||
+            findExports(root).some(entry => entry.name === "dynamic")) {
+          unknown(node);
+          continue;
+        }
+        handlers ??= findRouteHandlers(root, options);
+        result.push({ node, handler: handlers.some(handler => handler.router === "app" && handler.node?.equals(fn)) });
+      }
+    }
+  }
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const name = call.field("function")?.text();
+    if (name !== "require" && name !== "import") continue;
+    const value = call.field("arguments")?.children().find(node => node.kind() === "string");
+    if (value && server(value) && /\bconnection\b/.test(root.text())) unknown(call);
+  }
+  return result;
+}
+
 export interface RouteHandler {
   /** The handler function; null when the export isn't one we can see (a re-export). */
   node: SgNode | null;

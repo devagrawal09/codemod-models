@@ -94,7 +94,7 @@ export const scenarios = {
     "next/cache.ts": "markRevalidated wasRevalidated revalidateTag updateTag revalidatePath refresh unstable_cache unstable_noStore noStore cacheLife unstable_cacheLife cacheTag unstable_cacheTag unstable_expirePath unstable_expireTag",
     "next/font-google.ts": "", // The template is empty; the fixture also exercises the synthesized Inter export.
     "next/headers.ts": "headers cookies",
-    "next/server.ts": "appRouteResponse serializeCookie RequestCookies ResponseCookies NextURL NextRequest toNextRequest NextResponse nextRequestHeaders isNextResponseNext rewriteOf after NextFetchEvent userAgent",
+    "next/server.ts": "connection appRouteResponse serializeCookie RequestCookies ResponseCookies NextURL NextRequest toNextRequest NextResponse nextRequestHeaders isNextResponseNext rewriteOf after NextFetchEvent userAgent",
   },
   "navigation": {
     "next/navigation.ts": `RedirectType redirect permanentRedirect notFound unstable_rethrow ReadonlyURLSearchParams useServerInsertedHTML ${serverHooks.join(" ")}`,

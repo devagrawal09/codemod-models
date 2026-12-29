@@ -144,8 +144,8 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   assert.match(shop, /staticData: \{ nextToStartPage: "splat", nextToStartParams: /);
   assert.match(out["src/routes/docs/$.tsx"] ?? "", /staticData: \{ nextToStartPage: true, /);
   const handler = out["src/routes/files/$/route.ts"]!;
-  assert.match(handler, /GET: \(\{ request, params, pathname \}\) => \(params\._splat \? appRouteResponse\(async \(\) => \{ const \{ GET \} = await loadHandler\(\);/);
-  assert.match(handler, /return GET\(toNextRequest\(request\), \{ params: syncable\(nextParams\(params, pathname, \[\["rest","splat",1\]\], "handler"\)\) \} as unknown as Parameters<typeof GET>\[1\]\); \}\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
+  assert.match(handler, /GET: \(\{ request, params, pathname \}\) => \(params\._splat \? \(async \(\) => \{ const \{ GET \} = await loadHandler\(\);/);
+  assert.match(handler, /return appRouteResponse\(\(\) => GET\(toNextRequest\(request\), \{ params: syncable\(nextParams\(params, pathname, \[\["rest","splat",1\]\], "handler"\)\) \} as unknown as Parameters<typeof GET>\[1\]\)\); \}\)\(\) : new Response\("Not Found", \{ status: 404 \}\)\),/);
   // An optional catch-all serves its bare URL.
   assert.doesNotMatch(out["src/routes/docs/$.tsx"] ?? "", /throw notFound/);
 });

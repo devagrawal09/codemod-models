@@ -177,3 +177,11 @@ it does not make computed `pageExtensions` a literal or admit arbitrary calls.
 It also handles a string list split by a literal separator, trimmed by a unary
 callback and filtered by the unshadowed `Boolean`, conditional string-list
 spreads, optional-string templates, and immutable JSON-like record-array spreads.
+
+### Request-time connection
+
+`next().connectionUses(root)` marks direct awaited calls inside App Router
+HTTP method exports. Deferred callbacks, other function bodies, module-level
+uses, cache directives, explicit dynamic settings and unclassified reads don't
+get that mark. This is a conservative site classification, not a guarantee
+about whether Next prerenders a route. See `tests/connection.test.ts`.

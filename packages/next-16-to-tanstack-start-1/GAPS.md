@@ -78,6 +78,14 @@ written, including when dynamic ownership, parent protection, or a root shell
 cannot be accounted for. The current regression fixture checks that latter
 pre-write boundary; it does not claim multi-document support.
 
+### Request-time rendering
+
+`connection()` resolves during a live migrated route handler only. A page may
+use it to defer prerendering in Next, but will throw in Start. The migration
+flags those calls and unclassified uses; see `tests/connection-scope.test.ts`.
+Test suspending prerenders, cache failures and streaming page responses against
+Next before expanding the supported context.
+
 ## Canonical slash ordering
 
 Next.js can return a 308 slash redirect before running middleware. In the migrated app the slash redirect may instead be a 307 with middleware headers. The next hop can still run middleware and reach the same final page. See [the slash-order fixture](tests/fixtures/default-slash-order) for the two-hop case.

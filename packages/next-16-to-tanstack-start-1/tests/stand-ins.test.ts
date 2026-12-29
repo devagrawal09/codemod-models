@@ -20,10 +20,39 @@ registerHooks({
 });
 
 const { DEFAULT_VIEWPORT, metadataToHead, routeHead } = await import("../stand-ins/metadata.ts");
-const { appRouteResponse, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
+const { after, appRouteResponse, connection, NextResponse, NextRequest } = await import("../stand-ins/next/server.ts");
 const { basePathSlashLocation, compileSource, runNextPipeline, proxyCoversPath, continuePublicRequest, isPublicContinuation } = await import("../stand-ins/next/request.ts");
 const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
+
+test("connection is limited to live route handlers, not loading, after callbacks or detached work", async () => {
+  await assert.rejects(connection(), /request context/);
+  const responses = await Promise.all(["one", "two"].map((marker) =>
+    runNextPipeline(new Request(`https://example.com/?marker=${marker}`), { config: {} }, async (request) => {
+      // Module loading and other pipeline work precedes the handler.
+      await assert.rejects(connection(), /request context/);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      let detached!: Promise<void>;
+      const response = await appRouteResponse(async () => {
+        await connection();
+        let afterDone!: (rejected: boolean) => void;
+        const finished = new Promise<boolean>((resolve) => { afterDone = resolve; });
+        after(async () => {
+          try { await connection(); afterDone(false); }
+          catch { afterDone(true); }
+        });
+        assert.equal(await finished, true); // The handler is still live when after() runs.
+        detached = gate.then(() => assert.rejects(connection(), /request context/));
+        return Response.json({ marker: new URL(request.url).searchParams.get("marker") });
+      });
+      release();
+      await detached;
+      return response;
+    })));
+  assert.deepEqual(await Promise.all(responses.map((response) => response.json())), [{ marker: "one" }, { marker: "two" }]);
+  await assert.rejects(connection(), /request context/);
+});
 
 test("NextRequest retains the removed page and ua getters as runtime errors", () => {
   const request = new NextRequest("https://example.invalid/help");

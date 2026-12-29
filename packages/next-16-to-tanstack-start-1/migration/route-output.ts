@@ -1774,7 +1774,7 @@ function emitHandler(route: PlannedRoute, ctx: EmitContext): string {
     ].filter(Boolean);
     return [
       method,
-      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => appRouteResponse(async () => { const { ${method} } = await loadHandler(); return ${callee}(${args}); })`,
+      `(${fields.length ? `{ ${fields.join(", ")} }` : ""}) => (async () => { const { ${method} } = await loadHandler(); return appRouteResponse(() => ${callee}(${args})); })()`,
     ] as const;
   });
   if (handlers.some(([, handler]) => handler.includes("toNextRequest(")))

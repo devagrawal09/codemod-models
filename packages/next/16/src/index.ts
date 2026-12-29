@@ -122,6 +122,7 @@ export function next(options: project.NextOptions = {}) {
     isServerActionModule: read.isServerActionModule,
     findServerActions: read.findServerActions,
     findCachedFunctions: read.findCachedFunctions,
+    connectionUses: (node: SgNode) => read.connectionUses(node, o),
     findRouteHandlers: (node: SgNode) => read.findRouteHandlers(node, o),
     componentOf: read.componentOf,
     findDataFetching: read.findDataFetching,
