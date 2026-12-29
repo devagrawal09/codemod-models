@@ -1,0 +1,9 @@
+import type { Viewport } from "next";
+
+export async function generateViewport(): Promise<Viewport> {
+  return { themeColor: "#123456" };
+}
+
+export default async function Color() {
+  return <h1>Color</h1>;
+}

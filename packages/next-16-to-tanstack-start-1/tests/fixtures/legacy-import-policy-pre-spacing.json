@@ -1,0 +1,101 @@
+{
+  "omitted-relative-groups": {
+    "options": {
+      "groups": [
+        "external"
+      ],
+      "alphabetize": {
+        "order": "desc"
+      },
+      "newlines-between": "never"
+    },
+    "route": "import { createFileRoute } from \"@tanstack/react-router\";\nimport { createServerFn } from \"@tanstack/react-start\";\nimport { renderServerComponent } from \"@tanstack/react-start/rsc\";\nimport { blockingRouteWork, finishBlockingFlight } from \"../start/route-work\";\nimport Page from \"../../app/page\";\n\nconst loadPage = createServerFn({ method: \"GET\" })\n  .validator((data: { params: Record<string, string> }) => data)\n  .handler(async () => {return blockingRouteWork(async () => {\n    const page = <Page />;\n    const rendered = await finishBlockingFlight(() => renderServerComponent(page ?? null));\n    \n    return { page: rendered };\n  }, \"__root__\");});\n\nexport const Route = createFileRoute(\"/\")({\n  loader: ({ params }) => loadPage({ data: { params: params as Record<string, string> } }),\n  staticData: { nextToStartPage: true, nextToStartSegments: [] },\n  component: RouteComponent,\n});\n\nfunction RouteComponent() {\n  return Route.useLoaderData().page;\n}\n"
+  },
+  "ignored-spacing": {
+    "options": {
+      "groups": [
+        "builtin",
+        "external",
+        "internal",
+        [
+          "sibling",
+          "parent"
+        ],
+        "index",
+        "type"
+      ],
+      "alphabetize": {
+        "order": "desc"
+      },
+      "newlines-between": "ignore"
+    },
+    "route": "import { createFileRoute } from \"@tanstack/react-router\";\nimport { createServerFn } from \"@tanstack/react-start\";\nimport { renderServerComponent } from \"@tanstack/react-start/rsc\";\nimport { blockingRouteWork, finishBlockingFlight } from \"../start/route-work\";\nimport Page from \"../../app/page\";\n\nconst loadPage = createServerFn({ method: \"GET\" })\n  .validator((data: { params: Record<string, string> }) => data)\n  .handler(async () => {return blockingRouteWork(async () => {\n    const page = <Page />;\n    const rendered = await finishBlockingFlight(() => renderServerComponent(page ?? null));\n    \n    return { page: rendered };\n  }, \"__root__\");});\n\nexport const Route = createFileRoute(\"/\")({\n  loader: ({ params }) => loadPage({ data: { params: params as Record<string, string> } }),\n  staticData: { nextToStartPage: true, nextToStartSegments: [] },\n  component: RouteComponent,\n});\n\nfunction RouteComponent() {\n  return Route.useLoaderData().page;\n}\n"
+  },
+  "react-path-group": {
+    "options": {
+      "groups": [
+        "builtin",
+        "external",
+        "internal",
+        [
+          "sibling",
+          "parent"
+        ],
+        "index",
+        "type"
+      ],
+      "alphabetize": {
+        "order": "desc"
+      },
+      "newlines-between": "never",
+      "pathGroups": [
+        {
+          "pattern": "react",
+          "group": "internal"
+        }
+      ]
+    },
+    "route": "import { createFileRoute } from \"@tanstack/react-router\";\nimport { createServerFn } from \"@tanstack/react-start\";\nimport { renderServerComponent } from \"@tanstack/react-start/rsc\";\nimport { blockingRouteWork, finishBlockingFlight } from \"../start/route-work\";\nimport Page from \"../../app/page\";\n\nconst loadPage = createServerFn({ method: \"GET\" })\n  .validator((data: { params: Record<string, string> }) => data)\n  .handler(async () => {return blockingRouteWork(async () => {\n    const page = <Page />;\n    const rendered = await finishBlockingFlight(() => renderServerComponent(page ?? null));\n    \n    return { page: rendered };\n  }, \"__root__\");});\n\nexport const Route = createFileRoute(\"/\")({\n  loader: ({ params }) => loadPage({ data: { params: params as Record<string, string> } }),\n  staticData: { nextToStartPage: true, nextToStartSegments: [] },\n  component: RouteComponent,\n});\n\nfunction RouteComponent() {\n  return Route.useLoaderData().page;\n}\n"
+  },
+  "accepted-prefix": {
+    "options": {
+      "groups": [
+        "builtin",
+        "external",
+        "internal",
+        [
+          "sibling",
+          "parent"
+        ],
+        "index",
+        "type"
+      ],
+      "alphabetize": {
+        "order": "desc"
+      },
+      "newlines-between": "never"
+    },
+    "route": "import { renderServerComponent } from \"@tanstack/react-start/rsc\";\nimport { createServerFn } from \"@tanstack/react-start\";\nimport { createFileRoute } from \"@tanstack/react-router\";\nimport { blockingRouteWork, finishBlockingFlight } from \"../start/route-work\";\nimport Page from \"../../app/page\";\n\nconst loadPage = createServerFn({ method: \"GET\" })\n  .validator((data: { params: Record<string, string> }) => data)\n  .handler(async () => {return blockingRouteWork(async () => {\n    const page = <Page />;\n    const rendered = await finishBlockingFlight(() => renderServerComponent(page ?? null));\n    \n    return { page: rendered };\n  }, \"__root__\");});\n\nexport const Route = createFileRoute(\"/\")({\n  loader: ({ params }) => loadPage({ data: { params: params as Record<string, string> } }),\n  staticData: { nextToStartPage: true, nextToStartSegments: [] },\n  component: RouteComponent,\n});\n\nfunction RouteComponent() {\n  return Route.useLoaderData().page;\n}\n"
+  },
+  "legacy-only-alphabetize": {
+    "options": {
+      "groups": [
+        "builtin",
+        "external",
+        "internal",
+        [
+          "sibling",
+          "parent"
+        ],
+        "index",
+        "type"
+      ],
+      "alphabetize": {
+        "order": "desc",
+        "orderImportKind": "desc"
+      },
+      "newlines-between": "never"
+    },
+    "route": "import { renderServerComponent } from \"@tanstack/react-start/rsc\";\nimport { createServerFn } from \"@tanstack/react-start\";\nimport { createFileRoute } from \"@tanstack/react-router\";\nimport { blockingRouteWork, finishBlockingFlight } from \"../start/route-work\";\nimport Page from \"../../app/page\";\n\nconst loadPage = createServerFn({ method: \"GET\" })\n  .validator((data: { params: Record<string, string> }) => data)\n  .handler(async () => {return blockingRouteWork(async () => {\n    const page = <Page />;\n    const rendered = await finishBlockingFlight(() => renderServerComponent(page ?? null));\n    \n    return { page: rendered };\n  }, \"__root__\");});\n\nexport const Route = createFileRoute(\"/\")({\n  loader: ({ params }) => loadPage({ data: { params: params as Record<string, string> } }),\n  staticData: { nextToStartPage: true, nextToStartSegments: [] },\n  component: RouteComponent,\n});\n\nfunction RouteComponent() {\n  return Route.useLoaderData().page;\n}\n"
+  }
+}

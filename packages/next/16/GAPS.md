@@ -17,7 +17,7 @@ Each entry gives what the model needed, the workaround it uses, and what jssg wo
   - Workaround: one rule per file name and extension, about 90 per app (`src/entries.ts`).
   - jssg needs: brace alternation.
 - **`entryPoints(lang, { rules })` takes one rule set per step.** A model can't call it itself without conflicting with the codemod's call or another model's.
-  - Workaround: `entryPointRules()` returns rules for the caller to merge.
+  - Workaround: `getEntryPointRules()` returns rules for the caller to merge.
   - jssg needs: rules that add up within a step, or rule sets keyed by name.
 - **`EntryPointRule` can't select by directive.** Every export of a `"use server"` module is a server action that the client calls, but such a module can be any file.
   - Workaround: none. `findServerActions` finds them, but `entryPoints` can't count them.
@@ -56,3 +56,20 @@ These are places where the model would declare "argument N is called with value 
 - **`unstable_cache(fn, keys)`:** the returned function calls `fn` with the same arguments.
 - **`dynamic(() => import("./x"))` (`next/dynamic`):** the loader is called with no arguments, and the module's default export is rendered as a component, so `./x`'s default export is reachable.
 - **Pages router `getServerSideProps` / `getStaticProps`:** argument 0 is the context (`params`, `query`, `req`, `res`). Their returned `props` become the page component's argument 0, again a rule between two entry points of one file.
+
+## Config data versus literal values
+
+A known array of strings is not a known set of extensions. Even an immutable
+`const suffixes = ['entry.tsx']; export default { pageExtensions: [...suffixes, 'entry.ts'] }`
+remains unproved. Compare the literal and mutated variants in the migration's
+`tests/conventions.test.ts` before adding a value proof for this case.
+
+### Static image modules
+
+The source reader does not evaluate custom loader functions, package aliases,
+resource queries, ambient module declarations or the contents of an asset.
+`tests/static-image-modules.test.ts` separates loader selection from recognized
+request syntax. For a disabled image loader, check webpack and Turbopack
+separately: Next 16.2 can still render an object under Turbopack after removing
+the global types, while webpack without a replacement loader fails to parse it.
+Static redirect analysis leaves imported object properties unproved: `as const` does not freeze a value or establish runtime ownership.

@@ -77,11 +77,11 @@ const bump = (map: Map<string, Tally>, key: string, at: Loc, max = 5) => {
 /** What one file contributes to an audit's ledger. JSON, so a `forEachFile` callback can return it. */
 export interface FileCoverage {
   file: string;
-  models: string[];
-  notModeled: { module: string; line: number }[];
-  notInApiTable: { api: string; line: number }[];
+  models: readonly string[];
+  notModeled: readonly { module: string; line: number }[];
+  notInApiTable: readonly { api: string; line: number }[];
   lookups: Record<string, Record<string, number>>;
-  limits: string[];
+  limits: readonly string[];
 }
 
 /** The ledger of an audit from its files' coverage and the listing of the target. */

@@ -52,6 +52,20 @@ export function Posts() {
   ]);
 });
 
+test("a bare Start model import reads cross-file server function definitions (engine 2.2)", async () => {
+  const target = app({
+    "src/server.tsx": `import { createServerFn } from '@tanstack/react-start'; export const getPosts = createServerFn().handler(async () => []);`,
+    "src/Posts.tsx": `import { getPosts } from './server'; export const posts = getPosts();`,
+  });
+  const probe = (prime: string) => `${PARSE}
+    const use = parseFile("src/Posts.tsx").find("getPosts()")!.field("function")!;
+    ${prime}
+    return tanstackStart().serverFnOf(use)?.name ?? null;`;
+  const expected = "getPosts";
+  const actual = (await inStep(target, probe(""), "", [], true)).output;
+  assert.equal(actual, expected);
+});
+
 test("a middleware's type is the one written, or what createMiddleware() made in the app's version", async () => {
   const MIDDLEWARE = `import { createMiddleware } from '@tanstack/react-start'
 export const logging = createMiddleware().server(({ next }) => next())

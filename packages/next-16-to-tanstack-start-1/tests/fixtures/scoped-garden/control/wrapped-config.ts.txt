@@ -1,0 +1,10 @@
+import make from "next-intl/plugin";
+import type {NextConfig} from "next";
+
+const wrap = make("./i18n/request.ts");
+const badges = [{key: "X-Badge", value: "mint"}];
+const config: NextConfig = {
+  experimental: { optimizePackageImports: ["tools"] },
+  async headers() { return [{ source: "/:path*", headers: [...badges] }] },
+};
+export default wrap(config);

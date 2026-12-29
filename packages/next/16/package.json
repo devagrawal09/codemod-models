@@ -6,6 +6,9 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
+    "./config-names": "./src/config-names.ts",
+    "./metadata-fields": "./src/metadata-fields.ts",
+    "./public-mime": "./src/public-mime.ts",
     "./docker": "./src/docker.ts"
   },
   "files": [
@@ -20,7 +23,12 @@
   ],
   "dependencies": {
     "@codemod-models/docker-1": "^0.1.0",
-    "@codemod-models/security-facts-1": "^0.1.0"
+    "@codemod-models/security-facts-1": "^0.1.0",
+    "@codemod-models/next-intl-4": "*",
+    "@codemod-models/ecmascript-2025": "*"
+  },
+  "devDependencies": {
+    "minimatch": "^11.0.13"
   },
   "peerDependencies": {
     "codemod": ">=2.2.0-0"

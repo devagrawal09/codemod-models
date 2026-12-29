@@ -2,6 +2,8 @@ import { parse, type SgNode } from "codemod/ast-grep";
 import { files } from "codemod/files";
 
 import type { Flag } from "./assets.ts";
+import { googleFontOptionsProblem, googleFontUrl } from "./google-fonts.ts";
+import { findNextImports } from "./syntax.ts";
 
 export interface FontFile {
   path: string;
@@ -30,6 +32,7 @@ export interface FontOptions {
 /** One font the app loads: a next/font/google or next/font/local call, or a geist/font import. */
 export interface FontCall {
   file: string;
+  line: number;
   /** The family the loader names; null for a local font, which has only its files. */
   family: string | null;
   /** The call's options as written. */
@@ -37,7 +40,7 @@ export interface FontCall {
   /** A local font's files that exist, each with the weight and style its face declares, as paths relative to `file`. */
   sources?: FontFile[];
   /** "geist": the geist package's own font files, which fonts.css serves from the package. */
-  kind: "google" | "local" | "geist";
+  kind: "google" | "local" | "geist" | "geist-fallback";
 }
 
 /**
@@ -60,13 +63,30 @@ export interface FontScan {
 
 const familyOf = (exportName: string) => exportName.replace(/_/g, " ");
 
+/** Cook JS literal strings without executing the app. Font descriptors often quote feature tags. */
+function stringLiteral(text: string): string {
+  return text.slice(1, -1).replace(
+    /\\(?:u\{([0-9a-fA-F]+)\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n?|[\n\u2028\u2029])|(.))/gs,
+    (_, codePoint: string | undefined, unit: string | undefined, byte: string | undefined, newline: string | undefined, char: string | undefined) => {
+      const hex = codePoint ?? unit ?? byte;
+      if (hex) {
+        const code = parseInt(hex, 16);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : "\ufffd";
+      }
+      if (newline) return "";
+      const escapes: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", v: "\v", f: "\f", "0": "\0" };
+      return char && Object.hasOwn(escapes, char) ? escapes[char]! : char ?? "";
+    },
+  );
+}
+
 /** A literal's value: strings, numbers, booleans, arrays and objects of them; undefined for anything else. */
 function literal(node: SgNode): unknown {
   switch (node.kind()) {
     case "string":
-      return node.text().slice(1, -1);
+      return stringLiteral(node.text());
     case "template_string":
-      return node.children().some((c) => c.kind() === "template_substitution") ? undefined : node.text().slice(1, -1);
+      return node.children().some((c) => c.kind() === "template_substitution") ? undefined : stringLiteral(node.text());
     case "number":
       return Number(node.text());
     case "true":
@@ -78,19 +98,30 @@ function literal(node: SgNode): unknown {
       return values.includes(undefined) ? undefined : values;
     }
     case "object": {
-      const out: Record<string, unknown> = {};
+      const out: Record<string, unknown> = Object.create(null);
       const members = node.children().filter((c) => c.isNamed() && c.kind() !== "comment");
       if (members.some((m) => m.kind() !== "pair")) return undefined;
       for (const pair of members) {
         const key = pair.field("key")!;
         const value = literal(pair.field("value")!);
         if (value === undefined) return undefined;
-        out[key.kind() === "string" ? key.text().slice(1, -1) : key.text()] = value;
+        if (!["string", "identifier", "property_identifier"].includes(String(key.kind()))) return undefined;
+        out[key.kind() === "string" ? stringLiteral(key.text()) : key.text()] = value;
       }
       return out;
     }
     default:
       return undefined;
+  }
+}
+
+function declarationsProblem(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return "expected a literal array of { prop, value }";
+  for (const entry of value) {
+    if (!entry || typeof entry.prop !== "string" || !/^[-a-z][-\w]*$/i.test(entry.prop) || typeof entry.value !== "string")
+      return "expected literal CSS property names and string values";
+    if (/^(?:src|font-display|font-weight|font-style)$/i.test(entry.prop))
+      return `${entry.prop} is set by the local font loader, not by declarations`;
   }
 }
 
@@ -103,51 +134,84 @@ export function scanFonts(paths: string[], { geistFiles = false }: { geistFiles?
   const calls: FontCall[] = [];
   const googleExports = new Set<string>();
   const flagged: Flag[] = [];
-  for (const file of paths) {
+  for (const file of new Set(paths)) {
     const text = files.read(file);
     if (!/["'](next\/font\/(google|local)|geist\/font\/(sans|mono))["']/.test(text)) continue;
-    const root = parse({ text, path: file, language: "tsx" }).root();
+    const root = parse({ text, path: file }).root();
     const loaders = new Map<string, { family: string | null; kind: "google" | "local" }>();
+    for (const binding of findNextImports(root)) {
+      if (binding.typeOnly) continue;
+      const { module, imported, local } = binding;
+      if (module === "next/font/local" && imported === "default") {
+        loaders.set(local, { family: null, kind: "local" });
+      } else if (module === "next/font/google" && imported !== "*" && imported !== "default") {
+        googleExports.add(imported);
+        loaders.set(local, { family: familyOf(imported), kind: "google" });
+      }
+    }
     for (const statement of root.findAll({ rule: { kind: "import_statement" } })) {
       const source = statement.field("source")?.text().slice(1, -1);
       if (source === "next/font/local") {
-        const name = statement.find({ rule: { kind: "identifier", inside: { kind: "import_clause" } } })?.text();
-        if (name) loaders.set(name, { family: null, kind: "local" });
-        else flagged.push({ file, line: statement.range().start.line + 1, why: "next/font/local imported without a default import the migration follows, so fonts.css has no rule for its fonts' classes" });
+        const name = statement.field("source") && statement.children().find(c => c.kind() === "import_clause")?.children().find(c => c.kind() === "identifier");
+        if (!name) flagged.push({ file, line: statement.range().start.line + 1, why: "next/font/local imported without a default import the migration follows, so fonts.css has no rule for its fonts' classes" });
       } else if (source === "next/font/google") {
-        for (const specifier of statement.findAll({ rule: { kind: "import_specifier" } })) {
-          const imported = specifier.field("name")!.text();
-          googleExports.add(imported);
-          loaders.set(specifier.field("alias")?.text() ?? imported, { family: familyOf(imported), kind: "google" });
+        if (statement.find({ rule: { kind: "namespace_import" } })) {
+          flagged.push({ file, line: statement.range().start.line + 1, why: "next/font/google namespace imports do not identify a font loader statically" });
         }
       } else if (source === "geist/font/sans" || source === "geist/font/mono") {
         const mono = source.endsWith("mono");
-        if (!geistFiles) {
-          flagged.push({ file, line: statement.range().start.line + 1, why: "Geist loads from Google Fonts: the app's geist range isn't one whose font files the migration knows (1.x from 1.1), so a Content-Security-Policy has to allow fonts.googleapis.com and fonts.gstatic.com" });
-        }
-        calls.push({ file, family: mono ? "Geist Mono" : "Geist", options: { variable: mono ? "--font-geist-mono" : "--font-geist-sans" }, kind: geistFiles ? "geist" : "google" });
+        calls.push({ file, line: statement.range().start.line + 1, family: mono ? "Geist Mono" : "Geist",
+          options: { variable: mono ? "--font-geist-mono" : "--font-geist-sans" }, kind: geistFiles ? "geist" : "geist-fallback" });
       }
     }
     if (!loaders.size) continue;
     for (const call of root.findAll({ rule: { kind: "call_expression", has: { field: "function", kind: "identifier" } } })) {
       const loader = loaders.get(call.field("function")!.text());
       if (!loader) continue;
-      const arg = call.field("arguments")?.children().find((c) => c.isNamed());
+      const declaration = call.parent();
+      const statement = declaration?.parent();
+      const outer = statement?.parent();
+      const line = call.range().start.line + 1;
+      if (declaration?.kind() !== "variable_declarator" ||
+          !(outer?.kind() === "program" || (outer?.kind() === "export_statement" && outer.parent()?.kind() === "program"))) {
+        flagged.push({ file, line, why: "Next font calls must be assigned to a variable at module scope" });
+        continue;
+      }
+      const arg = call.field("arguments")?.children().find((c) => c.isNamed() && c.kind() !== "comment");
+      const binding = declaration.field("name")?.text() ?? "font";
+      if (loader.kind === "local" && arg?.kind() === "object") {
+        const descriptorKey = (key: SgNode | null) => key?.kind() === "string" ? stringLiteral(key.text()) : key?.text();
+        const descriptors = arg.children().filter(member =>
+          (member.kind() === "pair" && descriptorKey(member.field("key")) === "declarations") ||
+          (member.kind() === "shorthand_property_identifier" && member.text() === "declarations")).at(-1);
+        if (descriptors) {
+          const value = descriptors.field("value");
+          const problem = declarationsProblem(value ? literal(value) : undefined);
+          if (problem) {
+            flagged.push({ file, line, why: `next/font/local ${binding}: cannot preserve declarations (${problem}); no @font-face was emitted for this call` });
+            continue;
+          }
+        }
+      }
       const options = arg ? literal(arg) : {};
       if (!options || typeof options !== "object" || Array.isArray(options)) {
-        flagged.push({ file, line: call.range().start.line + 1, why: "font options aren't literals, so fonts.css has no rule for this font's classes" });
+        const name = loader.kind === "local" ? `next/font/local ${binding}: ` : "";
+        flagged.push({ file, line, why: `${name}font options aren't literals, so fonts.css has no rule for this font's classes` });
         continue;
       }
       const fontOptions = options as FontOptions;
-      const line = call.range().start.line + 1;
-      if (fontOptions.declarations?.length) flagged.push({ file, line, why: "the font's `declarations` aren't added to its @font-face rules" });
       if (loader.kind === "local") {
         const { sources, problems } = localSources(file, fontOptions);
         for (const why of problems) flagged.push({ file, line, why });
-        calls.push({ file, family: null, options: fontOptions, sources, kind: "local" });
+        calls.push({ file, line, family: null, options: fontOptions, sources, kind: "local" });
         continue;
       }
-      calls.push({ file, family: loader.family, options: fontOptions, kind: loader.kind });
+      const problem = googleFontOptionsProblem(options as Record<string, unknown>);
+      if (problem || !googleFontUrl(loader.family!, fontOptions)) {
+        flagged.push({ file, line, why: `${loader.family}: unsupported Google font options (${problem ?? "the model cannot determine the requested weights or axes"}); there is no downloaded face for this call. Use supported literal options or bundle a local font` });
+        continue;
+      }
+      calls.push({ file, line, family: loader.family, options: fontOptions, kind: loader.kind });
     }
   }
   return { calls, googleExports: [...googleExports].sort(), flagged };
@@ -171,11 +235,15 @@ function localSources(file: string, options: FontOptions): { sources: FontFile[]
       continue;
     }
     const resolved = resolveFrom(file, source.path);
+    if (resolved === null) {
+      problems.push(`font file ${source.path} goes outside the target, so fonts.css has no @font-face for it`);
+      continue;
+    }
     if (!files.exists(resolved)) {
       problems.push(`font file ${resolved} doesn't exist, so fonts.css has no @font-face for it`);
       continue;
     }
-    sources.push(fontFile(source.path, source.weight, source.style));
+    sources.push(fontFile(source.path, source.weight ?? first(options.weight), source.style ?? first(options.style)));
   }
   return { sources, problems };
 }
@@ -184,10 +252,13 @@ function fontFile(path: string, weight: string | undefined, style: string | unde
   return { path, ...(weight === undefined ? {} : { weight }), ...(style === undefined ? {} : { style }) };
 }
 
-function resolveFrom(file: string, path: string): string {
+function resolveFrom(file: string, path: string): string | null {
   const dir = file.split("/").slice(0, -1);
   for (const part of path.split("/")) {
-    if (part === "..") dir.pop();
+    if (part === "..") {
+      if (!dir.length) return null;
+      dir.pop();
+    }
     else if (part !== ".") dir.push(part);
   }
   return dir.join("/");

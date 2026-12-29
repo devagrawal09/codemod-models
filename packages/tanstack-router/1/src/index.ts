@@ -3,28 +3,22 @@ import type { CommitChange } from "codemod/workflow";
 import { contains, findProjectsIn, type Project, type ProjectOptions } from "./project.ts";
 import { discoverRoutes, type FileRoute } from "./routes.ts";
 import { languageOf } from "./bindings.ts";
-import {
-  findLoaders,
-  findNavigations,
-  findRouteDefinitions,
-  findRouteReads,
-  findSearchValidators,
-  routeOptionOf,
-  type RouteHook,
-} from "./read.ts";
+import { findBeforeLoads, findLoaders, findRouteDefinitions, findSearchValidators, routeOptionOf } from "./read.ts";
 import { addRoute, canAddRoute, canRemoveRoute, moveRoute, removeRoute, setRouteOption, type AddRouteOptions, type MoveRouteOptions } from "./write.ts";
 import { symbols } from "codemod/semantic";
 import { routerApiOf, firstArgument, stringValue } from "./bindings.ts";
-import { planFileRoutes } from "./next-compat/plan.ts";
+import { fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "./file-routes.ts";
 
-export { ROUTES_DIR, paramsExpression, planFileRoutes, relativeImport } from "./next-compat/plan.ts";
-export type { NextRouteFile, NextSegment, ParamSource, Plan, PlanOptions, PlannedRoute } from "./next-compat/plan.ts";
+export { ROOT_ROUTE_FILE, ROOT_ROUTE_ID, ROUTES_DIR, fileRouteStatement, rootRouteStatement, routeFilePath, routeIdOfFolders, routeSegment } from "./file-routes.ts";
+export type { RouteFileRole, RouteOption, RouteOptionName, RouteSegmentSpelling, UnknownRouteSegment } from "./file-routes.ts";
 export { fullPathOfId, toOfId, paramsOfId, routeIdOfFile, fileForRoutePath } from "./paths.ts";
-export { findRouteDefinitions, routeOptionOf, findLoaders, findSearchValidators, findNavigations, findRouteReads } from "./read.ts";
+export { findRouteDefinitions, routeOptionOf, findLoaders, findBeforeLoads, findSearchValidators } from "./read.ts";
 export { setRouteOption } from "./write.ts";
-export type { Project, RouterConfig, Adapter } from "./project.ts";
+export { isRouterPackage } from "./adapter.ts";
+export type { RouterAdapter, RouterAdapterApi, RouteComponentText } from "./adapter.ts";
+export type { Project, RouterConfig } from "./project.ts";
 export type { FileRoute } from "./routes.ts";
-export type { RouteDefinition, Loader, SearchValidator, Navigation, NavigationKind, RouteRead, RouteHook } from "./read.ts";
+export type { RouteDefinition, Loader, BeforeLoad, SearchValidator } from "./read.ts";
 export type { AddRouteOptions, MoveRouteOptions } from "./write.ts";
 
 export interface TanstackRouterOptions extends ProjectOptions {
@@ -32,18 +26,24 @@ export interface TanstackRouterOptions extends ProjectOptions {
   project?: string;
 }
 
-const KNOWN = new Set(["checkVersion", "config", "project"]);
+const KNOWN = new Set(["adapters", "checkVersion", "config", "project"]);
 
 /**
- * The TanStack Router model. Call it inside a step (a `forEachFile`
- * callback or a function step); it finds every package that declares a
- * router adapter (`@tanstack/react-router`, `solid-router`, `vue-router`),
- * its major and its generator options.
+ * The TanStack Router model: the route tree, path syntax, file routes, loaders, `beforeLoad` and
+ * search validation, which are the same in every UI library. Call it inside a step (a
+ * `forEachFile` callback or a function step) with the adapters to look for; it finds every
+ * package that declares one of them, its major and its generator options. An adapter model
+ * calls it with its own adapter and adds the
+ * library's components and hooks.
  */
-export function tanstackRouter(options: TanstackRouterOptions = {}) {
-  for (const key of Object.keys(options)) {
+export function tanstackRouter(options: TanstackRouterOptions) {
+  for (const key of Object.keys(options ?? {})) {
     if (!KNOWN.has(key)) throw new Error(`tanstackRouter(): unknown option '${key}' (known: ${[...KNOWN].join(", ")})`);
   }
+  if (!options?.adapters?.length) {
+    throw new Error("tanstackRouter(): pass { adapters }, or call the adapter model of the app's UI library, which does");
+  }
+  const packages = options.adapters.map((adapter) => adapter.packageName).join(", ");
   const all = findProjectsIn(options);
   const projects = options.project !== undefined ? all.filter((p) => p.dir === options.project) : all;
   if (options.project !== undefined && projects.length === 0) {
@@ -63,7 +63,7 @@ export function tanstackRouter(options: TanstackRouterOptions = {}) {
       if (found) return found;
     }
     if (projects.length === 1) return projects[0]!;
-    if (projects.length === 0) throw new Error("tanstackRouter(): no package in the target declares @tanstack/react-router, solid-router or vue-router");
+    if (projects.length === 0) throw new Error(`tanstackRouter(): no package in the target declares ${packages}`);
     throw new Error(`tanstackRouter(): ${projects.length} router projects (${projects.map((p) => p.dir).join(", ")}); pass { project } to pick one`);
   };
 
@@ -111,22 +111,20 @@ export function tanstackRouter(options: TanstackRouterOptions = {}) {
     findRouteDefinitions,
     routeOptionOf,
     findLoaders,
+    findBeforeLoads,
     findSearchValidators,
-    findNavigations,
-    /** Reads of route data through hooks (`useSearch`, `useParams`, `useLoaderData`...). */
-    findRouteReads: (node: SgNode, hooks?: readonly RouteHook[]) => findRouteReads(node, hooks),
-    /** Reads of search params: `useSearch()`, `Route.useSearch()`, `getRouteApi(id).useSearch()`. */
-    findSearchReads: (node: SgNode) => findRouteReads(node, ["useSearch"]),
-    findParamReads: (node: SgNode) => findRouteReads(node, ["useParams"]),
     canAddRoute: (routePath: string, opts: AddRouteOptions & { project?: string } = {}) => canAddRoute(target(opts.project), routePath, opts),
     addRoute: (routePath: string, opts: AddRouteOptions & { project?: string } = {}): CommitChange[] => addRoute(target(opts.project), routePath, opts),
     moveRoute: (from: string, toPath: string, opts: MoveRouteOptions & { project?: string } = {}): CommitChange[] => moveRoute(target(opts.project), from, toPath, opts),
     canRemoveRoute: (id: string, opts: { project?: string } = {}) => canRemoveRoute(target(opts.project), id),
     removeRoute: (id: string, opts: { project?: string } = {}): CommitChange[] => removeRoute(target(opts.project), id),
     setRouteOption,
-    /** Places for code that arrives from Next.js's app router. */
-    nextCompat: {
-      planFileRoutes,
-    },
+    /** How route folders and files spell path segments: `routeSegment.formatParam("id")` is `$id`. */
+    routeSegment,
+    routeFilePath,
+    routeIdOfFolders,
+    /** Route files as text, for a codemod that writes routes before the app has a router project. */
+    fileRouteStatement,
+    rootRouteStatement,
   };
 }

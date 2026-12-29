@@ -1,0 +1,989 @@
+# entrypoint	opt-in env (or font-browser)	baseline seconds	test name
+action-references.test.ts		0	Flight references retain the existing Start RPC id and positional arity
+action-references.test.ts		5.4	the migrated action bridge uses environment-specific Flight APIs, not an SSR import
+app-env.test.ts		0.1	Next 16.2 evaluates next.config after dotenv and before config env substitutions
+app-env.test.ts		0.1	app config env is compiled for app code, not assigned to the process or shipped as a client define map
+app-env.test.ts		0	app config env rejects the same reserved non-null keys as Next 16.2
+app-env.test.ts		5.4	the generated Vite config passes the evaluated app config to the env plugin after dotenv loading
+app.test.ts		10.8	client hooks are flagged only from the server side of the app's client boundaries
+app.test.ts		5.2	next/root-params exposes only the root layout's params in page and layout server loads
+app.test.ts		5	a direct awaited root-param getter in the document tag becomes a matched shell param
+app.test.ts		1.6	unsupported root-param shapes stop before writing with the import location
+app.test.ts		4.9	root-param imports in Client Components and Route Handlers are flagged at the import line
+app.test.ts		5	a module-level value the <body> attributes read moves to the root route
+app.test.ts		4.9	a module-level value the layout still reads stays in the layout too
+app.test.ts		4.6	the server entry and public asset handler share proxy.ts's named export
+app.test.ts		24.8	a proxy re-export wins over the default; matcher comes from a static direct const, never a runtime export
+app.test.ts		14.3	parenthesized proxy config stops before writing but TS assertions are accepted, as in Next 16.4.6
+app.test.ts		10.3	type-only handler exports never count as runtime handlers
+app.test.ts		11.6	empty or handler-less proxy files stop before the write; unparsable source stays for the build to diagnose
+app.test.ts		10	an intercept inside a parallel slot is flagged separately and a link still targets the real page
+app.test.ts		4.9	a package that isn't an ES module gets vite.config.mts, which Vite loads as ESM
+app.test.ts		5	React 18 and its types go to React 19
+app.test.ts		10.5	an app with TypeScript and @types/react but no @types/react-dom gets React DOM's types for the stand-ins; one without @types/react doesn't
+app.test.ts		15.3	next/web-vitals goes to a stand-in on the web-vitals package, which the app then depends on; an app without it gets neither
+app.test.ts		10.2	the build derives which pages include each server action (vite.config's plugin and its Nitro plugin), and a shared action is flagged when proxy.ts answers by path
+app.test.ts		5	next/dynamic with ssr: false in a Server Component is flagged; in a Client Component it isn't
+app.test.ts		4.9	next/form imports go to the stand-in
+app.test.ts		9.8	only recognized metadata types from next/types use the metadata stand-in
+app.test.ts		5.1	Next-specific CSS scoping and static image object types are flagged, not silently rewritten
+app.test.ts		10.4	Pages Router hooks, private route matchers and styled-jsx attributes stay visible
+app.test.ts		5.1	static image property reads are flagged on the imported binding without a type import
+app.test.ts		5	CJS environment markers resolve through Start's import-only package exports
+app.test.ts		5.2	a .js module's next/* imports are rewritten too
+app.test.ts		10.5	Next's JSX in .mjs migrates links or keeps stand-ins when the CLI cannot analyze it
+app.test.ts		5.1	a tsconfig.json with block comments and comments after values keeps its options
+app.test.ts		4.9	an older @vitejs/plugin-react on the same major is raised to the one Start's plugins need
+app.test.ts		5.1	a route param whose name isn't an identifier is quoted in the page's params
+app.test.ts		4.9	a root layout without <html> takes its document from the one layout below that renders it, which stays a layout route
+app.test.ts		4.7	what a layout renders in its <head> stays in the layout when the document moves to the root route
+app.test.ts		3	a document layout that doesn't cover every page stops the run up front, naming the pages outside it
+app.test.ts		3.3	several layouts that render <html> (Next.js's multiple root layouts) stop the run before anything is written, saying why
+app.test.ts		4.5	a root layout under [locale] stays a layout route, and the root renders the document with its lang
+app.test.ts		5.2	a catch-all's parent URL no page serves goes to the page Next.js matches it with, its params fixed
+app.test.ts		5.7	Start's client entry is Start's default hydrateRoot, without the console error React logs for a caught redirect() or notFound()
+app.test.ts		20.5	a catch-all's parent URL whose page has other layouts than the URL isn't given a route, and is flagged
+app.test.ts		23.6	a read directory over 256 files raises the runtime-file limit, flagged; past 2,500 files it stays 256 and the flag says the build stops
+app.test.ts		5.1	vite.config loads the .env files before next.config's imports run
+app.test.ts		2	readable local and imported config spreads keep their members in last-write order
+app.test.ts		2	a readable imported config replaces an earlier key but yields to an explicit later key
+app.test.ts		2	an unread imported config keeps visible fallbacks and warns about security headers and login redirects
+app.test.ts		2	an unread Next config spread with known possible keys warns about only the options it could override
+app.test.ts		16.3	literal, conditional and opaque static exports stop before dropping generated routes
+app.test.ts		14.6	server output migrates a direct env ternary; a named condition needs explicit confirmation
+app.test.ts		5.6	private Next API imports in tests are flagged unchanged with path and line
+app.test.ts		5.6	a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build
+app.test.ts		5.9	the code it writes has no non-null assertions, which apps' lint configs (no-non-null-assertion) reject
+app.test.ts		5.5	a synchronous page renders as an element, so the hooks it calls run inside React
+app.test.ts		5.4	an async page is awaited in the loader, so its notFound() and redirect() reach TanStack
+app.test.ts		5.9	props for a page whose props type the workflow can't read are cast to that type
+app.test.ts		5.3	layouts receive params even when they destructure only children from a named props type
+app.test.ts		6.2	a layout that types only children and a handler that narrows params still receive raw route props
+app.test.ts		6	a page's narrow params annotation does not constrain the actual params passed by the router
+app.test.ts		6.2	a narrow Promise searchParams annotation keeps the raw query and avoids TS2352
+app.test.ts		5.8	the root provides the default viewport when no viewport is exported
+app.test.ts		5.6	tsconfig's node10 module resolution becomes bundler, which reads Start's package exports
+app.test.ts		5.8	an error page that takes only reset still gets the error, without a type error
+app.test.ts		11.2	a boundary with an async JSX descendant falls back to a safe default and reports why
+app.test.ts		11.4	a synchronous boundary that reaches a server-only import names the affected route and falls back
+app.test.ts		4.7	loader notFound renders a server boundary and throws with its data on the router side of RPC
+app.test.ts		6.1	tsconfig's ES5 target becomes ES2017, which the support modules' syntax needs
+app.test.ts		4.9	a next.config const read only through a spread stays in app.config, and one read nowhere goes
+app.test.ts		5	an import or const app.config no longer uses goes, though a string or comment names it or its type holds ';'
+app.test.ts		5.2	app.config pruning reads the syntax tree: a regex with /* in it isn't a comment, and an initializer that may have side effects stays
+app.test.ts		5	app.config pruning drops a root path that only a dropped option used: fileURLToPath(new URL(...)) runs nothing
+app.test.ts		5.1	app.config pruning keeps an unused read that may run a getter, so loading the config runs what next.config ran
+app.test.ts		69.6	@next/mdx options that use next.config's own bindings carry them into vite.config, and a page.mdx it compiles isn't flagged
+app.test.ts		10.5	@next/mdx becomes @mdx-js/rollup in vite.config with the same plugins, its imports and mdx-components as provider
+app.test.ts		10.4	@next/mdx options built at runtime are flagged, with a commented @mdx-js/rollup stub in vite.config
+app.test.ts		4.7	an import app.config uses only as a type stays
+app.test.ts		5.1	a CommonJS next.config becomes an app.config module with a default export
+app.test.ts		5	a tsconfig path with a longer prefix comes before a shorter one in Vite's aliases
+app.test.ts		5.5	declaration-only tsconfig aliases are not emitted as runtime Vite aliases
+app.test.ts		5.3	the built server loads the .env files when it starts, before the app's modules
+app.test.ts		4.8	the built server exits on SIGTERM and SIGINT as next start does (a Nitro plugin)
+app.test.ts		5.2	vite.config keeps a required external that can't load lazy, ahead of Nitro's require-to-import facade
+app.test.ts		4.6	server function calls from the browser name the page the router is loading: Start's entry is the page-request middleware
+app.test.ts		5	next.config's turbopack.resolveAlias entries are Vite aliases
+app.test.ts		5.1	React 19 stays at the app's own version, so a workspace keeps one copy
+app.test.ts		5.2	next.config's @svgr/webpack rule makes every .svg import a component through vite-plugin-svgr
+app.test.ts		4.9	next-intl's plugin stays around the exported config, after turbopack-env, so it adds its Turbopack aliases
+app.test.ts		5.2	a next-intl wrapper configures Vite without loading build tooling at runtime
+app.test.ts		5	a plugin call wrapping an inline config object leaves a valid config
+app.test.ts		5.1	app.config without a plugin doesn't import turbopack-env
+app.test.ts		5.4	escaped config property names survive migration, including bracket reads through a binding
+app.test.ts		5	Next's basePath mounts Start routes and Vite assets at the same prefix
+app.test.ts		4.7	next.config text after a non-ASCII character is edited in place
+app.test.ts		4.6	a config exported through a conditional of differently wrapped copies exports the config
+app.test.ts		4.7	a removed CommonJS config wrapper doesn't leave a require in an ESM config
+app.test.ts		4.9	a server action runs through runAction, so a revalidatePath() in it re-runs the page's loaders
+app.test.ts		4.4	a dynamic Next import inside a server action is rewritten before wrapping the body
+app.test.ts		4.4	an action with a rest parameter passes on every argument
+app.test.ts		4.6	an action built by a library call is a server action that passes on every argument
+app.test.ts		9.4	an action facade preserves aliases, defaults and type exports and flags non-actions
+app.test.ts		4.3	a catch-all page is the splat route itself, so a sibling group's index page still serves its path
+app.test.ts		4.4	a page that only calls notFound() is called in the loader, so the not-found reaches TanStack
+app.test.ts		4.2	a vitest config's alias object becomes entries ahead of the next/* aliases
+app.test.ts		4.2	an <html> attribute that reads a value the root layout computes as it renders reaches the document through the root route's beforeLoad
+app.test.ts		8.4	a root layout under [locale] that computes <html lang dir> as it renders: its layout route's beforeLoad computes them for the document
+app.test.ts		4.1	<html lang={await getLocale()}> on the root layout: the await stays in the layout's attributes function, not in RootDocument
+app.test.ts		12.3	the document attributes function copies only the declarations the attributes read; an effect before them makes it flagged instead
+app.test.ts		8.1	an <html> attribute computed in nested code stays out of the document, and is flagged
+app.test.ts		4.1	an app whose PostCSS config runs Tailwind gets Tailwind's Vite plugin at the same version
+app.test.ts		4.1	an opengraph-image file is a server route at the URL Next.js served it from
+app.test.ts		4	the page in an opengraph-image's folder names the image in its head
+app.test.ts		4.1	an image file under a catch-all is skipped, since Next.js served one per path
+app.test.ts		4.1	a font fetched from a URL beside the module is inlined as a Response, since Node's fetch can't load file: URLs
+app.test.ts		4.1	TypeScript 4 goes to TypeScript 5, which reads tsconfig's bundler module resolution
+app.test.ts		4	a Next typegen script generates the Start route tree once before tsc
+app.test.ts		8	standalone start scripts follow Nitro and other Next-only packaging commands are flagged
+app.test.ts		8.1	next-ws UPGRADE exports are flagged without losing ordinary HTTP handlers
+app.test.ts		4	handlers exported through destructured bindings are wired by their exported names
+app.test.ts		4.1	Next-specific test configuration and private application imports are flagged
+app.test.ts		4	a private Next cookie store type is migrated without pulling in its runtime adapter
+app.test.ts		4	a type-only Next image response import uses the public OG package, not the request stand-in
+app.test.ts		4	Vite and Nitro both keep packages that need their on-disk resource files
+app.test.ts		4	after() imports report that the stand-in cannot promise response lifetime
+app.test.ts		4.1	app-owned .client filenames get exact server import-protection exemptions
+app.test.ts		4	a src/ server route can keep a transitive import of a shared module named .client
+app.test.ts		4.1	an error boundary gets both versions of retry without requiring destructured props
+app.test.ts		4.1	instrumentation marked use server initializes as a plugin, not an action
+app.test.ts		7.9	shared lint configs retain a Next lint plugin they still import
+app.test.ts		4.1	app route handlers return 405 for unsupported verbs and supply implicit HEAD and OPTIONS
+app.test.ts		8.1	unquoted Next lint extends are retained, but a comment ending in next is not a dependency
+app.test.ts		4.1	a synchronous server page's guard runs before serializing its render tree
+app.test.ts		4.1	a next.config plugin the migration drops is reported, with what replaces it
+app.test.ts		4.1	typedRoutes is dropped with what types links now, not reported as unknown
+app.test.ts		4	a page written for Next.js 14 gets params it can read without await
+app.test.ts		4	a page that takes no props doesn't import the params helper
+app.test.ts		4	server.ts imports the modules whose server actions became server functions
+app.test.ts		4	instrumentation.ts's register() runs in a Nitro plugin
+app.test.ts		4	an onRequestError hook keeps the plugin's nitroApp, which it hooks into
+app.test.ts		4	instrumentation flags installed packages with a react-server export condition
+app.test.ts		104.6	the server functions' allow-list is its own module, written once and empty; next.config's allowedOrigins never reaches it and is flagged
+app.test.ts		31.5	code after next.config's object that uses a key the migration drops keeps that key in app.config, so it still runs
+app.test.ts		67.5	app.config's require shim is decided per reference, as JavaScript resolves the name, under a name nothing collides with
+app.test.ts		43.6	for (var require …) binds require, module's bracket, optional and aliased reads are flagged, and so is the production server's phase
+app.test.ts		7.9	next.config's headers() with a param in a header's name are flagged at migration
+app.test.ts		15.8	next.config's rewrites() fallback rules are flagged at migration
+app.test.ts		27.9	a CommonJS next.config's __dirname, __filename and require() work in the ES module app.config
+app.test.ts		4	route params: pages and layouts read Next.js's encoded items from the matched path, generateMetadata and handlers the decoded ones; a written href the router would spell otherwise stays an href
+app.test.ts		32.3	a proved third-party content compiler wrapper becomes its Vite plugin, with literal options
+app.test.ts		7.9	an unmatched root uses its direct not-found title through the root layout template
+app.test.ts		15.6	document attributes after Next's request boundary keep the request read, not arbitrary effects
+app.test.ts		3.9	a local initializer sampling an action result gets a replay check, not a state rewrite
+async-root-not-found.test.ts		9.5	flags the nested bound notFound status under an async root provider
+async-viewport.test.ts		4.9	viewport generators are awaited in async normal and not-found work, without changing static head
+bare-next-types.test.ts		9.6	real Next checks config keys and values and contextualizes callbacks; the migration reports the missing contract
+bare-next-types.test.ts		7.6	bare next file-size types keep their exact contracts, even without Pages API routes
+boundary-packages.test.ts		9.6	boundary imports check conditional exports and flag unverified packages
+boundary-packages.test.ts		9	a react-server export condition, or a package that isn't installed, only counts when a Server Component module imports it
+boundary-packages.test.ts		5.6	boundary imports follow the server-only closure in a visible npm v3 lockfile
+boundary-packages.test.ts		5.6	boundary imports follow the server-only closure in a Git-ignored npm v3 lockfile
+boundary-packages.test.ts		5	boundary imports follow the server-only closure in a Git-ignored npm v1 shrinkwrap
+boundary-packages.test.ts		5.3	Git-ignored pnpm-lock.yaml reports incomplete browser-boundary and Next peer checks
+boundary-packages.test.ts		5.2	Git-ignored yarn.lock reports incomplete browser-boundary and Next peer checks
+boundary-packages.test.ts		5	Git-ignored bun.lock reports incomplete browser-boundary and Next peer checks
+boundary-packages.test.ts		5.6	reports an ignored lockfile even when no browser-boundary import needs it
+boundary-packages.test.ts		5.4	reports an ignored workspace package even when the selected app is visible
+boundary-packages.test.ts		0.9	stops with a diagnostic before writes when the required manifest in . is ignored
+boundary-packages.test.ts		0.7	stops with a diagnostic before writes when the required manifest in packages/site is ignored
+boundary-packages.test.ts		5.1	keeps the default boundaries when the lockfile is missing
+boundary-packages.test.ts		5.2	keeps the default boundaries when the lockfile is malformed JSON
+boundary-packages.test.ts		5.2	keeps the default boundaries when the lockfile is missing package table
+boundary-packages.test.ts		6.4	keeps the default boundaries when the lockfile is unreadable
+boundary-packages.test.ts		5.2	retains the boundary when the installed dependency closes the scan without a lockfile
+built-apps.test.ts	NEXT_TO_START_HTTP	38	an image in public/ that a module imports loads in vite dev and the build under a proxy that rewrites every path
+built-apps.test.ts	NEXT_TO_START_HTTP	35	a signed-out page imports small and large public SVG and PNG through the proxy asset pipeline
+built-apps.test.ts	NEXT_TO_START_HTTP	41	a CommonJS next-intl config resolves translations with a client document body and a typed proxy
+built-apps.test.ts	NEXT_TO_START_HTTP	68	App Router handlers and metadata routes use the Next react-server exports
+built-apps.test.ts	NEXT_TO_START_HTTP	35	forwarded headers match Next's Node defaults at both the proxy and the handler
+built-apps.test.ts	NEXT_TO_START_HTTP	28	skipTrailingSlashRedirect keeps incoming slashes even without basePath
+built-apps.test.ts	NEXT_TO_START_HTTP	82	with the slash redirect disabled, exact and subtree proxy matchers agree with Next
+built-apps.test.ts	NEXT_TO_START_HTTP	27	live page cache control is private; route handlers and static assets keep distinct policies
+built-apps.test.ts	NEXT_TO_START_HTTP	121	layout and page not-found preserve the same shells as Next
+built-apps.test.ts	NEXT_TO_START_HTTP	116	public assets use the Next proxy before static serving, including standalone output
+built-apps.test.ts	NEXT_TO_START_HTTP	29	dev SSR keeps extensionless ESM in Vite and loads circular CommonJS on Node; the installed Flight wire is recognized
+built-apps.test.ts	NEXT_TO_START_HTTP	36	.output copied away from the app's node_modules serves the packages server code require()s: CommonJS, ESM-only and dual, and an unbuilt optional add-on still falls back
+built-apps.test.ts	NEXT_TO_START_HTTP	30	next/dynamic in a Server Component renders the loaded component on the server, as next start does
+built-apps.test.ts	NEXT_TO_START_HTTP	39	unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include
+built-apps.test.ts	NEXT_TO_START_HTTP	43	the combined app serves fresh bounded runtime trees, module data and Twoslash from .output alone and other working directories
+built-apps.test.ts	NEXT_TO_START_HTTP	32	the build preserves large authored and inferred trace assets and resolves a declaration-mapped runtime import
+built-apps.test.ts	NEXT_TO_START_HTTP	39	runtime file limits fail a real build unless explicitly raised or switched to warn
+built-apps.test.ts	NEXT_TO_START_HTTP	30	builds as generated, as next build does: a read directory already over 256 files, JSX in an .mjs module, a template-string import() of a workspace package
+built-apps.test.ts	NEXT_TO_START_HTTP	67	a catch-all's parent URL whose page has other layouts than the URL stays a 404, and the guarded page never renders without its guard
+built-apps.test.ts	NEXT_TO_START_HTTP	43	runtime file inference uses parent repo excludes and falls back when Git is missing or broken
+built-apps.test.ts	NEXT_TO_START_HTTP	34	a next.config function of the phase gets the build phase in vite build, and the built server never calls it
+built-apps.test.ts	NEXT_TO_START_HTTP	38	a built server is the production server whatever NODE_ENV it starts with: phase, .env file, exit on SIGTERM
+built-apps.test.ts	NEXT_TO_START_HTTP	60	a register() that rejects: the server keeps running, every request is a 500, the hook's error is logged, and no unhandled rejection
+built-apps.test.ts	NEXT_TO_START_HTTP	91	server functions answer every cross-site and same-origin request exactly as stock TanStack Start does, and an allowedOrigins host only adds its own rows
+built-apps.test.ts	NEXT_TO_START_HTTP	33	a path that differs from a protected route only by case or spelling never renders it
+built-apps.test.ts	NEXT_TO_START_HTTP	28	forged internal request headers change nothing a request gets, as on Next.js; the proxy's own prefix rewrite still works
+built-apps.test.ts	NEXT_TO_START_HTTP	29	a URL that matches only a layout gets the root 404, and the layout never runs
+built-apps.test.ts	NEXT_TO_START_HTTP	28	next.config's allowedOrigins in any placement leave the built server's allow-list empty, and a CommonJS config with __dirname serves
+built-apps.test.ts	NEXT_TO_START_HTTP	31	with basePath and trailingSlash, proxy.ts's matcher and its own nextUrl.pathname check protect pages, and every spelling reaches the proxy as one string
+built-apps.test.ts	NEXT_TO_START_HTTP	55	every wrong spelling of a public file or a page takes exactly one redirect, with and without basePath and trailingSlash
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: own require function
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: own createRequire
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: top-level require of a local .js and a .json
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: top-level await, .mjs without type module
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: __dirname in headers()
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a parameter named require beside a free one
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a catch (require) beside a free one
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a block's const require beside a free one
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a hoisted var require in a block
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: require as a default parameter value
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: require free inside a default parameter, beside the body's var
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a destructured own require
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: require destructured from a createRequire result
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a module-scope for (var require of …)
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: a for (const { require } of …) beside a free one
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: headers() waiting on rewrites(), and a null fallback
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: the helper's name taken
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config builds and serves: local require() and import()
+built-apps.test.ts	NEXT_TO_START_HTTP	28	carried next.config fails to build: require() of an ESM-only package
+built-apps.test.ts	NEXT_TO_START_HTTP	20	build-time next.config rejects: a lazy require of an ES module with top-level await
+built-apps.test.ts	NEXT_TO_START_HTTP	20	build-time next.config rejects: a lazy require of an import-only package
+built-apps.test.ts	NEXT_TO_START_HTTP	20	build-time next.config rejects: a client module importing the baked config
+built-apps.test.ts	NEXT_TO_START_HTTP	20	build-time next.config rejects: module["require"]
+built-apps.test.ts	NEXT_TO_START_HTTP	20	build-time next.config rejects: a header source that doesn't parse
+built-apps.test.ts	NEXT_TO_START_HTTP	20	build-time next.config rejects: a header value that isn't a string
+built-apps.test.ts	NEXT_TO_START_HTTP	62	next.config's headers(), redirects() and rewrites() are evaluated once when the app builds, as Next.js does
+built-apps.test.ts	NEXT_TO_START_HTTP	42	a next.config branch on PHASE_PRODUCTION_SERVER: Next.js's next start against the migrated app
+built-apps.test.ts	NEXT_TO_START_HTTP	128	next.config headers() reach public files and build assets, as on Next.js: built, an isolated .output and vite dev
+built-apps.test.ts	NEXT_TO_START_HTTP	90	route params reach pages, layouts, generateMetadata, route handlers and useParams() as on Next.js 16.2: built, an isolated .output, vite dev, and a client navigation
+built-apps.test.ts	NEXT_TO_START_HTTP	53	a client link to an unmatched URL renders the root layout around the 404 when the root computes <html lang>, as on Next.js
+built-apps.test.ts	NEXT_TO_START_HTTP	54	a client link to a page with route params works when the root computes <html lang>, under nested layouts too, as on Next.js
+built-apps.test.ts	NEXT_TO_START_HTTP	60	a require()-wrapped next.config, a proxy.ts auth redirect and a computed <html lang>: the gate holds and a <Link> to a [id] page renders, as on Next.js
+click-navigation.test.ts		0.1	a layout redirect encoded in Flight renders neither the error boundary nor the guarded page
+click-navigation.test.ts		0.3	only generated page destinations commit to client history
+click-navigation.test.ts		0	a layout helper can stop the loader even when Flight returns a stream before calling the layout
+click-navigation.test.ts		0	a rewritten document identifies its exact page for hydration, not its query or unrelated endpoints
+click-navigation.test.ts		0	a page rewrite never exports a private query, even for a page with loader dependencies
+click-navigation.test.ts		0	an action redirect reloads through the router at the mount, ignoring a preloaded page
+click-navigation.test.ts		4.6	the report names the document redirect fragment difference at the configured rule source
+click-navigation.test.ts		0	hydration keeps a rewritten history entry verbatim, but the next visit loads the public address
+click-navigation.test.ts		0	config rewrites match inside the mount and put only internal destinations under it
+click-navigation.test.ts		0	only a verified page gets a query-only rewrite, and never as a path alias
+click-navigation.test.ts		0	only the matching leaf loader gets rewritten search on a soft visit
+click-navigation.test.ts		0	static pages and handlers precede afterFiles, dynamic routes follow it, including on clicks
+click-navigation.test.ts		0	the router's internal slash on the mounted index is not a rewrite
+config-carryover.test.ts		9.6	the app's own turbopack.resolveAlias reaches app.config, without the rest of turbopack
+config-carryover.test.ts		9	aliases vite.config can't express are flagged by line
+config-carryover.test.ts		26.7	a spread inside an option app.config evaluates isn't flagged; other spreads still are
+config-carryover.test.ts		10.7	a module that imports next.config follows it to app.config
+config-carryover.test.ts		5	reads of next.config through brackets, destructuring and a tsconfig path are flagged when app.config can't answer
+config-carryover.test.ts		10.1	the root layout follows the moved config; unresolved CommonJS or competing targets aren't repointed
+config-carryover.test.ts		22	an app whose Vitest has no config gets one, so tests don't load vite.config
+config-carryover.test.ts		10.3	a Vitest config in a folder above the app isn't hidden without a word
+config-carryover.test.ts		5.5	a removed config referenced through an app alias is diagnosed by target, not by spelling
+config-carryover.test.ts		5.7	a spread that reads the projected config cannot silently lose response policy
+config-carryover.test.ts		5.4	header method reading this gets its own projection warning even without another risky method
+config-json-imports.test.ts		4.9	emitted ESM config carries native Node JSON import attributes
+config-spread.test.ts		4.7	an unread later spread leaves unproven fallbacks and names the security risks
+config-spread.test.ts		4.4	explicit settings after an opaque spread still win
+config-spread.test.ts		21.2	relative, index, and tsconfig import targets carry the winning settings
+config-spread.test.ts		4.8	two readable spreads use each last key and keep earlier keys not replaced
+config-spread.test.ts		5.1	an explicit setting after a readable spread wins for every carried setting
+config-spread.test.ts		6.2	a conditional spread only puts keys its branches can supply in doubt
+config-spread.test.ts		5.2	an unread inner layer doesn't hide explicit members of an inline spread
+config-spread.test.ts		4.9	a named local keeps its visible methods without executing discarded spreads
+config-spread.test.ts		10.4	a side-effect import can mutate another module's const export
+config-spread.test.ts		5.8	a config factory can spread a plain const declared inside it
+config-spread.test.ts		5.8	a spread winner that reads a dropped setting through this flags the risk at its source
+config-spread.test.ts		5.9	a literal computed key narrows the warning but does not replace a fallback
+config-spread.test.ts		11.1	an ambiguous import and a module with an initializer call stay unverified
+config-spread.test.ts		5.3	without a spread the writer still emits the original projection
+config-spread.test.ts		10.9	a computed spread member and a conditional spread are not guesses
+connection-scope.test.ts		0.4	native react-server tooling can load next/server without a request
+connection-scope.test.ts		0.2	two cold connection calls load the helper once but keep distinct Start requests
+connection-scope.test.ts		2	a native Node route preserves the handler's Set-Cookie without a Start request
+connection-scope.test.ts		4.7	connection: only a direct handler is exempt from review of request and render semantics
+connection-scope.test.ts		4.3	connection: erased inline import types do not report a runtime use
+connection-scope.test.ts		21.8	matched public files reach the proxy outside Start's request scope
+connection-scope.test.ts		9.9	connection: a proxy type alone cannot read the request before server entry
+connection-scope.test.ts		5.8	public-file warnings follow a workspace proxy and directory index aliases
+content-entry.test.ts		0.1	the Fumadocs entry probe recognizes the published 15.0.12 sync default ABI without running it
+convention-icons.test.ts		4.7	an existing image-size 0.6.3 does not wire the incompatible icon reader
+convention-icons.test.ts		4.5	authored image-size 2.4.0: both readers can use the exact pin
+convention-icons.test.ts		4.5	authored image-size ^2.4.0: a range is not a proof
+convention-icons.test.ts		5.5	an optional image-size override is not proved by a supported runtime pin
+convention-icons.test.ts		5.8	Vite emits only proved dimensions for migrated static convention icons
+convention-icons.test.ts		5	vector and unproved conventions do not install a dimension reader
+convention-ownership-report.test.ts		0.6	instrumentation pair: {"reportOnly":true}
+convention-ownership-report.test.ts		0.6	sole nondefault: {"reportOnly":true}
+convention-ownership-report.test.ts		0.6	both convention categories: {"reportOnly":true}
+convention-ownership-report.test.ts		0.6	ignored candidate: {"reportOnly":true}
+convention-ownership-report.test.ts		0.6	other directory candidate: {"reportOnly":true}
+convention-ownership-report.test.ts		1.4	instrumentation pair: {"install":false,"finalize":false}
+convention-ownership-report.test.ts		1.2	sole nondefault: {"install":false,"finalize":false}
+convention-ownership-report.test.ts		1.3	both convention categories: {"install":false,"finalize":false}
+convention-ownership-report.test.ts		1.1	ignored candidate: {"install":false,"finalize":false}
+convention-ownership-report.test.ts		1.5	other directory candidate: {"install":false,"finalize":false}
+convention-ownership-report.test.ts		0.5	known default and sole middleware is not an ownership blocker
+convention-ownership-report.test.ts		0.7	known default duplicate boundaries remain refused
+conventions.test.ts		4.5	conventions: a plain array selects the exact proxy and instrumentation
+conventions.test.ts		1.3	conventions: a computed pageExtensions array still needs a literal even for a pure spread
+conventions.test.ts		1.2	conventions: a scattered literal list must not hide mutation before the export
+conventions.test.ts		5.6	conventions: unrelated string-list data with pure trim
+conventions.test.ts		1.3	conventions: unrelated string-list data with a mutating map callback
+conventions.test.ts		2.5	conventions: a lexically shadowed Boolean is not the pure array predicate
+conventions.test.ts		1.2	conventions: unproved request boundary names both candidates and their config, without writes
+conventions.test.ts		1.2	conventions: unproved instrumentation names both candidates and their config, without writes
+default-not-found.test.ts		5.5	client render misses pass a retry boundary without targeting the leaf or bypassing local not-found
+default-not-found.test.ts		10.9	an unhandled miss uses the Next default fallback without replacing an authored boundary
+default-not-found.test.ts		10.2	a global-not-found file is flagged separately from the root fallback
+dev-map.test.ts		31.6	the dev map kept as modules arrive, change and go is the map computed from scratch, after every step
+dev-map.test.ts		7.6	a cold dev session's map costs CPU in proportion to the app: 4× the modules, well under 16× the time
+dev-map.test.ts		0.5	an update that fails part-way leaves no page with its old reach: every page is walked again
+dev-map.test.ts		0.6	vite dev: reading a module's imports registers no package with the dependency optimizer; aliased and workspace modules are still followed
+dev-public-status.test.ts		1	hidden-file refusal never sends content and distinguishes Next dev/production status
+dev-public-status.test.ts		1	stock generated config declares the server package imported by its dev range middleware
+dev-public-status.test.ts		1	a dev range helper cannot overtake unknown request policy or custom public mounts
+dev-public-status.test.ts		1	range middleware does not claim Nitro internal paths, hidden files or Vite queries
+dev-public-status.test.ts	NEXT_TO_START_HTTP	77	cold Next and Vite dev agree on hidden files and bytes Range on a public text file
+docker.test.ts		0	only the stage that copies the standalone build is rewritten, with its COPY flags kept
+docker.test.ts		0	a monorepo app's standalone copy keeps every flag and runs from the app's directory
+docker.test.ts		0	a later stage that still runs server.js is flagged and left as it is
+docker.test.ts		0	a stage of another recipe that copies .next is flagged, not rewritten
+docker.test.ts		5.1	a recipe without the standalone build is flagged on each line naming .next or the CLI, exec form included
+docker.test.ts		0	a stage that copies the standalone build twice is left as it is and flagged
+docker.test.ts		5.2	a Dockerfile that copies deleted config and starts standalone from a copied script is flagged precisely
+docker.test.ts		5.2	untouched files with Next asset URLs are flagged on each affected line
+early-redirect.test.ts		0	early redirect at /library/folio/?edition=2 with green: only applicable configured headers
+early-redirect.test.ts		0	early redirect at /library/%66olio/?edition=2 with green: only applicable configured headers
+early-redirect.test.ts		0	early redirect at /library/%66olio/?edition=2 with purple: only applicable configured headers
+early-redirect.test.ts		0	early redirect at /library/%6dissing/?edition=2 with green: only applicable configured headers
+early-redirect.test.ts		0	an encoded request receives its own rules without letting one redirect the browser elsewhere
+early-redirect.test.ts		0	a bad header on the spelling redirect fails closed instead of omitting policy
+env-config-proof.test.ts		11.7	env-conditioned literal config values migrate and evaluate the same on stock Next and emitted app.config
+env-config-proof.test.ts		4.1	env-selected pageExtensions and unproved conditions keep their refusal with no writes
+env-reads.test.ts		5.5	our files read process.env only as process.env.X, and each variable has its source: what we define is read, what we read is defined or set
+env-reads.test.ts		0	the env-reads check sees literal brackets, destructuring and aliases, and leaves `in`, Object.assign/entries, runtime keys and comments alone
+extending-pointers.test.ts		0	every workflow option's step is a workflow step and an EXTENDING.md heading, and its file exists
+extending-pointers.test.ts		0	EXTENDING.md anchors in the report text are headings of the file
+finalize-shell.test.ts		3.1	a late default-mode blocker and independent source findings produce no install or app writes
+finalize-shell.test.ts		6.3	installs run at the workspace root with lifecycle scripts skipped, the format step gets each written file, and the marker records the finish
+finalize-shell.test.ts		6.1	--param lifecycleScripts=true runs the installs with their scripts
+finalize-shell.test.ts		25.1	finalization applies configured quotes only to new support code, never authored or ignored code
+finalize-shell.test.ts		6	an unpinned Yarn repo whose lockfile is Yarn 2+'s installs with --mode=skip-build
+finalize-shell.test.ts		6.1	a catalog entry the migration raises in pnpm-workspace.yaml isn't taken for a config change an install made
+finalize-shell.test.ts		7.1	the skipped scripts include every workspace package's and the prepare and prepublish family
+finalize-shell.test.ts		1.4	a package manager other than the version package.json pins stops the run before any install or write
+finalize-shell.test.ts		1.2	a child package of a workspace rooted outside the target stops before any install or write, saying to run at the root
+finalize-shell.test.ts		18.1	missing Tailwind stylesheet skips only affected Prettier files and still finalizes
+finalize-shell.test.ts		8.2	a format failure leaves the written migration and rerunning only finalizes
+finalize-shell.test.ts		8.8	an install that changes the package manager's config stops; running again with acceptConfigChanges=true formats and checks the lockfile
+finalize-shell.test.ts		7.7	a retry makes the first run's preflight: a package manager of another version stops it before any install
+finalize-shell.test.ts		7.7	a retry at the app's directory, where the migration ran at the workspace root, is refused before anything runs
+finalize-shell.test.ts		30.1	a marker that lists a file outside the app, or a non-path, or no files, is refused before any install or format
+finalize-shell.test.ts		15.2	a marker that isn't JSON, or is gone, says how to repair it instead of 'no Next.js app'
+finalize-shell.test.ts		7.4	a partly reverted tree (a file the migration created is gone) is refused before the formatter sees it
+finalize-shell.test.ts		12.3	two migrations written but not finalized: a retry without --param app names both and finishes neither
+finalize-shell.test.ts		1.2	a TanStack Start app the workflow didn't write isn't taken for a migrated one
+finalize-shell.test.ts		0.9	run on a folder inside the app, it says to point -t at the directory with the app's package.json, and installs and writes nothing
+finalize.test.ts		5.4	with finalize=false and install=false, the migration installs and formats nothing and reports no finalize result
+finalize.test.ts		5.7	by default it plans and writes before the first install, then finalizes the migration
+finalize.test.ts		5.6	finalize refreshes the lockfile, formats what the migration wrote, then checks a frozen install
+finalize.test.ts		17.6	finalize reports sorted files or a skip flag and allows opting out
+finalize.test.ts		5.9	every writer reports its files, which is what the format step is given
+finalize.test.ts		9.2	nothing is written until one step applies the migration
+finalize.test.ts		5.7	a Dockerfile with comments is replaced whole (YAML's parse of it stops before the last newline)
+finalize.test.ts		6.1	a formatter whose bin is a symlink, as package managers install it, is found
+finalize.test.ts		6	the CSS it writes (fonts.css) goes to a formatter that reads CSS
+finalize.test.ts		5.1	the app's turbo.jsonc caches .output where it cached .next, editing only those entries: comments and layout stay
+finalize.test.ts		5.7	the root turbo.json: a shared task gets .output/** beside .next, the app's own task and $TURBO_ROOT$ paths to it are rewritten, other packages' tasks are left
+finalize.test.ts		5.1	a turbo.json that doesn't name the app's .next is left as it is
+finalize.test.ts		4.8	an app turbo.json that extends another package's config is flagged: its inherited outputs aren't checked
+finalize.test.ts		5.1	the only Next.js app in a monorepo is found without --param app, and nothing is asked
+finalize.test.ts		5.6	with several Next.js apps the run asks which one, and moves the one picked
+finalize.test.ts		5.5	--param app picks one of several apps without asking
+finalize.test.ts		0.9	a target with no Next.js app router app says what it looked for
+finalize.test.ts		8.6	a second run on the migrated app ends cleanly, says it looks migrated and what to do, and writes nothing
+finalize.test.ts		13.1	after one app is migrated, a run without --param app names the other app instead of moving on to it
+finalize.test.ts		1.2	a target with neither a Next.js app nor a migrated one still says what it looked for
+finalize.test.ts		1.3	an app whose src/server.ts or src/routes/ are its own stops before anything is written, naming them
+finalize.test.ts		2.3	a run that fails before the write step leaves every file as it was
+finalize.test.ts		5.9	the package's folder runs as the README runs it, through codemod.yaml
+fixture-differences.test.ts		0	a pinned difference must match both complete lists and the exact path
+fonts.test.ts		4.8	a next/font/google font's class and variable are declared in fonts.css
+fonts.test.ts		5.6	synthetic Google fonts emit kebab-case selectors and matching runtime class, style and variable
+fonts.test.ts		5.4	synthetic similar local names and repeated Google calls cannot overwrite different declarations
+fonts.test.ts		17	synthetic authored font class collisions move both CSS and runtime to a free namespace
+fonts.test.ts		5.4	only nonlocal stacks infer a generic fallback; local stacks keep authored fallbacks
+fonts.test.ts		5.2	the build requests the whole Inter weight range and only the app's own resources reach the browser
+fonts.test.ts		5	Google calls with unproved options get no downloaded face and keep a site warning
+fonts.test.ts		5.3	a still-remote browser font is reported at its own site, not beside a self-hosted call
+fonts.test.ts		16.5	two calls sharing a CSS family are flagged only for different effective font options
+fonts.test.ts		5.1	next/font/google imports go to a module with one loader per imported font
+fonts.test.ts		6.2	a next/font/local font's face points at its file from fonts.css
+fonts.test.ts		6.4	local font descriptors, classes and variables agree with the stock Next loader
+fonts.test.ts		12.4	unreadable local descriptors are flagged by the font binding, not applied halfway
+fonts.test.ts	font-browser	7.3	Chromium prints the second local face when the first face only claims Greek
+fonts.test.ts		5.1	a font call whose options aren't literals is flagged
+fonts.test.ts		5.9	geist/font serves Geist from the geist package's own files, with its CSS variable, not from Google Fonts
+fonts.test.ts		11.8	geist/font on a geist range the migration can't vouch for loads from Google Fonts and is flagged
+fonts.test.ts		5.5	fonts a workspace package the app uses declares get faces from its files and their CSS variable classes
+fonts.test.ts		10.6	a workspace package's font file that isn't there, or isn't a relative path, is flagged and gets no face
+fonts.test.ts		4.6	next/font/local without a default import is flagged
+fonts.test.ts		5.1	next/font/google's stand-in imports nothing when the app uses no Google font
+fonts.test.ts		10	an unrelated nested package cannot reserve the selected app's font namespace
+fonts.test.ts		1	the local font runtime typechecks at a Next app's ES2017 target with ESNext libraries
+generated-lint.test.ts		7.3	route files import and bind only what they use
+generated-lint.test.ts		7.7	the stand-ins, vite.config, the router and the server entry are lint-clean as an app gets them
+generated-lint.test.ts		0	the gate fails on an unused import, an unused binding and an unformatted report
+generated-lint.test.ts		0.3	generated JSON is laid out as Prettier's defaults lay it out
+generated-lint.test.ts		0	REPORT.md keeps a path that Markdown would read as emphasis
+generated-lint.test.ts		0.1	every test runs the workflow through the harness, so the gate sees its output
+generated.test.ts		9	static and dynamic client layouts with required children and params typecheck under strict
+generated.test.ts		20.5	a next.config function's app.config.ts passes strict tsc, one parameter or two
+generated.test.ts		5.7	app.config.ts calls a next.config function with the phase Next.js would, and exports its config
+generated.test.ts		6.5	a config function exported on the line of an import is the one app.config.ts calls
+generated.test.ts		5.5	a register() that rejects: held and later requests fail with the hook's error, logged once, and nothing is left unhandled
+generated.test.ts		5.6	a register() that resolves leaves requests to the app
+generated.test.ts		11.1	named and star instrumentation re-exports run through the generated startup plugin
+generated.test.ts		17.3	vite.config calls a next.config function with the phase of Vite's command, not a guess from process.argv
+generated.test.ts		0	currentPhase() is the phase vite.config recorded, else the production server in production
+google-fonts.test.ts		0	the stylesheet and font files become the app's own, under the base path, and are fetched once
+google-fonts.test.ts		0	quoted sources with or without format keep the chosen subset when two faces share a file
+google-fonts.test.ts		0.2	a failed download fails the build, and vite dev warns and shows the fallback font
+google-fonts.test.ts		0.1	a font file that answers with an error fails the build, and nothing outside Google Fonts is fetched
+google-fonts.test.ts		0	unexpected sheets cannot make browsers load a remote stylesheet or enter the app as other CSS
+google-fonts.test.ts		0	an unsupported source in one face rejects the sheet before downloading any font files
+google-fonts.test.ts		0	Google-only font download policy rejects foreign hosts, credentials, custom ports, schemes, and paths
+google-fonts.test.ts		0	under Vitest nothing is downloaded
+history-internals.test.ts		0.1	shallow history's Router internals still publish locations and settle commits
+history-observers.test.ts		0	observers installed after hydration see router writes once without turning shallow writes into navigations
+ignore-files.test.ts		10.2	ignore files that name .next name .output beside it, in the same form, once
+ignore-files.test.ts		6	an app in a monorepo: the root's lists and its own
+ignore-files.test.ts		5.3	a flat ESLint config and biome.json get the pattern in the same array
+ignore-files.test.ts		16	a config that relies on eslint-config-next's own ignore of .next is flagged, a string elsewhere isn't touched
+ignore-files.test.ts		10.9	every ignore list in a file, after any character, and no other array
+ignore-files.test.ts		5.4	line-file negations and output exceptions are not overwritten
+ignore-files.test.ts		10.3	opaque lint lists and ordinary references to .output don't prove a global build ignore
+ignore-files.test.ts		5.6	a literal const used only by a real ignore list can carry the rule, not a shared selector
+ignore-files.test.ts		6	ignore policy does not treat a named archive or a sibling as the migrated app
+ignore-files.test.ts		6.4	ESLint keeps the build-only policy through array identifier
+ignore-files.test.ts		6.2	ESLint keeps the build-only policy through aliased ESLint helpers
+ignore-files.test.ts		6.4	ESLint keeps the build-only policy through nested owned config spreads and a named default
+ignore-files.test.ts		5.2	ESLint keeps the build-only policy through CommonJS identifier and require aliases
+ignore-files.test.ts		5.7	ESLint keeps the build-only policy through TypeScript wrappers in both the export and initializer
+ignore-files.test.ts		6.3	ESLint keeps the build-only policy through a TypeScript CommonJS namespace with an owned pattern spread
+ignore-files.test.ts		6.1	ESLint leaves scoped ignores unchanged and points to the policy
+ignore-files.test.ts		5.8	ESLint leaves separate nested negation unchanged and points to the policy
+ignore-files.test.ts		5.3	ESLint leaves an earlier output exception unchanged and points to the policy
+ignore-files.test.ts		5.4	ESLint leaves an exception scoped by basePath unchanged and points to the policy
+ignore-files.test.ts		5.4	ESLint leaves a sibling-scoped basePath unchanged and points to the policy
+ignore-files.test.ts		5.3	ESLint leaves an opaque config sibling unchanged and points to the policy
+ignore-files.test.ts		4.7	ESLint leaves a mutated config identifier unchanged and points to the policy
+ignore-files.test.ts		4.9	ESLint leaves a config ignore only visible at a mutation unchanged and points to the policy
+ignore-files.test.ts		5.1	ESLint leaves a pattern only visible at a mutation unchanged and points to the policy
+ignore-files.test.ts		4.7	ESLint leaves a shared pattern with an authored selector unchanged and points to the policy
+ignore-files.test.ts		4.8	ESLint leaves one array spread shared by a global and a scoped list unchanged and points to the policy
+ignore-files.test.ts		4.9	ESLint leaves a same-name helper without ESLint provenance unchanged and points to the policy
+ignore-files.test.ts		5	ESLint leaves a local config factory unchanged and points to the policy
+ignore-files.test.ts		4.8	ESLint leaves an ambiguous object spread unchanged and points to the policy
+ignore-files.test.ts		5.3	a root ESLint config carries the recursive policy only to the selected app's output
+ignore-files.test.ts		10.3	an opaque exported preset can keep an authored file below the build directory
+inherited-paths-built.test.ts	NEXT_TO_START_HTTP	42	split tsconfig paths resolve in a proxy import on Next and built Start
+installed-proofs.test.ts		1.2	report-only identifies unrun installed proofs and names the source prerequisites without writing app code
+installed-proofs.test.ts		5.6	missing installed source proof is not silently discarded by an actual migration
+installed-proofs.test.ts		5.3	verified source facts omit the gaps and wire the static MIME and compiler plans
+installed-proofs.test.ts		1.1	an independent proof gap remains visible when an ownership blocker stops migration before writing
+internal-headers.test.ts		0	the response Set-Cookie exception cannot disappear, multiply or move to request headers
+internal-headers.test.ts		0.3	every request header a stand-in reads is stripped as internal or classified as a client's
+internal-headers.test.ts		0.1	every cookie a stand-in reads by name is used only where it's classified as the client's to set
+internal-headers.test.ts		0	internal header names match whatever case or spelling the client sends
+internal-headers.test.ts		0	the header-rule matcher strips internal headers itself, whoever calls it
+intl-boundary.test.ts		6.9	stock intl moves only the Next-selected middleware
+intl-boundary.test.ts		2.6	patched intl remains a pre-write refusal
+intl-boundary.test.ts		1.4	the package's own plugin export is not the installed dependency
+intl-boundary.test.ts		7.2	config data fixture keeps the framework-selected middleware
+intl-boundary.test.ts		2.7	unrecognized config data call remains a pre-write refusal
+intl-boundary.test.ts		6.8	list config data fixture keeps the Next-selected middleware
+intl-boundary.test.ts		7.1	headers config data fixture keeps the Next-selected middleware
+intl-boundary.test.ts		7.3	guarded config data fixture keeps the Next-selected middleware
+intl-boundary.test.ts		3.2	a local config wrapper that changes extensions is not the installed plugin
+intl-boundary.test.ts		9.7	proved plugin and evaluated header spreads do not disable the style compiler
+intl-proof.test.ts		1	next-intl ownership: real-looking, unfamiliar wrapper is not trusted by binding name
+intl-proof.test.ts		1	next-intl ownership: a same-name file dependency cannot borrow registry trust
+intl-proof.test.ts	NEXT_START_INTL_TARBALL	8	next-intl ownership: installed published example
+intl-proof.test.ts	NEXT_START_INTL_TARBALL	8	next-intl ownership: installed altered example
+intl-proof.test.ts	NEXT_START_INTL_TARBALL	8	next-intl ownership: installed nonliteral example
+jest-config.test.ts		10.7	replaces a conventional next/jest factory without flattening multi-project config
+jest-config.test.ts		11.2	finalizes spread and CommonJS exports and flags external projects
+jest-config.test.ts		5.8	Jest gets missing Web Platform APIs without replacing its environment's existing globals
+jest-config.test.ts		11.6	reports an actionable gap instead of guessing an arbitrary next/jest root
+jest-config.test.ts		12.8	a plain Jest config keeps its app transformer and gets scoped Start ESM handling
+jest-config.test.ts		5.1	wraps a plain CJS ts-jest export without moving the strict directive
+jest-config.test.ts		75.5	leaves other Jest transforms, config shapes, and script-selected projects alone
+jest-config.test.ts		5.2	the Jest env helper does not copy a catalog reference for a different package
+jest-config.test.ts		4.7	whole-file action rewrites fail loudly if another writer claims the module
+jest-setup.test.ts		0	preserves Next's Jest defaults alongside the app's settings
+jest-setup.test.ts		0	finalizes the returned config and inline projects after postprocessing
+jest-setup.test.ts		0	the Next Jest asset mock still owns marked image requests, not arbitrary queries
+jest-setup.test.ts		0	plain Jest preserves mapper order and captures without treating user queries as image markers
+jest-setup.test.ts		0	next/jest preserves uppercase extensions covered by an authored mapper
+layout-segments.test.ts		6.4	matched pages retain source groups, including groups without layouts, and named slot paths
+layout-segments.test.ts		0.3	layout selection follows the active branch below each calling layout
+layout-segments.test.ts		6.1	layout selection reports an intercepted slot that has no ordinary selected branch
+manifest.test.ts		11.9	a retained Next lint preset can resolve its parser from a development dependency
+manifest.test.ts		7.7	retaining the parser does not advertise or replan an explicitly selected migrated app
+manifest.test.ts		5.9	a comment or TypeScript-only preset is not a dependency on Next's Babel parser
+manifest.test.ts		22.6	the exported Next lint parser loads Next; type imports and mocks do not
+manifest.test.ts		50.4	legacy parser declarations in files and package overrides retain Next without following comments or rule text
+manifest.test.ts		9.7	a package shell launcher still using the standalone tree gets a source-line warning, not shell edits
+manifest.test.ts		4.8	launcher inspection stays inside the app and ignores unrelated arguments and comments
+manifest.test.ts		9.7	new Query dependencies pin the adapter and its SSR peer to one QueryClient class
+manifest.test.ts		5	next dev, build and start scripts run Vite and Nitro with their options carried over or dropped
+manifest.test.ts		5.1	scripts that still run the Next.js CLI, or lost an option, are flagged
+manifest.test.ts		5.2	corepack in front of a package manager's next command goes with it
+manifest.test.ts		5.3	a next command inside quotes keeps the closing one
+manifest.test.ts		5.1	a script that isn't simple, or whose next command isn't plain text, comes out as 0.1.1 wrote it
+manifest.test.ts		9.7	a script that runs server.js is flagged when the app has no server.js of its own, and left alone when it has one
+manifest.test.ts		9.9	package.json keeps its tabs, CRLF line endings and missing final newline, and a final newline isn't doubled
+manifest.test.ts		4.8	a catalog ref to React 18 isn't kept: the app declares the React Start needs, and the run says the catalog is older
+manifest.test.ts		14.6	a dependency the migration adds at another range than a package beside the app is reported, and only then
+manifest.test.ts		4.7	Playwright webServer reports the literal standalone command without changing setup or other servers
+manifest.test.ts		4.6	Playwright launcher checks are limited to static webServer commands
+manifest.test.ts		5.3	Playwright webServer can set the port and name a workspace standalone entry
+markdown-rsc.test.ts		0.1	trusted RSC CSS wrappers stay intact and only the installed opt-in renderer is adapted
+metadata-fields.test.ts		0	nested missing layouts retain URL provenance, clear fields and keep noindex local
+metadata-fields.test.ts		0	missing routes project relative URLs, replace social families and clear inherited manifests
+metadata-fields.test.ts		0	only server card properties superseded on a missing page are transient
+metadata-fields.test.ts		0	viewport colors stay ordered outside named-tag deduplication, and navigation replaces the list
+metadata-fields.test.ts		0	a guarded 404 takes the throwing layout's colors before the browser page override
+metadata-fields.test.ts		0	the manifest file uses the deployment path but page URLs and null override it
+metadata-fields.test.ts		0	Apple object defaults differ from boolean enablement; startup images retain media
+metadata-fields.test.ts		0	an explicit referrer policy reaches the head, not the document URL
+metadata-fields.test.ts		0	robots and Googlebot retain distinct directives, negative instructions and zero limits
+metadata-fields.test.ts		0	format detection opts out only for explicit false in Next's order
+metadata-fields.test.ts		0	metadataBase doesn't absolutize authored icons
+metadata-fields.test.ts		0	explicit icons are not discarded in the presence of file conventions
+metadata-fields.test.ts		0	clear or replace the whole policy family without dropping unrelated parent metadata
+metadata-fields.test.ts		0	Open Graph spelling depends on the URL input, inherited base and current leaf
+metadata-fields.test.ts		0	document-relative canonical and social URLs follow the leaf, not a cached layout path
+metadata-fields.test.ts		0	a null title clears an ancestor; repeated template slots apply to a normal title only
+metadata-fields.test.ts		0	page titles use the nearest earlier segment, not a layout in the page's own folder
+metadata-fields.test.ts		0	an explicit empty or null document description clears the inherited tag
+metadata-fields.test.ts		0	file icons select the nearest regular and Apple family independently
+metadata-fields.test.ts		0	structured resets and same-named other tags belong to independent metadata fields
+metadata-fields.test.ts		0	empty custom values clear only their own key, manifest replaces, and null icons fall back to files
+metadata-fields.test.ts		0	resets remove only the originating structured, verification or custom tags
+metadata-social.test.ts		0	inherited OG defaults use the final templated title and description of a matched path
+metadata-social.test.ts		0	explicit social title, description and type are preserved even when the page overrides its metadata
+metadata-social.test.ts		0	cleared and absent families do not leave behind generated defaults
+metadata-social.test.ts		0	implicit card size follows the images available when Twitter is resolved
+metadata-social.test.ts		0	OG and Twitter image URLs use the base inherited by their owner, including when Twitter copies OG images
+metadata-social.test.ts		0	clearing Twitter re-synthesizes it from OG without stale authored fields on the OG owner
+metadata-social.test.ts		0	OG file images overlay the inherited family without replacing its authored fields
+metadata-social.test.ts		0	Twitter file images retain the inherited card and site
+metadata-social.test.ts		0	a same-folder images key suppresses file images, and resolved Twitter cards survive an overlay
+migration-report.test.ts		11.6	report points out early rejections and file-based manifest policy without claiming a proxy failure
+migration-report.test.ts		35.1	self-hosting report distinguishes the default gzip policy, opt-out and unresolved setting
+migration-report.test.ts		1	one refusal reports independent output, request protection, static deployment and source observations without writes
+migration-report.test.ts		1.5	an unproved convention extension reports the config and every competing candidate
+migration-report.test.ts		0.9	report-only on a supported source writes only the explicit JSON sidecar
+migration-report.test.ts		4.9	migration writes neutral options and affected route locations beside the marker, with no probe
+migration-report.test.ts		5.3	the migration report names bounded findings without leaking config values or calling .txt Markdown
+migration-report.test.ts		4.8	the CLI summary points to both report files relative to the selected workspace root
+migration-report.test.ts		6.2	an authored output conflict can be fixed entirely in the original source, then rerun
+migration-report.test.ts		0.7	an existing explicit report destination still returns diagnostics and never writes project files
+migration-report.test.ts		5.6	a finalized repeat run returns the recorded report without revisiting direct output edits
+migration-report.test.ts		15.5	a config wrapper whose Vite plugin serves its own routes is reported as plugin-served-routes, and only then
+migration-report.test.ts		5	unapplied fallback rewrites have a specific 404 warning in the migration report
+migration-sites.test.ts		5.8	styled JSX: literal scoped style is compiled, not just restated as a global selector
+migration-sites.test.ts		6.5	styled JSX: opaque CSS expression beside a literal still needs a diagnostic
+migration-sites.test.ts		6	Google fonts: delivery is explicit when needed; fallback adjustment requested
+migration-sites.test.ts		5.1	Google fonts: delivery is explicit when needed; fallback adjustment disabled
+migration-sites.test.ts		5.4	Turbopack: a literal relative resolveAlias carries over without asking for manual translation
+migration-sites.test.ts		5.5	Turbopack: an effective alias from a nested spread is retained or its unproved source is diagnosed
+migration-sites.test.ts		4.9	Turbopack: browser-only aliases are not silently made unconditional
+migration-sites.test.ts		4.8	moved config: inherited relative import still resolves from its source or is diagnosed
+migration-sites.test.ts		5.2	404: supply a missing default
+migration-sites.test.ts		4.9	404: keep the authored root alternative
+migration-sites.test.ts		5.1	Vitest: implicit config does not load Vite's production router/Nitro plugins
+migration-sites.test.ts		5.3	Vitest: authored plugin, environment, and test globs survive alongside new aliases
+migration-sites.test.ts		5.1	Vitest: an authored config selected explicitly by the package script keeps its selection
+migration-sites.test.ts		4.8	ignore rules: transfer only proved output ignores (whole)
+migration-sites.test.ts		5.1	ignore rules: transfer only proved output ignores (negated)
+migration-sites.test.ts		4.7	ignore rules: transfer only proved output ignores (partial)
+migration-sites.test.ts		5	ignore rules: transfer only proved output ignores (unrelated)
+migration-sites.test.ts		5.1	ignore rules: a root-anchored workspace ignore transfers only to the selected app
+migration-sites.test.ts		4.9	formatter ignores transfer only proved output scope (whole)
+migration-sites.test.ts		4.8	formatter ignores transfer only proved output scope (negated)
+migration-sites.test.ts		4.9	connection: a direct awaited call in an exported app route handler resolves
+migration-sites.test.ts		5.4	connection: a live export does not clear a different non-handler use of the same import
+migration-sites.test.ts		5.3	connection: a Client Component call outside a request stays diagnosed
+migration-sites.test.ts		4.9	connection: a valid Next Server Component isn't covered by the live route handler proof
+migration-sites.test.ts		4.8	retained asset URLs are still diagnosed inside a module that had another edit
+migration-sites.test.ts		15.2	recursive and unanchored git ignores must not hide nested authored output directories
+migration-sites.test.ts		5.1	a recursive ESLint rule covers the migrated output, not authored nested output
+missing-document.test.ts	NEXT_TO_START_HTTP	106	built 404 documents keep the correct view, SSR and browser title, and restrictive metadata
+multiple-documents.test.ts		12.3	the emitted manifest is linked above nested and multiple document layouts
+multiple-documents.test.ts		5	multiple literal App Router documents are dispatched by matched page id and keep Link document reloads
+multiple-documents.test.ts		14.2	multiple documents refuse unproved request policy, URL collision, dependency or Link before writing
+navigation-pathname.test.ts		0.1	stock Next and the migrated hook render null without a router in the DOM
+navigation-pathname.test.ts		0	the migrated hook keeps the encoded public pathname and follows mounted URL changes
+navigation-pathname.test.ts		0	mounted client-component SSR still reads the public request pathname
+navigation-pathname.test.ts		0	rewritten SSR strips the configured base once from the public pathname
+navigation.test.ts		5.2	a link to a page route becomes TanStack Router's Link with to and params
+navigation.test.ts		4.4	a link whose URL isn't shown to be a page keeps the stand-in, as NextLink beside native links
+navigation.test.ts		5	a URL read through a const becomes to and params when every read of the const does, and the const goes
+navigation.test.ts		5.6	a router used only to push and replace becomes useNavigate, typed where the URL is a page route
+navigation.test.ts		4.9	a router that also refreshes or goes back becomes TanStack Router's useRouter
+navigation.test.ts		5.2	a router passed on as a value keeps the stand-in
+navigation.test.ts		5.2	notFound() and redirect() statements throw TanStack Router's values
+navigation.test.ts		5.3	a redirect to a template that builds the whole path keeps it a path, not a route param
+navigation.test.ts		5.7	notFound() inside an expression keeps the stand-in for the module
+navigation.test.ts		5	a module a test loads with next/navigation mocked keeps the stand-in, so the mock still reaches it
+navigation.test.ts		5.4	a link in a module a test loads keeps the stand-in, which renders without a router
+navigation.test.ts		5	a Jest test outside src keeps its navigation mock and the import it mocks
+navigation.test.ts		9.8	Next-provided boundary markers do not make unrelated navigation look test-reachable
+navigation.test.ts		9.8	a test's import that resolves nowhere leaves every call site on its stand-in, and is flagged
+navigation.test.ts		5.2	unresolved generated imports are reported without installing or running lifecycle scripts during planning
+navigation.test.ts		5.4	a link whose href is a prop goes native when every caller passes a page route, and the prop's type narrows to them
+navigation.test.ts		5	a link whose href is a prop keeps the stand-in when a caller passes anything but a page route
+navigation.test.ts		4.6	a link whose href is a prop keeps the stand-in when the component is also used as a value, not only rendered
+navigation.test.ts		4.9	a caller in another file at the same byte offset as the component's declaration still counts
+navigation.test.ts		0	the prop's callers come from symbols' references, not a call graph of the whole repository
+navigation.test.ts		5	the run reports how many call sites went native and why the others stayed
+navigation.test.ts		5	the next/link stand-in isn't written when every link went native and nothing else imports it
+navigation.test.ts		5	native refresh preserves the void expression result and leaves unrelated promises alone
+nested-document.test.ts		4.8	the selected app's dynamic document root preserves an imported client body and its nested content
+nested-document.test.ts		6.8	a workspace body alias with unresolved configuration or competing targets is refused before writing
+owned-import-order.test.ts		0	requires an applicable literal rule and never falls back from unknown config
+owned-import-order.test.ts		0	adds and removes blanks only beside owned edges, with merged rank and CRLF
+owned-import-order.test.ts		0	sorts explicit owned types but preserves app value order, including inline type bindings
+owned-import-order.test.ts		0	cleans the old boundary when an owned type leaves it
+owned-import-order.test.ts		0	keeps directives and comment, bare and stylesheet boundaries intact
+owned-import-writers.test.ts		10.6	a rewritten app import gets both spacing changes without moving app runtime or startup imports
+owned-import-writers.test.ts		10.3	the generated root places explicit type imports without moving its runtime imports
+owned-import-writers.test.ts		10.4	unsupported policy never changes writer output
+owned-import-writers.test.ts		5.2	legacy library import order matches the pre-spacing writer byte for byte: omitted-relative-groups
+owned-import-writers.test.ts		5.5	legacy library import order matches the pre-spacing writer byte for byte: ignored-spacing
+owned-import-writers.test.ts		5.2	legacy library import order matches the pre-spacing writer byte for byte: react-path-group
+owned-import-writers.test.ts		5.2	legacy library import order matches the pre-spacing writer byte for byte: accepted-prefix
+owned-import-writers.test.ts		5.2	legacy library import order matches the pre-spacing writer byte for byte: legacy-only-alphabetize
+package-import-assets.test.ts		0	traced local package subpaths supplement only literal assets and closed public CJS support files
+package-import-assets.test.ts		0	only one app-resolvable installed package scope qualifies for a conditional transitive asset map
+package-import-assets.test.ts		0	paths through a symlinked temporary ancestor keep their physical package scope
+pages-api-workflow.test.ts		10.8	each pages API route keeps its URL as a server route file
+pages-api-workflow.test.ts		4.9	an optional catch-all serves its path with and without the rest, from two route files
+pages-api-workflow.test.ts		4.9	the route file imports the handler and its config and answers every method
+pages-api-workflow.test.ts		10	routes the app can't have as written are left out with why
+pages-api-workflow.test.ts		10.2	config the route can't honor, and APIs with nothing to run on, are flagged on a route that's still written
+pages-api-workflow.test.ts		20.5	a route another file already serves isn't written
+pages-api-workflow.test.ts		5	a pages API route becomes a server route that calls it, and the app gets the adapter and srvx
+pages-api-workflow.test.ts		5.1	an app without pages API routes omits the adapter but declares srvx for its dev middleware
+pages-api-workflow.test.ts		4.6	a route with config passes it on, and a wrapped or renamed default export is still the handler
+pages-api-workflow.test.ts		4.8	what the route can't keep is flagged with its file and line
+pages-api-workflow.test.ts		4.9	a route that's left out gets no route file
+pages-api.test.ts		0	req.query has the URL's params, with the route's params over search params of the same name
+pages-api.test.ts		0	req.url has the query re-serialized, without the route's params, as Next.js passes it
+pages-api.test.ts		0	catch-all params are arrays of decoded segments, and an optional one is absent without any
+pages-api.test.ts		0	req.cookies reads the request's Cookie header, first value of a name winning, not the cookies proxy.ts added
+pages-api.test.ts		0	the body parser reads JSON, forms and text, as Next.js does
+pages-api.test.ts		0	a body the parser refuses is a 400 or a 413 with Next.js's message
+pages-api.test.ts		0	bodyParser: false leaves the body to the handler to read
+pages-api.test.ts		0	res.redirect sends Location and the URL as the body, 307 by default
+pages-api.test.ts		0	res.send sends JSON-like values as JSON and Buffers and streams as octets, with Next.js's ETags
+pages-api.test.ts		0	a request whose If-None-Match has the ETag gets a 304
+pages-api.test.ts		0	a HEAD request keeps the handler's status and headers, without a body
+pages-api.test.ts		0	a handler that throws answers 500, and preview-only res methods throw
+pages-api.test.ts		0	a body written over time streams: the response arrives before the handler ends
+pages-api.test.ts		0	a client that goes away closes the handler's response
+parallel-slots.test.ts		5.8	the slot fixture moves whole: each layout's route gets its slots' pages and an outlet for each, with nothing flagged
+parallel-slots.test.ts		10.9	a link or router.push to a URL an intercepting route serves keeps the stand-in, which asks the slot; other links go native
+parallel-slots.test.ts		5.5	every interception depth resolves to the URL it intercepts and the folder it intercepts from
+parallel-slots.test.ts		5.4	a slot with an error file is left out whole and flagged with what to do
+parallel-slots.test.ts		5.4	a slot with a not-found file is left out whole and flagged with what to do
+parallel-slots.test.ts		5.4	a slot with a template is left out whole and flagged with what to do
+parallel-slots.test.ts		5.7	a slot with a route handler is left out whole and flagged with what to do
+parallel-slots.test.ts		5.4	a slot with a Server Component layout is left out whole and flagged with what to do
+parallel-slots.test.ts		5.7	a slot with a slot inside the slot is left out whole and flagged with what to do
+parallel-slots.test.ts		5.3	a slot with a default below the slot's folder is left out whole and flagged with what to do
+parallel-slots.test.ts		5.4	a slot with two interception markers is left out whole and flagged with what to do
+parallel-slots.test.ts		10.6	a slot no layout takes is left out, and the intercepting route in it is flagged with the URL it left alone
+parallel-slots.test.ts		4.9	an intercepting route outside a slot is flagged with where to move it
+parallel-slots.test.ts		5.4	a carried slot is flagged for what it still does differently: no default, a URL only the slot serves, a slot page's metadata
+parallel-slots.test.ts		5.2	a layout that takes no props renders no slot: nothing is written for it
+parity-gaps.test.ts		5.2	flags buffered dynamic metadata, not a page deferred behind loading
+parity-gaps.test.ts		5.5	reports a React 18 to 19 types upgrade with the nullable-ref remediation
+plain-jest-built.test.ts	NEXT_TO_START_HTTP	76	an existing CommonJS ts-jest transform collects migrated cache and instrumentation tests
+proxy-mount.test.ts		10	point out proxy rewrites whose public paths need a browser check
+public-mime.test.ts		10.1	even a known Next release does not enable static MIME without the installed backend
+public-mime.test.ts		9.6	the verified model MIME profile is sent to the appropriate static boundary
+public-mime.test.ts		0	static MIME touches only successful owned responses with a proved profile
+config-wrapper-boundaries.test.ts		14.5	a named, bound, build-only Sentry wrapper does not mask configured request-boundary extensions
+config-wrapper-boundaries.test.ts		9.9	Sentry request effects, mutable options, and opaque wrappers don't get the read-only permission
+config-wrapper-boundaries.test.ts		4.1	BotID's protection remains a no-write refusal through ESM, CommonJS, and literal import
+real-npm.test.ts	NEXT_TO_START_REAL	24	on a Git checkout with real npm: the lockfile passes a frozen install, and a retry on the written tree needs --allow-dirty, then finishes
+redirect-targets.test.ts		0.1	Next preserves // in its redirect error; TanStack Router refuses it
+redirect-targets.test.ts		5.3	warns at proven // redirect sites without printing the rest of the target or changing it
+refresh-cache.test.ts		0	refresh drops speculative pages and the old page retired by a simultaneous push
+refresh-cache.test.ts		0	overlapping refreshes wait for one trailing load and observe the last cookie change
+refresh-cache.test.ts		0	a pending navigation permits three restarts, then queues; a new entry resets the limit
+refresh-cache.test.ts		0	a shallow entry sharing the rendered scroll key still supersedes an old signed-in load
+registry-staging.test.ts		0.1	registry staging follows the importer's nested dependency over a resolvable root copy
+registry-staging.test.ts		0	registry staging rejects a package resolved at two actual versions even when the ranges agree
+registry-staging.test.ts		0	registry staging accepts repeated declarations that resolve to the same package
+retained-urls.test.ts		5.1	asset review scans surviving /_next/ references after an unrelated edit
+retained-urls.test.ts		5.6	asset review scans surviving /assets/ references after an unrelated edit
+roundtrip-provenance.test.ts		0.7	round-trip forward seals physical bytes at a scoped Git root and rejects unproved files
+route-import-placement.test.ts		10.5	type imports follow the external group without a distinct type group, unless placement is disabled
+route-import-placement.test.ts		26.5	write imports to explicit groups without moving app or unproved support modules
+route-import-placement.test.ts		10.2	separate generated RPC groups without touching action initialization
+route-import-placement.test.ts		10	separators touch only the rewritten import and owned template boundaries
+route-import-placement.test.ts		5	merged builtin and relative groups require no template separator
+route-props.test.ts		9	migrate exact Next route prop contracts without stale generated roots
+route-props.test.ts		2	server page cache keys include the query independently of page prop declarations
+route-props.test.ts		2	a query change reloads a server page without props, but not its parent layout
+route-props.test.ts		6.4	params-only wrappers preserve PageProps through intersections and interface bases
+route-props.test.ts		6.8	a page without declared parameters is called without arguments and flagged
+route-props.test.ts		4.8	an external TypeScript root can collide but cannot opt in sibling uses or expose sibling paths
+route-props.test.ts		4.5	a workspace dependency not loaded by TypeScript does not claim a route helper
+route-props.test.ts		6.5	keep handwritten globals instead of merging or replacing them
+route-props.test.ts		6.6	use neither comments, qualified names nor module-local types as evidence of a Next global
+route-props.test.ts		6.4	report the exact use instead of inventing a handler context when there are no handlers
+route-props.test.ts		5.2	flag unproved TypeScript roots instead of loading a second set of globals
+route-props.test.ts		5.1	identify authored references that could load stale Next globals
+route-type-imports.test.ts		5.8	route writers type server sources through erased imports without changing their runtime loading
+router-tests.test.ts		5	a test that mounts Next.js's router contexts renders under a loaded browser-history router, its callers awaiting it
+router-tests.test.ts		5	a pathname context alone, from a namespace import, renders under a memory-history router at that path
+router-tests.test.ts		10.1	a router mock the test checks is flagged and the file left as it is
+router-tests.test.ts		9.8	a render inside a describe() body is flagged, as describe can't be async
+router-tests.test.ts		10.1	a context read other than through a provider is flagged
+runtime-import-sequence.test.ts		49	all retained route fixtures keep the pre-spacing runtime import sequence
+runtime-parity.test.ts	NEXT_TO_START_HTTP	37	built Start handles basePath, a server not-found and static metadata in both slash modes
+shapes.test.ts		5.1	a segment's loading, error and not-found apply to the pages below it, as in Next.js
+shapes.test.ts		4.7	a layout's URL no page serves is the root 404, as in Next.js, through an index route that throws the root's notFound()
+shapes.test.ts		5	every route that renders a page carries staticData.nextToStartPage, and only those
+shapes.test.ts		5	every layout route starts its beforeLoad with noPageNotFound
+shapes.test.ts		5.1	a guarded layout applies the no-page rule before its guard runs, so its own URL is the root 404
+shapes.test.ts		5.6	not-found replaces the first match below the boundary's layout
+shapes.test.ts		5.3	a required catch-all page or route handler answers its bare URL with a 404, as Next.js does
+shapes.test.ts		4.9	a route handler answers the methods it doesn't export as Next.js does: OPTIONS with Allow, the rest 405
+shapes.test.ts		5.2	an inline server action is flagged with its line; a "use server" module's are not
+shapes.test.ts		5.4	every inline server action shape is flagged, and the headline counts them
+shapes.test.ts		5.1	a next.config that exports a function of the phase is called with it; next/constants becomes its stand-in, other requires stay calls
+shapes.test.ts		9.5	a route whose segment TanStack can't spell back is skipped and flagged, and the rest still moves
+shapes.test.ts		9.5	app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link to it keeps the stand-in
+shapes.test.ts		1.3	both proxy.ts and middleware.ts (Next.js refuses to build) stop the migration before anything is written, naming both
+shapes.test.ts		9.2	a pages API route TanStack can't spell is left out and flagged; the others are written
+shapes.test.ts		9.5	an app with JSX in .js files gets a Vite plugin that compiles it, as Next.js did; a TypeScript app doesn't
+shapes.test.ts		5.7	inherited Next config drives route and convention inventory but is never written or deleted
+shapes.test.ts		1.3	a Next config outside the migration target stops before install
+shapes.test.ts		4.5	robots.ts in a monorepo app's src/app becomes the /robots.txt server route beside the route handler folders
+shapes.test.ts		4.2	a root layout whose <html> held only <body> keeps one fragment, not a fragment in a fragment
+shapes.test.ts		4.3	static metadata files under app are served at their original URL and MIME type
+shapes.test.ts		4.2	file-based images and a nested static sitemap keep their Next paths
+shapes.test.ts		8.3	conflicting robots file and module are flagged instead of silently choosing the file
+shapes.test.ts		4.2	file-based metadata images reach the head of a client page or layout
+shapes.test.ts		8.2	a next.config only running it would give is flagged and kept, not guessed
+shapes.test.ts		4.1	spread and computed next.config options are flagged with their line
+shapes.test.ts		8.2	a spread of an imported config that is empty sets nothing: middleware.ts is wired and the spread isn't flagged
+shapes.test.ts		16.1	a config wrapped in a plugin whose code sets pageExtensions still wires middleware.ts, flagged; an uninstalled plugin wires it and says so
+shapes.test.ts		8.1	a single middleware under unknown pageExtensions is wired and flagged, without a delete-the-other warning
+shapes.test.ts		14.5	uncertain pageExtensions: proxy.ts and instrumentation.ts are moved and flagged; only proxy.page.ts or instrumentation.page.ts stops the migration
+shapes.test.ts		5.6	an uncertain wrapper stops for mixed convention endings, even for an uninstalled or delegating wrapper
+shapes.test.ts		37.1	unproved pageExtensions stop with a custom proxy but wire and flag a sole default proxy
+shapes.test.ts		27.6	hoisted CommonJS bindings stop for a non-default proxy, but wire and flag a sole proxy.ts
+shapes.test.ts		1.2	mutated pageExtensions stop before a frozen install can touch the app
+shapes.test.ts		1.1	the convention check rejects a boundary made ambiguous by source config before any install
+shapes.test.ts		7.8	an inventory that plans no proxy or instrumentation for an app that has them stops the run before the write
+shapes.test.ts		22.2	the pre-write audit rejects wrong proxy imports and missing Nitro startup wiring even with a correct inventory
+shapes.test.ts		4	the pre-write audit also checks the generated vite.config.mts in a CommonJS app
+shapes.test.ts		1.2	the physical audit sees symlink candidates the file inventory doesn't list
+shapes.test.ts		8.1	next/link and next/navigation re-exported through a barrel point at the stand-ins and are counted as kept
+shapes.test.ts		8.1	pageExtensions built with a spread is flagged once and the run still moves the routes
+shapes.test.ts		4.1	route segment config Start has no counterpart for is flagged; force-dynamic and revalidate 0 are not
+shapes.test.ts		4	an ES next.config's next/constants import goes to the stand-in, not away
+shapes.test.ts		4.1	a page keeps its own head on its 404, and a static one on the 404 of a layout guard above it
+shapes.test.ts		4.2	the hydrated default 404 may replace page metadata, not unrelated calls
+shapes.test.ts		8.1	file icons carry their known MIME and SVG size; binary sizes are reported without guessing
+shapes.test.ts		4.1	only a page sharing its source folder with a metadata layout skips that layout's template
+shapes.test.ts		4.1	same-folder pages reapply social file overlays after replacing a layout family
+sort-imports.test.ts		0	uses the existing ESLint fix for imports only, on the existing write set
+sort-imports.test.ts		2.2	only configured style fixes on literal generated paths, with runtime import order guarded
+stage-dependencies.test.ts		0	stage models from their declaring package (conflict: false)
+stage-dependencies.test.ts		0	stage models from their declaring package (conflict: true)
+stand-in-inventory.test.ts		0.9	every embedded stand-in and runtime export has an environment or render case
+stand-ins.test.ts		0.1	a rewritten document carries its page and nonce together through a single proxy pass
+stand-ins.test.ts		0	only matching forwarded and returned proxy policies authorize an SSR nonce
+stand-ins.test.ts		0.1	connection uses Start's request across rendering, after callbacks and detached work
+stand-ins.test.ts		0	NextRequest retains the removed page and ua getters as runtime errors
+stand-ins.test.ts		0	route params: pages get each item encoded and handlers and metadata get it decoded, split on the path's own slashes, as Next.js 16.2
+stand-ins.test.ts		0	dev public paths keep exact filesystem spelling and identify a directory index
+stand-ins.test.ts		0	the static candidate scan uses the page proxy's matcher without request conditions
+stand-ins.test.ts		0	an object matcher { source, has, missing } runs proxy.ts on a matching request only
+stand-ins.test.ts		0	a public request continuation marks only the original Request object
+stand-ins.test.ts		0	static files get next.config headers() as pages do: a stripped request, the page's path, the file's metadata kept, every cookie
+stand-ins.test.ts		0	static files answer Range and If-Range as Next.js does, on Nitro's handler and on a Response
+stand-ins.test.ts		0	vite dev's public files get the rules on the head the public middleware writes, and only that
+stand-ins.test.ts		0	hidden public files are identified and refused, in Vite dev's public middleware too
+stand-ins.test.ts		0	proxy.ts and header rules on one response: a continuation's headers win, a terminal response gets the rules
+stand-ins.test.ts		0	route cookies follow proxy refreshes, including repeated values, chunks and deletes
+stand-ins.test.ts		0.4	Next peers run through Vite in Nitro's dev worker without changing build resolution
+stand-ins.test.ts		0	vite dev: a package's client reference comes from its entry under the name the entry re-exports it as
+stand-ins.test.ts		0	vite dev keeps a server external the app's dependency graph installs only under a workspace package with Node
+stand-ins.test.ts		0	vite dev with a proxy: server code can import a module from public/, while the browser's URLs stay guarded
+stand-ins.test.ts		0.2	a built server without NODE_ENV loads production dotenv files before app imports
+stand-ins.test.ts		0.2	the build config and server startup expand .env like Next 16.2.0 without changing supplied env
+stand-ins.test.ts		0.1	the server-start loader makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load
+stand-ins.test.ts		0	an icons list in metadata becomes link tags with their own rel
+stand-ins.test.ts		0	alternates.languages, media and types become rel=alternate links after the canonical, as Next.js renders them
+stand-ins.test.ts		0	a cookie set on a NextResponse is a Set-Cookie header
+stand-ins.test.ts		0	a route wrapper preserves a Response and throws if the handler returned nothing
+stand-ins.test.ts		0	a route handler's thrown notFound ends the request with an empty 404, not a render or a 500
+stand-ins.test.ts		0	a route's explicit cookies win over earlier staged writes in the same Start event
+stand-ins.test.ts		0	viewport limits produce one explicit viewport value
+stand-ins.test.ts		0	partial viewport exports retain defaults and serialize the other Next viewport fields
+stand-ins.test.ts		0	nextUrl.clone() is a copy the proxy can change
+stand-ins.test.ts		0	a cookie the proxy sets reaches the route's request and the response
+stand-ins.test.ts		0	a client's internal request headers never reach proxy.ts, the router or a handler; the pipeline's own still do
+stand-ins.test.ts		0	a proxy rewrite under a prefix still gives the router its prefix, whatever prefix the client sent
+stand-ins.test.ts		0	the pages API's original cookies are the request's own when proxy.ts set cookies, and absent when it set none, whatever the client sent
+stand-ins.test.ts		0	next.config rules' has and missing match as Next.js's matchHas, and give the destination params
+stand-ins.test.ts		0	a proxy rewrite passes only its selected request headers and hides the internal metadata
+stand-ins.test.ts		0	proxy redirects use Next's status, relative same-origin Location and URL body
+stand-ins.test.ts		0	a proxy rewrite that prefixes the whole path keeps the URL and tells the router the prefix
+stand-ins.test.ts		0	a proxy rewrite continues after the proxy without starting another request
+stand-ins.test.ts		0	a proxy rewrite to the site's root keeps the URL too
+stand-ins.test.ts		0	server function calls skip the proxy
+stand-ins.test.ts		0	only server function replies default to private, no-store, including refusals and redirects
+stand-ins.test.ts		0	headers() and cookies() can be read without await, as libraries written for Next.js 14 do
+stand-ins.test.ts		0	next/headers cookie writes accept both signatures and mark only their own request for refresh
+stand-ins.test.ts		0	Next 16.2 applies a folder's opengraph-image only without an own images key
+stand-ins.test.ts		0	a folder icon is a fallback, not a sibling of an authored apple-only list (Next 16.2)
+stand-ins.test.ts		0	a syncable keeps the status React's use() sets on the promise
+stand-ins.test.ts		0	the server links a stylesheet under the name the client build wrote
+stand-ins.test.ts		0	NextResponse.rewrite and next mark the response with Next.js's own headers, which a proxy's tests read
+stand-ins.test.ts		0	the response to the browser carries none of the proxy's x-middleware headers
+stand-ins.test.ts		0	a next.config redirect to a path sends that path as Location, with the request's query, not an http:// URL of the request
+stand-ins.test.ts		0	a redirect to another origin keeps its absolute URL
+stand-ins.test.ts		0	config redirects omit an absent splat separator and do not infer a Content-Type
+stand-ins.test.ts		0	config redirects keep existing query positions and an empty optional-splat destination
+stand-ins.test.ts		0	a path Location can't become a scheme-relative URL through what a param matched
+stand-ins.test.ts		0	with basePath, a redirect matches under it and a path destination goes under it, unless the rule sets basePath: false
+stand-ins.test.ts		0	the request pipeline rejects an unmounted URL before invoking the router
+stand-ins.test.ts		0	basePath trailing slash handling looks for a dot only in the last segment
+stand-ins.test.ts		0	basePath slash helper matches the built fixture and handles long dot and slash runs
+stand-ins.test.ts		0	vite dev loads on Node only the CommonJS packages that leave React, Next.js and Vite's conditions alone
+stand-ins.test.ts		0	a layout's title template applies to the titles below it, as in Next.js, and not to its own default or an absolute title
+stand-ins.test.ts		0.5	no stand-in uses a non-null assertion, which apps' lint configs (no-non-null-assertion) reject
+stand-ins.test.ts		0	server function calls: the checks run for a URL the app's router says the function serves; an action only for a page that includes it
+stand-ins.test.ts		0.5	the build's map of which pages include each server action reads parsed imports through barrels, re-exports, import(), layouts, Client Components and workspace packages
+stand-ins.test.ts		0	a required external stays a require() that runs when the code does, and nothing runs it at build time
+stand-ins.test.ts		0	shipped externals keep the name the caller requires and the version it resolves, or the build fails
+stand-ins.test.ts		0	Nitro ships only literal Node createRequire calls to installed optional native packages
+stand-ins.test.ts		0	in vite dev's dependency optimizer, only a package's optionalDependencies are left unbundled, and it says so
+stand-ins.test.ts		0	next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer
+stand-ins.test.ts		1.4	on SIGTERM the server finishes the request in flight and its after() work, then exits 143, though a reconnect loop keeps running
+stand-ins.test.ts		0.1	on SIGINT it exits 130 once the server has closed
+stand-ins.test.ts		2.2	when nothing closes the server (srvx's handler is off under CI), it exits SERVER_SHUTDOWN_TIMEOUT + 2 s after the signal
+stand-ins.test.ts		0	next/server's after() work is in the set the shutdown waits on until it finishes
+stand-ins.test.ts		0	allowedOrigins hosts match exactly as the installed Next.js matches them
+stand-ins.test.ts		0	requestPath gives the router's path, the plain spelling to go to, or a refusal
+stand-ins.test.ts		0	the allow-list is checked and frozen where it's defined, and the CSRF check keeps its own frozen copy
+stand-ins.test.ts		0	an asset index's extensionless public target keeps its own path under trailingSlash
+stand-ins.test.ts		0	canonicalPathOf: a public file's own path for any other spelling of it, undefined otherwise
+stand-ins.test.ts		0	a call whose arguments include a FormData goes as that FormData, and comes back as the same argument list
+stand-ins.test.ts		0	next.config's headers(), redirects() and rewrites() are baked as plain data, and a failing one is named
+stand-ins.test.ts		0	next.config's functions are called on the config, and their rules are checked as Next.js checks them
+stand-ins.test.ts		0	a client navigation to a URL no page matches runs the root route's functions (the root renders around the 404), and nothing deeper
+stand-ins.test.ts		0	a route function runs for a page under it whatever params the page adds, and only with its own params agreeing
+stand-ins.test.ts		0	a call's page is routed through the proxy rewrite and prefix, and a changed prefix reloads the document
+stand-ins.test.ts		0	mounted page loads apply destination redirects and proxy headers just like documents
+stand-ins.test.ts		0	a prefix is added only where the rewritten URL is a page, so another locale's URL reaches the server
+stand-ins.test.ts		0	nested custom source groups agree with Next and preserve rewrite exclusions
+stand-ins.test.ts		0	only a direct proxy rewrite stripping a public mount from an HTML page hands it to hydration
+stand-ins.test.ts		0	direct config prefix rewrites keep HTML public URLs only for a proved destination page
+stand-ins.test.ts		0	a config locale prefix is routing context, not authority to call another page's action
+stand-ins.test.ts		0	page redirects before HTML rendering keep the live document cache policy
+stand-ins.test.ts		0	default page redirect MIME preserves the Location and explicit headers
+stand-ins.test.ts		0	answers the request pipeline never saw get next.config headers() once; a claimed answer, a continuation and an app without rules are left alone
+stand-ins.test.ts		0	NextResponse reads combined Set-Cookie values when Fetch lacks getSetCookie
+stand-ins.test.ts		0	a rewritten page keeps its verified source nonce even when a direct visit would set another policy
+stand-ins.test.ts		0	a rewrite retains source policy and cookies; direct requests cannot claim a prior proxy call
+stand-ins.test.ts		0	stripping a public mount keeps the target guard; adding a language prefix does not redirect back
+stand-ins.test.ts		0	a mount guard can refuse but cannot replace a passing source policy or redirect back to the visitor
+stand-ins.test.ts		0	a mount guard rewrite to self agrees for documents and page loads
+stand-ins.test.ts		0	a mount guard rewrite to visitor agrees for documents and page loads
+stand-ins.test.ts		0	a mount guard rewrite to login agrees for documents and page loads
+stand-ins.test.ts		0	proxy public-file continuations retain the destination page guard
+stand-ins.test.ts		0	beforeFiles public-file continuations retain the destination page guard
+stand-ins.test.ts		0	config rewrites changing only a dynamic parameter load the public document
+static-image-imports.test.ts		5	stock Next image modules retain the object at import, not at a particular use site
+static-image-imports.test.ts		4.7	do not assume Next image objects with disabled stock loader
+static-image-imports.test.ts		4.9	do not assume Next image objects with unknown images
+static-image-imports.test.ts		4.8	do not assume Next image objects with custom webpack loader
+static-image-imports.test.ts		4.9	do not assume Next image objects with custom turbopack loader
+static-image-imports.test.ts		4.7	project declarations, unresolved aliases, package assets and missing files stay unmarked
+static-image-imports.test.ts		5.1	root document imports and route imports use the same loader and retain the original file
+static-image-imports.test.ts		5.1	an image used only on a document attribute follows its import to the root route
+static-image-imports.test.ts		5.1	a dynamic image request inside retained document children survives shell unwrapping
+static-image-imports.test.ts		5	resolution requires an image file, not a similarly named directory or a non-image target
+static-image-imports.test.ts		5	a TypeScript assertion before a dynamic asset import isn't JSX
+static-image-imports.test.ts		4.7	a separate Vitest config resolves the original image IDs instead of loading the application image plugin
+static-image-imports.test.ts		4.9	flag an unsupported Vitest config: defineConfig(() => ({}))
+static-image-imports.test.ts		4.8	flag an unsupported Vitest config: defineConfig({ ...common })
+static-image-imports.test.ts		4.8	flag an unsupported Vitest config: defineConfig({ plugins: sharedPlugins })
+static-image-imports.test.ts		4.7	flag an unsupported Vitest config: defineConfig({ test: { projects: ['./sub/vitest.config.ts'] } })
+static-image-imports.test.ts		5	flag an unsupported Vitest config: defineConfig({ resolve: { alias: sharedAliases } })
+static-image-imports.test.ts		10	flag script-selected and workspace Vitest configs without guessing which local file runs
+static-image-imports.test.ts		4.3	Vitest does not get the image compatibility hook when no imports were marked
+static-image-imports.test.ts		4.3	a dynamic image used to compute document attributes is marked in both copies
+static-image-imports.test.ts		4.4	router provider conversion retains image markers in the rewritten test
+static-image-imports.test.ts		4.2	a restricted inherited files list also includes the adapter's types without dropping a root
+static-image-imports.test.ts		4.2	moved document declarations resolve their marked image from the generated route
+static-image-imports.test.ts		4.3	dot-prefixed bare path aliases are not marked as relative image imports
+static-image-imports.test.ts		4.1	rebasing moved declarations leaves dot-prefixed bare requests alone
+static-image-imports.test.ts		4.1	report existing static image marker imports without changing authored queries
+static-image-imports.test.ts		8.4	flag lookaround in a Jest image mapper only when generating image ids
+static-images.test.ts		0.1	stock Vite returns a URL instead of Next's static image object
+static-images.test.ts		0.5	real Vite dev and build return image objects while leaving native asset and CSS imports alone
+static-images.test.ts		0.1	marked unsupported file forms are refused rather than guessing or reading outside the app
+static-images.test.ts		0	a public SVG stays a served URL in dev, even when it is small enough to inline
+static-images.test.ts		0	the build adapter loads image-size only when inspecting an asset
+stock-next.test.ts		1	Next font source control: downloaded bytes are emitted locally; fallback metrics respect the option
+stock-next.test.ts	NEXT_START_STOCK	8	Next HTTP source control: scoped and unscoped siblings, aliases, live route and server component
+stock-next.test.ts	NEXT_START_STOCK	8	Next HTTP source control: pure list spread and string pipeline select the authored convention files
+stock-next.test.ts	NEXT_START_STOCK	8	Next HTTP source control: framework root 404
+stock-next.test.ts	NEXT_START_STOCK	8	Next HTTP source control: authored root 404
+stock-next.test.ts	NEXT_START_STOCK	8	Next HTTP source control: observe header matching on the redirect source and stock 308 policy separately
+streaming.test.ts		5	loading plus an async page defers rendering and shows a recovered failure inside the shell
+streaming.test.ts		5.3	layout metadata carries an explicit failure rather than dropping it, with no same-segment error UI
+streaming.test.ts		0	a Flight drain checks encoded errors across chunks but not error-like text inside a length row
+streaming.test.ts		0	a Flight drain falls back on unsupported rows, warns once without payloads, and preserves stream failures
+streaming.test.ts		5.2	error-only pages use the blocking loader, not an HTTP-200 recovery result
+streaming.test.ts		5.1	only a proven outlet Suspense can defer across a layout without loading.tsx
+streaming.test.ts		5.3	a deferred layout streams on first load but client retries cannot reuse a redirect or missing result
+strict-typecheck.test.ts		20.7	every stand-in and the generated vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under the strictest flags and the fixture's
+strict-typecheck.test.ts		0	every @ts-ignore or @ts-expect-error in a stand-in covers one statement on one line within 80 columns
+strict-typecheck.test.ts		4.8	an app with TypeScript and @types/react but no @types/react-dom: every untyped package the written files import has its types listed
+styled-jsx.test.ts		9.9	a scoped client component is compiled by a pinned pair, without rewriting the authored tags
+styled-jsx.test.ts		38.6	a disabled compiler, Babel, or a conflicting target dependency does not clear the style warning
+styled-jsx.test.ts		9.4	Next's literal styled-jsx config travels separately from other compiler options
+styled-jsx.test.ts		13.7	one rejected styled-jsx tag keeps another tag on the same line flagged
+styled-jsx.test.ts		13	a reachable workspace component enables the compiler and preserves the separate next/jest finding
+styled-jsx.test.ts		4.2	the SWC build covers mixed styles, while registry and MDX stay visible and plain styles do not trigger
+trailing-slash-http.test.ts	NEXT_TO_START_HTTP	51	Next's slash redirects before configured redirects and proxy: default
+trailing-slash-http.test.ts	NEXT_TO_START_HTTP	54	Next's slash redirects before configured redirects and proxy: add slash
+trailing-slash-http.test.ts	NEXT_TO_START_HTTP	59	Next's slash redirects before configured redirects and proxy: opt out
+tsconfig-paths.test.ts		0	later package extends replaces the whole paths map, keeping its declaring directory
+tsconfig-paths.test.ts		0	effective baseUrl anchors the child's paths, and child paths replace all inherited ones
+tsconfig-paths.test.ts		0	missing and cyclic extends produce diagnostics rather than manufacturing an inherited map
+tsconfig-paths.test.ts		0	an unreadable pnpm link can use a unique physical config, never choose between versions
+tsconfig-paths.test.ts		0	does not fall back to an ancestor when the nearest pnpm store is ambiguous
+tsconfig-paths.test.ts		0	rejects escaping package config targets without reading them or an ancestor fallback
+tsconfig-paths.test.ts		5.4	the writer retains split tsconfig aliases for TypeScript and Vite
+tsconfig-paths.test.ts		10.1	the writer leaves the entire config alone when the pnpm store is ambiguous
+tsconfig-paths.test.ts		10.1	a missing config package is flagged without overwriting paths that might come from it
+tsconfig-paths.test.ts		0	inherited TypeScript root files are relative to the config that selected them
+tsconfig-paths.test.ts		6.1	marked image types are visible to tsc without changing other roots: authored include and exclude
+tsconfig-paths.test.ts		6.5	marked image types are visible to tsc without changing other roots: authored include with inherited files and exclude
+tsconfig-paths.test.ts		6.5	marked image types are visible to tsc without changing other roots: inherited include, files and exclude
+tsconfig-paths.test.ts		5.9	marked image types are visible to tsc without changing other roots: only inherited files
+tsconfig-paths.test.ts		6.5	marked image types are visible to tsc without changing other roots: implicit root discovery with inherited exclude
+typed-route.test.ts		15.8	Route keeps the checked page set or explicitly reports the pre-typegen fallback once
+typed-route.test.ts		4.9	Route-only migrations remove explicit stale Next declarations, not unrelated roots
+typed-route.test.ts		5	omitted App Router links share one warning and open Route; inventoried Git-ignored sources do not warn
+typed-route.test.ts		4.9	private, output, inactive and wrong-extension convention links do not open Route
+typed-route.test.ts		5.3	physical src/app convention warnings match the whole configured extension
+vitest-static-images.test.ts	NEXT_TO_START_VITEST	8	Vitest image mocks receive the stock import spelling in both app and test modules
+vitest-static-images.test.ts	NEXT_TO_START_VITEST	8	configless Vitest still gets Vite's original URL when no mock claims an image
+wider-fixes.test.ts		5.2	only workspace dependencies of the selected app influence its target versions
+wider-fixes.test.ts		5.2	a client component that renders the body moves to the shell without copying its hooks
+wider-fixes.test.ts		7	a conditional or unresolved body is still refused before writing
+wider-fixes.test.ts		9.7	a createRequire JSON read used by another config field does not affect convention discovery
+wider-fixes.test.ts		3.9	createRequire does not make opaque pageExtensions or a require alias safe
+wider-fixes.test.ts		9.4	a CommonJS next-intl config keeps the real plugin in the Vite build, but not at runtime
+wider-fixes.test.ts		4.8	compiled ESM dependencies see the stand-in type for next/server.js too
+wider-fixes.test.ts		6.1	a Next-specific protection integration is not discarded from config
+wider-fixes.test.ts		1.3	a phase config with conditional plugin reduction cannot choose between proxy endings
+wider-fixes.test.ts		4.4	a phase config with proved literal pageExtensions selects only the active proxy
+wider-fixes.test.ts		6.8	env-conditioned literal config values prove conventions; env-selected pageExtensions and unproved conditions still stop
+workflow-layers.test.ts		0.5	workflow modules import only earlier layers; the entry point is never imported
+workspace-export-arrays.test.ts	NEXT_TO_START_HTTP	50	transitive workspace wildcard array is rendered by Next and built Start
+tools/cookie-transport-parity.mjs		1	cookie transport in production

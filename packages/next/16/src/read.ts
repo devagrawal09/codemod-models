@@ -1,5 +1,7 @@
 import type { SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
+import { isImportType } from "@codemod-models/ecmascript-2025";
+import type { UnknownFact } from "./facts.ts";
 import { routeForHref, type RouteFile, type RouteFileKind } from "./paths.ts";
 import {
   appOf,
@@ -20,9 +22,13 @@ import {
   isFunction,
   isNextApi,
   languageOf,
+  languageOfPath,
   nextImportOf,
+  numberValue,
   parseFile,
+  propertyName,
   stringValue,
+  unknownBinding,
 } from "./syntax.ts";
 
 
@@ -90,7 +96,7 @@ export function layoutsOf(route: Route, options: NextOptions = {}): Route[] {
 export function routeForLink(node: SgNode, href: string, options: NextOptions = {}): Route | null {
   if (!href.startsWith("/")) return null;
   const routes = findRoutes(node, { ...options, kinds: ["page", "route", "api"] });
-  return routeForHref(routes.filter((r) => r.slot === null), href);
+  return routeForHref(routes.filter((r) => r.slot === null && !r.segments.some((s) => s.kind === "intercept")), href);
 }
 
 
@@ -117,17 +123,19 @@ export interface ServerAction {
 /** Every server action in `node`'s subtree. */
 export function findServerActions(node: SgNode): ServerAction[] {
   const out: ServerAction[] = [];
+  const moduleFunctions = new Set<number>();
   const root = node.getRoot().root();
   const within = (n: SgNode) => n.range().start.index >= node.range().start.index && n.range().end.index <= node.range().end.index;
   if (isServerActionModule(root)) {
     for (const exp of findExports(root)) {
       if (exp.functionNode && within(exp.functionNode)) {
+        moduleFunctions.add(exp.functionNode.id());
         out.push({ node: exp.functionNode, name: exp.name, nameNode: exp.nameNode, declared: "module" });
       }
     }
   }
   for (const fn of node.findAll({ rule: { any: [{ kind: "function_declaration" }, { kind: "arrow_function" }, { kind: "function_expression" }] } })) {
-    if (!hasDirective(fn, "use server")) continue;
+    if (moduleFunctions.has(fn.id()) || !hasDirective(fn, "use server")) continue;
     const nameNode = fn.field("name") ?? (fn.parent()?.kind() === "variable_declarator" ? fn.parent()!.field("name") : null);
     out.push({ node: fn, name: nameNode?.text() ?? null, nameNode, declared: "inline" });
   }
@@ -150,6 +158,71 @@ export function findCachedFunctions(node: SgNode): { node: SgNode; profile: stri
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 const METHODS: readonly HttpMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+const nextServer = (source: SgNode | null) => ["next/server", "next/server.js"].includes(stringValue(source) ?? "");
+const typeScriptSource = (node: SgNode) => {
+  const language = languageOfPath(fileOf(node));
+  return language === "typescript" || language === "tsx";
+};
+
+/** Whether a `next/server` module specifier is an erased TypeScript `import(...)` type. */
+export function isServerImportType(source: SgNode): boolean {
+  if (!nextServer(source) || !typeScriptSource(source)) return false;
+  const args = source.parent();
+  const call = args?.parent();
+  return args?.kind() === "arguments" && !!call && isImportType(call);
+}
+
+/**
+ * Sites that can read next/server's connection, with a narrow proof of direct
+ * request-handler use. Pages can ask Next to stop prerendering; cached work,
+ * module loading and after callbacks do not have that same contract. Never
+ * infer the caller of an escaped binding or an unclassified loader.
+ */
+export function connectionUses(root: SgNode, options: NextOptions = {}): { node: SgNode; handler: boolean }[] {
+  const result: { node: SgNode; handler: boolean }[] = [];
+  const typeOnly = (node: SgNode) => node.children().some(child => child.kind() === "type");
+  const unknown = (node: SgNode) => result.push({ node, handler: false });
+  const allowErasedImport = typeScriptSource(root);
+  let handlers: RouteHandler[] | undefined;
+  const cached = (node: SgNode) => directivesOf(node).some(({ value }) => /^use cache(?:$|:)/.test(value));
+  for (const statement of root.children()) {
+    if (!["import_statement", "export_statement"].includes(String(statement.kind())) ||
+        !nextServer(statement.field("source")) || typeOnly(statement)) continue;
+    if (statement.kind() === "export_statement") {
+      if (statement.children().some(child => child.kind() === "*" || child.kind() === "namespace_export") ||
+          statement.findAll({ rule: { kind: "export_specifier" } }).some(spec => !typeOnly(spec) && spec.field("name")?.text() === "connection")) unknown(statement);
+      continue;
+    }
+    const namespace = statement.find({ rule: { kind: "namespace_import" } });
+    if (namespace && /\bconnection\b/.test(root.text())) unknown(namespace);
+    for (const spec of statement.findAll({ rule: { kind: "import_specifier" } })) {
+      if (typeOnly(spec) || spec.field("name")?.text() !== "connection") continue;
+      const binding = spec.field("alias") ?? spec.field("name")!;
+      const uses = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } })
+        .filter(node => node.text() === binding.text() && !node.equals(binding));
+      if (!uses.length) unknown(binding);
+      for (const node of uses) {
+        const call = node.parent();
+        const fn = enclosingFunction(node);
+        if (!fn || call?.kind() !== "call_expression" || !call.field("function")?.equals(node) ||
+            call.parent()?.kind() !== "await_expression" || cached(fn) || cached(root) ||
+            findExports(root).some(entry => entry.name === "dynamic")) {
+          unknown(node);
+          continue;
+        }
+        handlers ??= findRouteHandlers(root, options);
+        result.push({ node, handler: handlers.some(handler => handler.router === "app" && handler.node?.equals(fn)) });
+      }
+    }
+  }
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const name = call.field("function")?.text();
+    if (name !== "require" && name !== "import") continue;
+    const value = call.field("arguments")?.children().find(node => node.kind() === "string");
+    if (value && nextServer(value) && /\bconnection\b/.test(root.text()) && !(allowErasedImport && isImportType(call))) unknown(call);
+  }
+  return result;
+}
 
 export interface RouteHandler {
   /** The handler function; null when the export isn't one we can see (a re-export). */
@@ -240,14 +313,14 @@ export function findSegmentConfig(node: SgNode): SegmentConfig[] {
     .map((e) => ({ node: e.valueNode, key: e.name as SegmentConfigKey, value: literalValue(e.valueNode), exportNode: e.node }));
 }
 
-/** A literal's value: strings, numbers, booleans, null, arrays and objects of them; undefined for anything else. */
+/** A literal or a statically readable string concatenation; undefined for anything else. */
 export function literalValue(node: SgNode | null | undefined): unknown {
   if (!node) return undefined;
   const s = stringValue(node);
   if (s !== null) return s;
   switch (node.kind()) {
     case "number":
-      return Number(node.text().replace(/_/g, ""));
+      return numberValue(node);
     case "true":
       return true;
     case "false":
@@ -258,8 +331,27 @@ export function literalValue(node: SgNode | null | undefined): unknown {
       const v = literalValue(node.child(1));
       return node.child(0)?.text() === "-" && typeof v === "number" ? -v : undefined;
     }
+    case "binary_expression": {
+      if (node.field("operator")?.text() !== "+") return undefined;
+      const left = literalValue(node.field("left"));
+      const right = literalValue(node.field("right"));
+      const primitive = (v: unknown): v is string | number | boolean | null =>
+        v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+      if (!primitive(left) || !primitive(right)) return undefined;
+      return typeof left === "string" || typeof right === "string" ? String(left) + String(right) : Number(left) + Number(right);
+    }
     case "array": {
-      const items = node.children().filter((c) => c.isNamed() && c.kind() !== "comment").map(literalValue);
+      const items: unknown[] = [];
+      let expectsItem = true;
+      for (const child of node.children().filter(c => c.kind() !== "comment")) {
+        if (child.kind() === ",") {
+          if (expectsItem) return undefined;
+          expectsItem = true;
+        } else if (child.isNamed()) {
+          items.push(literalValue(child));
+          expectsItem = false;
+        }
+      }
       return items.some((v) => v === undefined) ? undefined : items;
     }
     case "object": {
@@ -269,15 +361,18 @@ export function literalValue(node: SgNode | null | undefined): unknown {
         const key = pair.field("key")!;
         const value = literalValue(pair.field("value"));
         if (value === undefined) return undefined;
-        out[stringValue(key) ?? key.text()] = value;
+        const name = propertyName(key);
+        if (name === null) return undefined;
+        out[name] = value;
       }
       return out;
     }
     case "as_expression":
     case "satisfies_expression":
-      return literalValue(node.child(0));
     case "parenthesized_expression":
-      return literalValue(node.child(1));
+      return literalValue(node.children().find(c => c.isNamed() && c.kind() !== "comment"));
+    case "type_assertion":
+      return literalValue(node.children().findLast(c => c.isNamed() && c.kind() !== "comment"));
   }
   return undefined;
 }
@@ -357,7 +452,7 @@ export function findRequestApis(node: SgNode, options: NextOptions = {}): Reques
   for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
     const callee = call.field("function");
     const found = callee && nextImportOf(callee);
-    if (!found) continue;
+    if (!found || found.kind === "unknown") continue;
     const api = found.module === "next/headers" && ["cookies", "headers", "draftMode"].includes(found.imported)
       ? found.imported
       : found.module === "next/server" && found.imported === "connection" ? "connection" : null;
@@ -420,19 +515,21 @@ export interface Navigation {
   module: string;
 }
 
-/** The `next/router` or `next/navigation` module a router variable's `useRouter()` comes from, or null. */
-function routerModule(object: SgNode): string | null {
+/** The Next module behind a router receiver, null for a non-router, or unknown. */
+export function routerModule(object: SgNode): string | UnknownFact | null {
   if (object.kind() === "call_expression") {
     const found = nextImportOf(object.field("function")!);
-    return found?.imported === "useRouter" ? found.module : null;
+    if (found?.kind === "unknown") return found;
+    return found?.imported === "useRouter" && ["next/router", "next/navigation"].includes(found.module) ? found.module : null;
   }
   if (object.kind() !== "identifier") return null;
   let declarator: SgNode | null | undefined;
   try {
     const def = symbols(languageOf(object)).definition.get(object)?.[0]?.node;
+    if (!def || def.kind() === "import_statement" || def.ancestors().some(a => a.kind() === "import_statement")) return unknownBinding(object);
     declarator = def?.kind() === "variable_declarator" ? def : def?.parent();
   } catch {
-    declarator = null;
+    return unknownBinding(object);
   }
   const value = declarator?.kind() === "variable_declarator" ? declarator.field("value") : null;
   return value?.kind() === "call_expression" ? routerModule(value) : null;
@@ -454,7 +551,7 @@ function hrefString(value: SgNode | null | undefined): SgNode | null {
 }
 
 /** Every literal path the file navigates to through Next.js's APIs, in `node`'s subtree. */
-export function findNavigations(node: SgNode): Navigation[] {
+export function findNavigations(node: SgNode, options: { flagged?: UnknownFact[] } = {}): Navigation[] {
   const out: Navigation[] = [];
   const add = (value: SgNode | null | undefined, kind: NavigationKind, module: string) => {
     const str = hrefString(value);
@@ -474,7 +571,8 @@ export function findNavigations(node: SgNode): Navigation[] {
       const method = callee.field("property")?.text();
       if (method === "push" || method === "replace" || method === "prefetch") {
         const module = routerModule(callee.field("object")!);
-        if (module) add(first, method, module);
+        if (typeof module === "string") add(first, method, module);
+        else if (module && hrefString(first)) options.flagged?.push(module);
         continue;
       }
       if ((method === "redirect" || method === "rewrite") && isNextApi(callee.field("object"), "next/server", "NextResponse")) {
@@ -490,6 +588,66 @@ export function findNavigations(node: SgNode): Navigation[] {
   return out;
 }
 
+
+/** Evaluate only strings: no coercion, property reads, imports or arbitrary calls. */
+function staticRedirectString(node: SgNode | null | undefined, depth = 0): string | null {
+  if (!node || depth >= 16) return null;
+  const read = (value: SgNode | null | undefined) => staticRedirectString(value, depth + 1);
+  const kind = node.kind();
+  if (kind === "parenthesized_expression")
+    return read(node.children().find(child => child.isNamed() && child.kind() !== "comment"));
+  const literal = stringValue(node);
+  if (literal !== null) return literal;
+  if (kind === "template_string") {
+    const raw = node.text().slice(1, -1);
+    let result = "";
+    let cursor = 0;
+    for (const hole of node.children()) {
+      if (hole.kind() !== "template_substitution") continue;
+      const start = raw.indexOf(hole.text(), cursor);
+      const value = read(hole.children().find(child => child.isNamed() && child.kind() !== "comment"));
+      if (start < 0 || value === null) return null;
+      const chunk = raw.slice(cursor, start);
+      // Only use raw chunks when the raw and cooked text agree.
+      if (/[\\\r]/.test(chunk)) return null;
+      result += chunk + value;
+      cursor = start + hole.text().length;
+    }
+    const tail = raw.slice(cursor);
+    return /[\\\r]/.test(tail) ? null : result + tail;
+  }
+  if (kind === "binary_expression" && node.field("operator")?.text() === "+") {
+    const left = read(node.field("left"));
+    const right = read(node.field("right"));
+    return left !== null && right !== null ? left + right : null;
+  }
+  if (kind !== "identifier") return null;
+  const definitions = symbols(languageOf(node)).definition.get(node);
+  if (definitions?.length !== 1) return null;
+  const def = definitions[0]!.node;
+  const declarator = def.kind() === "variable_declarator" ? def : def.parent();
+  if (declarator?.kind() !== "variable_declarator" || fileOf(declarator) !== fileOf(node)
+    || declarator.field("name")?.kind() !== "identifier"
+    || declarator.parent()?.child(0)?.kind() !== "const"
+    || declarator.range().end.index > node.range().start.index) return null;
+  return read(declarator.field("value"));
+}
+
+/** Direct Next navigation redirects whose destination is a provable static string. */
+export function findStaticRedirectTargets(root: SgNode): { node: SgNode; target: string }[] {
+  const out: { node: SgNode; target: string }[] = [];
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const callee = call.field("function");
+    if (!callee) continue;
+    const imported = nextImportOf(callee);
+    if (imported?.module?.replace(/\.js$/, "") !== "next/navigation"
+      || (imported.imported !== "redirect" && imported.imported !== "permanentRedirect")) continue;
+    const first = call.field("arguments")?.children().find(child => child.isNamed() && child.kind() !== "comment");
+    const target = staticRedirectString(first);
+    if (target !== null) out.push({ node: call, target });
+  }
+  return out;
+}
 
 export interface Middleware {
   /** The root node of proxy.ts or middleware.ts. */
@@ -516,7 +674,7 @@ export function middlewareOf(node: SgNode | string, options: NextOptions = {}): 
   const fn = exports.find((e) => e.name === found.kind || e.name === "default" || (e.name === "middleware"))?.functionNode ?? null;
   const config = exports.find((e) => e.name === "config")?.valueNode ?? null;
   const matcherNode = config?.kind() === "object"
-    ? config.children().find((c) => c.kind() === "pair" && c.field("key")?.text() === "matcher")?.field("value")
+    ? config.children().find((c) => c.kind() === "pair" && propertyName(c.field("key")) === "matcher")?.field("value")
     : null;
   const matcherValue = literalValue(matcherNode);
   const matcher = typeof matcherValue === "string" ? [matcherValue]

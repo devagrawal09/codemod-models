@@ -1,11 +1,12 @@
 {
   "name": "@codemod-models/tanstack-router-1",
   "version": "0.1.0",
-  "description": "A JSSG model of TanStack Router: file routes, the route tree, loaders, search params and navigation, plus edits that add, move and remove routes.",
+  "description": "A JSSG model of TanStack Router's core: the route tree, path syntax, file routes, loaders, beforeLoad and search validation, plus edits that add, move and remove routes. The adapter models add each UI library's components and hooks.",
   "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./adapter": "./src/for-adapters.ts",
     "./tree": "./src/tree.ts"
   },
   "files": [

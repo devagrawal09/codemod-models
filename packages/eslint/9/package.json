@@ -1,0 +1,15 @@
+{
+  "name": "@codemod-models/eslint-9",
+  "version": "0.1.0",
+  "description": "ESLint flat config ignore ownership and scope, without running project code.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": { ".": "./src/index.ts" },
+  "files": ["src", "README.md"],
+  "dependencies": { "@codemod-models/ecmascript-2025": "*" },
+  "peerDependencies": { "codemod": ">=2.2.0-0" },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

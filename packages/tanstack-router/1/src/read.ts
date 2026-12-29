@@ -10,6 +10,7 @@ import {
   stringNode,
   stringValue,
 } from "./bindings.ts";
+import type { RouterAdapterApi } from "./adapter.ts";
 
 export type DefinitionKind = "file" | "lazy-file" | "root" | "code" | "lazy-code";
 
@@ -114,6 +115,22 @@ export interface SearchValidator {
   middlewaresNode: SgNode | null;
 }
 
+export interface BeforeLoad {
+  /** The `beforeLoad` function (or value). */
+  node: SgNode;
+  /** The route definition call. */
+  routeNode: SgNode;
+  routeId: string | null;
+}
+
+/** Every route's `beforeLoad` inside `node`: what runs before the route and its children load. */
+export function findBeforeLoads(node: SgNode): BeforeLoad[] {
+  return findRouteDefinitions(node).flatMap((def) => {
+    const beforeLoad = routeOptionOf(def, "beforeLoad");
+    return beforeLoad ? [{ node: beforeLoad, routeNode: def.node, routeId: def.id ?? def.path }] : [];
+  });
+}
+
 /** Every route's search param validation inside `node`. */
 export function findSearchValidators(node: SgNode): SearchValidator[] {
   return findRouteDefinitions(node).flatMap((def) => {
@@ -170,9 +187,9 @@ function bindsResultOf(node: SgNode, apis: readonly string[]): boolean {
   return apis.includes(routerApiOf(innermostCallee(init).callee) ?? "");
 }
 
-/** Whether a JSX tag is a component made with `createLink()`. */
-function isCreatedLink(tag: SgNode): boolean {
-  return bindsResultOf(tag, ["createLink"]);
+/** Whether a JSX tag is a component made with the adapter's `createLink()`. */
+function isCreatedLink(tag: SgNode, api: RouterAdapterApi): boolean {
+  return bindsResultOf(tag, [api.createLink]);
 }
 
 function navigationFromOptions(node: SgNode, kind: NavigationKind, options: SgNode | null): Navigation {
@@ -186,19 +203,19 @@ function navigationFromOptions(node: SgNode, kind: NavigationKind, options: SgNo
 }
 
 /**
- * Every navigation inside `node`: `<Link>`, links made with `createLink()`,
- * `<Navigate>`, `navigate()` from `useNavigate()`, `router.navigate()`,
- * `redirect()` and `linkOptions()`.
+ * Every navigation inside `node`: the adapter's link component, links made with its
+ * `createLink()`, its navigating component, `navigate()` from its navigate hook,
+ * `router.navigate()`, `redirect()` and `linkOptions()`.
  */
-export function findNavigations(node: SgNode): Navigation[] {
+export function findNavigations(node: SgNode, api: RouterAdapterApi): Navigation[] {
   const out: Navigation[] = [];
   const hasJsx = languageOf(node.getRoot().filename()) !== "typescript";
   const elements = hasJsx ? node.findAll({ rule: { any: [{ kind: "jsx_self_closing_element" }, { kind: "jsx_opening_element" }] } }) : [];
   for (const element of elements) {
     const tag = element.field("name") ?? element.children().find((c) => c.isNamed());
     if (!tag) continue;
-    const api = routerApiOf(tag);
-    const kind: NavigationKind | null = api === "Link" ? "link" : api === "Navigate" ? "navigate-component" : isCreatedLink(tag) ? "link" : null;
+    const named = routerApiOf(tag);
+    const kind: NavigationKind | null = named === api.link ? "link" : named === api.navigateComponent ? "navigate-component" : isCreatedLink(tag, api) ? "link" : null;
     if (!kind) continue;
     const toNode = jsxValue(jsxAttribute(element, "to"));
     const fromNode = jsxValue(jsxAttribute(element, "from"));
@@ -213,19 +230,20 @@ export function findNavigations(node: SgNode): Navigation[] {
   for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
     const callee = call.field("function");
     if (!callee) continue;
-    const api = routerApiOf(callee);
-    if (api === "redirect") out.push(navigationFromOptions(call, "redirect", firstArgument(call)));
-    else if (api === "linkOptions") out.push(navigationFromOptions(call, "link-options", firstArgument(call)));
-    else if (callee.kind() === "identifier" && bindsResultOf(callee, ["useNavigate"])) out.push(navigationFromOptions(call, "navigate", firstArgument(call)));
+    const named = routerApiOf(callee);
+    if (named === "redirect") out.push(navigationFromOptions(call, "redirect", firstArgument(call)));
+    else if (named === "linkOptions") out.push(navigationFromOptions(call, "link-options", firstArgument(call)));
+    else if (callee.kind() === "identifier" && bindsResultOf(callee, [api.navigateHook])) out.push(navigationFromOptions(call, "navigate", firstArgument(call)));
     else if (callee.kind() === "member_expression" && callee.field("property")?.text() === "navigate") {
       const object = callee.field("object");
-      if (object && bindsResultOf(object, ["useRouter", "createRouter"])) out.push(navigationFromOptions(call, "navigate", firstArgument(call)));
+      if (object && bindsResultOf(object, [api.routerHook, "createRouter"])) out.push(navigationFromOptions(call, "navigate", firstArgument(call)));
     }
   }
   return out.sort((a, b) => a.node.range().start.index - b.node.range().start.index);
 }
 
-export type RouteHook = "useSearch" | "useParams" | "useLoaderData" | "useLoaderDeps" | "useRouteContext" | "useMatch" | "useNavigate";
+/** The name of an adapter hook that reads a route's data. */
+export type RouteHook = string;
 
 /** A read of one route's data through a hook. */
 export interface RouteRead {
@@ -265,8 +283,8 @@ function routeIdOfValue(value: SgNode): string | null {
   return init ? routeIdOfValue(init) : null;
 }
 
-/** Every read of route data inside `node` through `hooks` (default: all of them). */
-export function findRouteReads(node: SgNode, hooks: readonly RouteHook[] = ["useSearch", "useParams", "useLoaderData", "useLoaderDeps", "useRouteContext", "useMatch"]): RouteRead[] {
+/** Every read of route data inside `node` through `hooks` (default: all of the adapter's route hooks). */
+export function findRouteReads(node: SgNode, api: RouterAdapterApi, hooks: readonly RouteHook[] = api.routeHooks): RouteRead[] {
   const out: RouteRead[] = [];
   for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
     const callee = call.field("function");

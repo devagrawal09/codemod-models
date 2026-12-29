@@ -2,13 +2,17 @@
   "name": "codemod-models",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*/*"],
+  "workspaces": [
+    "packages/*/*",
+    "packages/migration-report",
+    "packages/next-16-to-tanstack-start-1"
+  ],
   "scripts": {
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {
-    "codemod": "file:../codemod/crates/cli/npm",
+    "codemod": "^2.2.1",
     "typescript": "^5.9.0",
     "@types/node": "^24.0.0"
   }

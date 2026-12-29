@@ -88,3 +88,15 @@ export default { plugins: [tanstackStart({ srcDirectory: dir })] }
   );
   assert.match(error, /vite\.config\.ts: Start's 'srcDirectory' isn't a literal/);
 });
+
+test("without adapters the core model says to pass them or call an adapter model", async () => {
+  assert.match(await stepError(app({}), "coreStart({} as any);"), /pass \{ adapters \}, or call the adapter model/);
+});
+
+test("an app's router project carries the router adapter of its Start adapter", async () => {
+  const run = await inStep(
+    app({}, { "@tanstack/solid-start": "^1.170.0", "@tanstack/solid-router": "^1.170.0" }),
+    "const [p] = tanstackStart().projects; return [p.adapter.name, p.packageName, p.router.adapter.name, p.router.packageName, p.router.bundlerOptions.target];",
+  );
+  assert.deepEqual(run.output, ["solid", "@tanstack/solid-start", "solid", "@tanstack/solid-router", "solid"]);
+});

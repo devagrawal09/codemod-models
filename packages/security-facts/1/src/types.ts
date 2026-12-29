@@ -439,7 +439,7 @@ export interface Finding extends Loc {
   rule: string;
   verdict: string;
   message: string;
-  evidence: Evidence[];
+  evidence: readonly Evidence[];
   library?: string;
   modeledFor?: string;
 }

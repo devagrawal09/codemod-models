@@ -3,6 +3,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { app, inStep } from "./harness.ts";
 
+test("a link targets the canonical page, not a slotless interception", async () => {
+  const fixture = app({
+    "app/feed/(..)photo/[id]/page.tsx": "",
+    "app/feed/(.)missing/page.tsx": "",
+    "app/photo/[id]/page.tsx": "",
+    "app/feed/(..)photo/(.)preview/[id]/page.tsx": "",
+  });
+  assert.deepEqual(await inStep(() => {
+    const n = next();
+    const node = parseFile("app/photo/[id]/page.tsx").root();
+    const nested = n.routeOf("app/feed/(..)photo/(.)preview/[id]/page.tsx")!;
+    return [n.routeForLink(node, "/photo/1")?.file, n.routeForLink(node, "/feed/missing"), nested.path, nested.params];
+  }, fixture), ["app/photo/[id]/page.tsx", null, "/photo/(.)preview/[id]", ["id"]]);
+});
 const C = "export default function C({ children }) { return children }";
 
 test("routeOf tells a page from a layout and a route handler", async () => {
@@ -52,4 +66,50 @@ test("a literal href resolves to the page that serves it", async () => {
     return n.routeForLink(parseFile("app/page.tsx").root(), "/blog/hello?x=1")?.file;
   }, target);
   assert.equal(file, "app/blog/[slug]/page.tsx");
+});
+
+test("interceptions count URL segments, skipping groups and slots, and replace params above them", async () => {
+  const target = app({
+    "app/(shop)/[tenant]/feed/@modal/(.)photo/[id]/page.js": C,
+    "app/(shop)/[tenant]/feed/@modal/(..)video/[id]/page.jsx": C,
+    "app/(shop)/[tenant]/feed/@modal/(...)home/page.tsx": C,
+    "app/(shop)/[tenant]/feed/@modal/(..)(..)files/[...path]/page.tsx": C,
+  });
+  const routes = await inStep(() => {
+    const n = next();
+    return n.getAppRouterFiles(n.getAppRouterApp()).map((r) => [r.path, r.params, r.slot]);
+  }, target);
+  assert.deepEqual(routes, [
+    ["/[tenant]/feed/photo/[id]", ["tenant", "id"], "modal"],
+    ["/files/[...path]", ["path"], "modal"],
+    ["/[tenant]/video/[id]", ["tenant", "id"], "modal"],
+    ["/home", [], "modal"],
+  ]);
+});
+
+test("only the App Router hides groups, slots and private folders; its escaped private prefix is public", async () => {
+  const target = app({
+    "app/page.tsx": C,
+    "app/_private/page.tsx": C,
+    "app/%5Fpublic/page.tsx": C,
+    "src/app/ignored/page.tsx": C,
+    "pages/api/(literal)/@literal/_literal/index.ts": "export default function handler(req, res) {}",
+    "pages/api/files/[...path].ts": "export default function handler(req, res) {}",
+    "pages/api/items/[item].ts": "export default function handler(req, res) {}",
+    "pages/api/optional/[[...path]].ts": "export default function handler(req, res) {}",
+  });
+  const got = await inStep(() => {
+    const n = next();
+    const app = n.getAppRouterApp();
+    return {
+      app: n.getAppRouterFiles(app).map((r) => r.path).sort(),
+      pages: n.getPagesApiRoutes(app).map((r) => r.path),
+      link: n.routeForLink(parseFile("app/page.tsx").root(), "/_public")?.file ?? null,
+    };
+  }, target);
+  assert.deepEqual(got, {
+    app: ["/", "/_public"],
+    pages: ["/api/(literal)/@literal/_literal", "/api/files/[...path]", "/api/items/[item]", "/api/optional/[[...path]]"],
+    link: "app/%5Fpublic/page.tsx",
+  });
 });

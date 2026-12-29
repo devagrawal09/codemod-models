@@ -1,0 +1,26 @@
+schema_version: "1.0"
+
+# The manifest for running this directory (`codemod workflow run -w .`) and its tests. Don't
+# publish this directory: it would upload tests and internal docs. The registry package is
+# next-to-tanstack-start, staged from registry/ (PUBLISH.md). Private here, so an accidental
+# `codemod publish` of this directory isn't public.
+name: "next-16-to-tanstack-start-1"
+version: "0.1.0"
+engine: "2.2"
+description: "Move a Next.js 16 app router app to TanStack Start (Router + Query) with no AI step."
+author: "Dev Agrawal"
+license: "MIT"
+
+targets:
+  languages: ["tsx", "typescript", "javascript"]
+
+keywords: ["nextjs", "tanstack-start", "migration"]
+
+registry:
+  access: "private"
+  visibility: "private"
+
+workflows:
+  - name: main
+    default: true
+    path: workflow.ts

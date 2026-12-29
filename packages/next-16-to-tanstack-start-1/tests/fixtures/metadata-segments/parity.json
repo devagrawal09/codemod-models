@@ -1,0 +1,54 @@
+{
+  "rule": "Metadata merged across segments gives each page its own URLs, titles and robots tag, whether or not the page has metadata, and one tag of each name on a 404.",
+  "kind": "exact known difference",
+  "knownFailing": [
+    {
+      "at": "browser./gone.tags",
+      "why": "Router emits one noindex, nofollow directive rather than Next's additional standalone noindex. The full arrays must otherwise match.",
+      "exact": {
+        "expected": [
+          "canonical=https://fixture.test/gone",
+          "description=Gone description",
+          "og:description=Gone description",
+          "og:title=Gone card",
+          "robots=noindex",
+          "robots=noindex, nofollow",
+          "twitter:card=summary",
+          "twitter:description=Gone description",
+          "twitter:title=Gone card"
+        ],
+        "actual": [
+          "canonical=https://fixture.test/gone",
+          "description=Gone description",
+          "og:description=Gone description",
+          "og:title=Gone card",
+          "robots=noindex, nofollow",
+          "twitter:card=summary",
+          "twitter:description=Gone description",
+          "twitter:title=Gone card"
+        ]
+      }
+    }
+  ],
+  "covers": "next 16.4.6, npm",
+  "expectedFrom": "next build && next start (fixture-parity.mjs metadata-segments record)",
+  "protection": true,
+  "browser": true,
+  "variants": [
+    {
+      "expected": "expected.json"
+    }
+  ],
+  "commands": [
+    [
+      "npx",
+      "tsr",
+      "generate"
+    ],
+    [
+      "npx",
+      "tsc",
+      "--noEmit"
+    ]
+  ]
+}

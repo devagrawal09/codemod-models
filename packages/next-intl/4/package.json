@@ -1,0 +1,32 @@
+{
+  "name": "@codemod-models/next-intl-4",
+  "version": "0.1.0",
+  "description": "Bounded next-intl 4 plugin preservation facts",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts",
+    "./plugin": "./src/plugin.ts",
+    "./invocation": "./src/invocation.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "dependencies": {
+    "@noble/hashes": "1.8.0"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "next-intl": "4.14.9",
+    "next-intl-proof-neighbor": "npm:next-intl@4.14.8",
+    "next-intl-proof-current": "npm:next-intl@4.17.5",
+    "typescript": "5.9.3"
+  }
+}

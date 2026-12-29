@@ -1,6 +1,7 @@
 import { parse, type SgNode, type SgRoot } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
 import { files } from "codemod/files";
+import { unknownFact, type UnknownFact } from "./facts.ts";
 
 export type ScriptLanguage = "tsx" | "typescript" | "javascript";
 
@@ -35,19 +36,8 @@ export function parseFile(path: string): SgRoot {
   return parse({ path, text: files.read(path), language });
 }
 
-/** The text of a string literal node, without quotes; null for anything else (templates with holes included). */
-export function stringValue(node: SgNode | null | undefined): string | null {
-  if (!node) return null;
-  if (node.kind() === "string") {
-    const fragment = node.find({ rule: { kind: "string_fragment" } });
-    return fragment ? fragment.text() : "";
-  }
-  if (node.kind() === "template_string" && !node.find({ rule: { kind: "template_substitution" } })) {
-    return node.text().slice(1, -1);
-  }
-  return null;
-}
-
+import { accessedProperty, identifierName, numberValue, propertyName, stringValue } from "@codemod-models/ecmascript-2025/literals";
+export { accessedProperty, identifierName, numberValue, propertyName, stringValue };
 
 /** One name a file imports from a `next` module. */
 export interface NextImport {
@@ -110,20 +100,28 @@ function importedNames(statement: SgNode, module: string): NextImport[] {
 
 /**
  * The `next` import an identifier means, through aliases and workspace
- * re-exports (`symbols(lang).definition`), or null. `ns.cookies` with
+ * re-exports (`symbols(lang).definition`), null for a known non-Next binding,
+ * or an unknown fact when symbol provenance isn't available. `ns.cookies` with
  * `import * as ns from "next/headers"` means `cookies` of `next/headers`.
  */
-export function nextImportOf(identifier: SgNode): { module: string; imported: string } | null {
+export type NextImportResolution = { module: string; imported: string; kind?: never }
+  | (UnknownFact & { module?: never; imported?: never });
+
+export function unknownBinding(node: SgNode): UnknownFact {
+  return unknownFact(fileOf(node), node.range().start.line + 1, `cannot resolve the origin of ${node.text()}`);
+}
+
+export function nextImportOf(identifier: SgNode): NextImportResolution | null {
   if (identifier.kind() === "member_expression") {
     const object = identifier.field("object");
     const property = identifier.field("property");
     if (!object || !property || object.kind() !== "identifier") return null;
     const ns = nextImportOf(object);
+    if (ns?.kind === "unknown") return ns;
     return ns && ns.imported === "*" ? { module: ns.module, imported: property.text() } : null;
   }
   if (identifier.kind() !== "identifier" && identifier.kind() !== "jsx_identifier"
     && identifier.kind() !== "type_identifier") return null;
-  const local = findNextImports(identifier).find((i) => i.local === identifier.text());
   const lang = languageOf(identifier);
   let def: SgNode | undefined;
   try {
@@ -135,12 +133,14 @@ export function nextImportOf(identifier: SgNode): { module: string; imported: st
     const statement = def.kind() === "import_statement" ? def : def.ancestors().find((a) => a.kind() === "import_statement");
     if (!statement) return null;
     const module = stringValue(statement.field("source"));
-    if (!module || !isNextModule(module)) return null;
+    // The engine may stop at the local import when it didn't cross the file
+    // boundary. A non-Next import statement is not proof about a re-export.
+    if (!module || !isNextModule(module)) return unknownBinding(identifier);
     const name = importedNames(statement, module).find((i) => i.localNode.text() === (def!.kind() === "identifier" ? def!.text() : identifier.text()))
       ?? importedNames(statement, module).find((i) => i.local === identifier.text());
-    return name ? { module, imported: name.imported } : null;
+    return name ? { module, imported: name.imported } : unknownBinding(identifier);
   }
-  return local ? { module: local.module, imported: local.imported } : null;
+  return unknownBinding(identifier);
 }
 
 /** Whether `node` (a call's callee, a JSX tag) is `imported` of `module`. */
@@ -148,7 +148,7 @@ export function isNextApi(node: SgNode | null | undefined, module: string | read
   if (!node) return false;
   const found = nextImportOf(node);
   const modules = typeof module === "string" ? [module] : module;
-  return !!found && modules.includes(found.module) && found.imported === imported;
+  return !!found && found.kind !== "unknown" && modules.includes(found.module) && found.imported === imported;
 }
 
 
@@ -195,12 +195,12 @@ export function localDeclaration(root: SgNode, name: string): { valueNode: SgNod
     const decl = child.kind() === "export_statement" ? child.field("declaration") : child;
     if (!decl) continue;
     if (["function_declaration", "class_declaration", "generator_function_declaration"].includes(String(decl.kind()))
-      && decl.field("name")?.text() === name) {
+      && identifierName(decl.field("name")) === name) {
       return { valueNode: decl, nameNode: decl.field("name")! };
     }
     if (decl.kind() === "lexical_declaration" || decl.kind() === "variable_declaration") {
-      for (const declarator of decl.findAll({ rule: { kind: "variable_declarator" } })) {
-        if (declarator.field("name")?.text() === name && declarator.field("value")) {
+      for (const declarator of decl.children().filter(node => node.kind() === "variable_declarator")) {
+        if (identifierName(declarator.field("name")) === name && declarator.field("value")) {
           return { valueNode: declarator.field("value")!, nameNode: declarator.field("name")! };
         }
       }
@@ -210,11 +210,12 @@ export function localDeclaration(root: SgNode, name: string): { valueNode: SgNod
 }
 
 /** Every export of the file `node` is in. */
-export function findExports(node: SgNode): ModuleExport[] {
+export function findExports(node: SgNode, options: { runtimeOnly?: boolean } = {}): ModuleExport[] {
   const root = node.getRoot().root();
   const out: ModuleExport[] = [];
   for (const statement of root.children()) {
     if (statement.kind() !== "export_statement") continue;
+    if (options.runtimeOnly && statement.children().some(child => child.kind() === "type")) continue;
     const from = stringValue(statement.field("source"));
     const isDefault = statement.children().some((c) => c.kind() === "default");
     const decl = statement.field("declaration");
@@ -224,7 +225,7 @@ export function findExports(node: SgNode): ModuleExport[] {
       let valueNode = target;
       let nameNode = decl?.field("name") ?? null;
       if (target?.kind() === "identifier") {
-        const local = localDeclaration(root, target.text());
+        const local = localDeclaration(root, identifierName(target) ?? target.text());
         valueNode = local?.valueNode ?? target;
         nameNode = local?.nameNode ?? target;
       }
@@ -233,24 +234,32 @@ export function findExports(node: SgNode): ModuleExport[] {
     }
     if (decl) {
       if (decl.kind() === "lexical_declaration" || decl.kind() === "variable_declaration") {
-        for (const declarator of decl.findAll({ rule: { kind: "variable_declarator" } })) {
+        for (const declarator of decl.children().filter(node => node.kind() === "variable_declarator")) {
           const name = declarator.field("name");
-          if (!name || name.kind() !== "identifier") continue;
+          if (!name) continue;
+          if (name.kind() !== "identifier") {
+            // The initializer is the entire object/array, not an individual binding.
+            for (const bound of bindingNodes(name)) {
+              out.push({ name: identifierName(bound) ?? bound.text(), node: statement, valueNode: null, functionNode: null, nameNode: bound, from });
+            }
+            continue;
+          }
           const valueNode = declarator.field("value");
-          out.push({ name: name.text(), node: statement, valueNode, functionNode: functionIn(valueNode), nameNode: name, from });
+          out.push({ name: identifierName(name) ?? name.text(), node: statement, valueNode, functionNode: functionIn(valueNode), nameNode: name, from });
         }
       } else {
         const name = decl.field("name");
-        if (name) out.push({ name: name.text(), node: statement, valueNode: decl, functionNode: functionIn(decl), nameNode: name, from });
+        if (name) out.push({ name: identifierName(name) ?? name.text(), node: statement, valueNode: decl, functionNode: functionIn(decl), nameNode: name, from });
       }
       continue;
     }
     for (const spec of statement.findAll({ rule: { kind: "export_specifier" } })) {
+      if (options.runtimeOnly && spec.children().some(child => child.kind() === "type")) continue;
       const local = spec.field("name")!;
       const exported = spec.field("alias") ?? local;
-      const decl2 = from ? null : localDeclaration(root, local.text());
+      const decl2 = from ? null : localDeclaration(root, propertyName(local) ?? local.text());
       out.push({
-        name: exported.text(),
+        name: propertyName(exported) ?? exported.text(),
         node: statement,
         valueNode: decl2?.valueNode ?? null,
         functionNode: functionIn(decl2?.valueNode ?? null),
@@ -262,6 +271,29 @@ export function findExports(node: SgNode): ModuleExport[] {
   return out;
 }
 
+/** Binding identifiers only, not property keys or references in default values. */
+export function bindingNodes(pattern: SgNode): SgNode[] {
+  switch (pattern.kind()) {
+    case "identifier":
+    case "shorthand_property_identifier_pattern":
+      return [pattern];
+    case "object_pattern":
+    case "array_pattern":
+    case "rest_pattern":
+      return pattern.children().flatMap(bindingNodes);
+    case "pair_pattern": {
+      const value = pattern.field("value");
+      return value ? bindingNodes(value) : [];
+    }
+    case "assignment_pattern":
+    case "object_assignment_pattern": {
+      const left = pattern.field("left");
+      return left ? bindingNodes(left) : [];
+    }
+    default:
+      return [];
+  }
+}
 
 /** The directive strings at the top of a file or function body (`"use client"`, `"use server"`, `"use cache"`). */
 export function directivesOf(node: SgNode): { node: SgNode; value: string }[] {

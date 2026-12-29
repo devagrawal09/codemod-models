@@ -1,0 +1,306 @@
+{
+  "html": {
+    "/": {
+      "status": 200,
+      "head": [
+        "<title>Fixture</title>",
+        "content=Fixture name=twitter:title",
+        "content=Fixture property=og:site_name",
+        "content=Fixture property=og:title",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test rel=canonical"
+      ]
+    },
+    "/plain": {
+      "status": 200,
+      "head": [
+        "<title>Fixture</title>",
+        "content=Fixture name=twitter:title",
+        "content=Fixture property=og:site_name",
+        "content=Fixture property=og:title",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/plain property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/plain rel=canonical"
+      ]
+    },
+    "/blog/a": {
+      "status": 200,
+      "head": [
+        "<title>Fixture</title>",
+        "content=Fixture name=twitter:title",
+        "content=Fixture property=og:site_name",
+        "content=Fixture property=og:title",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/blog/a property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/blog/a rel=canonical"
+      ]
+    },
+    "/files/x/y": {
+      "status": 200,
+      "head": [
+        "<title>Fixture</title>",
+        "content=Fixture name=twitter:title",
+        "content=Fixture property=og:site_name",
+        "content=Fixture property=og:title",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/files/x/y property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/files/x/y rel=canonical"
+      ]
+    },
+    "/docs/guide": {
+      "status": 200,
+      "head": [
+        "<title>Docs | Fixture</title>",
+        "content=Docs description name=description",
+        "content=Docs description name=twitter:description",
+        "content=Docs description property=og:description",
+        "content=Docs | Fixture name=twitter:title",
+        "content=Docs | Fixture property=og:title",
+        "content=Fixture property=og:site_name",
+        "content=https://fixture.test/docs/guide property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/docs/guide rel=canonical"
+      ]
+    },
+    "/own": {
+      "status": 200,
+      "head": [
+        "<title>Own | Fixture</title>",
+        "content=Fixture property=og:site_name",
+        "content=Own | Fixture name=twitter:title",
+        "content=Own | Fixture property=og:title",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/own property=og:url",
+        "content=index name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://de.fixture.test/own hreflang=de rel=alternate",
+        "href=https://fixture.test/own rel=canonical",
+        "href=https://fixture.test/own/fr hreflang=fr rel=alternate"
+      ]
+    },
+    "/color": {
+      "status": 200,
+      "head": [
+        "<title>Fixture</title>",
+        "content=#123456 name=theme-color",
+        "content=Fixture name=twitter:title",
+        "content=Fixture property=og:site_name",
+        "content=Fixture property=og:title",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/color property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/color rel=canonical"
+      ]
+    },
+    "/twice/deep": {
+      "status": 200,
+      "head": [
+        "<title>Deep then Deep</title>",
+        "content=Deep then Deep name=twitter:title",
+        "content=Deep then Deep property=og:title",
+        "content=Fixture property=og:site_name",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/twice/deep property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/twice/deep rel=canonical"
+      ]
+    },
+    "/clear": {
+      "status": 200,
+      "head": [
+        "content=Fixture property=og:site_name",
+        "content=Root description name=description",
+        "content=Root description name=twitter:description",
+        "content=Root description property=og:description",
+        "content=https://fixture.test/clear property=og:url",
+        "content=noindex, nofollow name=robots",
+        "content=same-origin name=referrer",
+        "content=summary name=twitter:card",
+        "href=https://fixture.test/clear rel=canonical"
+      ]
+    }
+  },
+  "browser": {
+    "/": {
+      "title": "Fixture",
+      "tags": [
+        "canonical=https://fixture.test",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Fixture",
+        "og:url=https://fixture.test",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Fixture"
+      ]
+    },
+    "/plain": {
+      "title": "Fixture",
+      "tags": [
+        "canonical=https://fixture.test/plain",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Fixture",
+        "og:url=https://fixture.test/plain",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Fixture"
+      ]
+    },
+    "/blog/a": {
+      "title": "Fixture",
+      "tags": [
+        "canonical=https://fixture.test/blog/a",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Fixture",
+        "og:url=https://fixture.test/blog/a",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Fixture"
+      ]
+    },
+    "/files/x/y": {
+      "title": "Fixture",
+      "tags": [
+        "canonical=https://fixture.test/files/x/y",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Fixture",
+        "og:url=https://fixture.test/files/x/y",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Fixture"
+      ]
+    },
+    "/docs/guide": {
+      "title": "Docs | Fixture",
+      "tags": [
+        "canonical=https://fixture.test/docs/guide",
+        "description=Docs description",
+        "og:description=Docs description",
+        "og:site_name=Fixture",
+        "og:title=Docs | Fixture",
+        "og:url=https://fixture.test/docs/guide",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Docs description",
+        "twitter:title=Docs | Fixture"
+      ]
+    },
+    "/own": {
+      "title": "Own | Fixture",
+      "tags": [
+        "canonical=https://fixture.test/own",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Own | Fixture",
+        "og:url=https://fixture.test/own",
+        "robots=index",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Own | Fixture"
+      ]
+    },
+    "/color": {
+      "title": "Fixture",
+      "tags": [
+        "canonical=https://fixture.test/color",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Fixture",
+        "og:url=https://fixture.test/color",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Fixture"
+      ]
+    },
+    "/twice/deep": {
+      "title": "Deep then Deep",
+      "tags": [
+        "canonical=https://fixture.test/twice/deep",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:title=Deep then Deep",
+        "og:url=https://fixture.test/twice/deep",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description",
+        "twitter:title=Deep then Deep"
+      ]
+    },
+    "/clear": {
+      "title": "",
+      "tags": [
+        "canonical=https://fixture.test/clear",
+        "description=Root description",
+        "og:description=Root description",
+        "og:site_name=Fixture",
+        "og:url=https://fixture.test/clear",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Root description"
+      ]
+    },
+    "/gone": {
+      "title": "404: This page could not be found.",
+      "tags": [
+        "canonical=https://fixture.test/gone",
+        "description=Gone description",
+        "og:description=Gone description",
+        "og:title=Gone card",
+        "robots=noindex",
+        "robots=noindex, nofollow",
+        "twitter:card=summary",
+        "twitter:description=Gone description",
+        "twitter:title=Gone card"
+      ]
+    }
+  }
+}

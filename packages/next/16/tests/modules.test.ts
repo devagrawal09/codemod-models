@@ -13,6 +13,20 @@ test("every export of a \"use server\" file is a server action", async () => {
   assert.deepEqual(await inStep(() => next().findServerActions(parseFile("app/actions.ts").root()).map((a) => `${a.declared}:${a.name}`), target), ["module:save", "module:remove"]);
 });
 
+test("a body directive on a module's exported action is redundant, not an inline action", async () => {
+  const target = onFile("app/actions.ts", `"use server";
+async function save() {
+  "use server";
+  const helper = async () => { "use server"; };
+  return helper();
+}
+export { save as send };
+export const remove = async () => { "use server"; };
+`);
+  const found = await inStep(() => next().findServerActions(parseFile("app/actions.ts").root()).map((a) => `${a.declared}:${a.name}`), target);
+  assert.deepEqual(found, ["module:send", "module:remove", "inline:helper"]);
+});
+
 test("a function with its own \"use server\" is an inline server action", async () => {
   const target = onFile("app/page.tsx", `export default function Page() {\n  async function save() { "use server"; }\n  return <form action={save} />;\n}`);
   assert.deepEqual(await inStep(() => next().findServerActions(parseFile("app/page.tsx").root()).map((a) => `${a.declared}:${a.name}`), target), ["inline:save"]);
@@ -109,6 +123,39 @@ test("nextImportOf follows a namespace import", async () => {
   assert.deepEqual(found, { module: "next/headers", imported: "cookies" });
 });
 
+test("unresolved Next bindings and router receivers are flagged, not known absent", async () => {
+  const target = onFile("app/page.tsx", `import { hook, router } from "opaque-package";
+hook();
+router.push("/photo");`);
+  const result = await inStep(() => {
+    const n = next();
+    const root = parseFile("app/page.tsx").root();
+    const callee = root.find("hook()")!.field("function")!;
+    const receiver = root.find("router.push($URL)")!.field("function")!.field("object")!;
+    const flagged: any[] = [];
+    return [n.nextImportOf(callee), n.routerModule(receiver), n.findNavigations(root, { flagged }), flagged];
+  }, target);
+  const router = { kind: "unknown", file: "app/page.tsx", line: 3, why: "cannot resolve the origin of router" };
+  assert.deepEqual(result, [
+    { kind: "unknown", file: "app/page.tsx", line: 2, why: "cannot resolve the origin of hook" },
+    router, [], [router],
+  ]);
+});
+
+test("a bare Next model import reads a cross-file router binding (engine 2.2)", async () => {
+  const target = onFile("app/page.tsx", `import { router } from "./router";\nrouter.push("/photo");`, {
+    "app/router.tsx": `import { useRouter } from "next/navigation";\nexport const router = useRouter();`,
+  });
+  const probe = () => {
+    const root = parseFile("app/page.tsx").root();
+    const use = root.find("router.push($URL)")!.field("function")!.field("object")!;
+    return next().routerModule(use);
+  };
+  const expected = "next/navigation";
+  const result = await inStep(probe, target, {}, true);
+  assert.deepEqual(result, expected);
+});
+
 test("Next.js 16 reads proxy.ts as the request boundary", async () => {
   const target = app({ "proxy.ts": `export function proxy() {}\nexport const config = { matcher: ["/admin/:path*"] };`, "app/page.tsx": "" });
   assert.deepEqual(await inStep(() => {
@@ -123,7 +170,7 @@ test("entry point rules make pages and route handlers entry points", async () =>
     "app/api/route.ts": `export function GET() {}`,
   });
   const kinds = await inStep(() => {
-    const rules = next().entryPointRules();
+    const rules = next().getEntryPointRules();
     const page = parseFile("app/page.tsx").root().find({ rule: { kind: "function_declaration" } })!;
     const get = parseFile("app/api/route.ts").root().find({ rule: { kind: "function_declaration" } })!;
     return [page, get].map((fn) => (entryPoints("tsx", { rules }).get(fn) ?? []).map((e) => e.kind));

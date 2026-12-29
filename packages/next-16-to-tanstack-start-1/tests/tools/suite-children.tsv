@@ -1,0 +1,59 @@
+# entrypoint	parent	name
+built-apps.test.ts	unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include	a signed-in form action gets its FormData
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	overlapping cookie writes remain request-local
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	valid values, distinct near names, and both raw headers APIs
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	bare near miss: request headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	bare near miss: ambient headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	bad percent escape: request headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	bad percent escape: ambient headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	ResponseCookies read back both freshly set values
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	cookies() can read both values immediately after setting them
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	response-direct: sends two independent Set-Cookie lines and both values replay
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	headers: sends two independent Set-Cookie lines and both values replay
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	store-two: sends two independent Set-Cookie lines and both values replay
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	handler cookies() mutation: before
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	server action cookies() mutation: before
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	handler cookies() mutation: set
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	server action cookies() mutation: set
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	handler cookies() mutation: overwrite
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	server action cookies() mutation: overwrite
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	handler cookies() mutation: delete
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	server action cookies() mutation: delete
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	handler cookies() mutation: fresh
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	server action cookies() mutation: fresh
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	handler and action send only the final cookie writes and a deletion
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	the Server Component sees the written themes after the action and browser reload clears trim
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	ResponseCookies reads both values from existing Set-Cookie
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	existing Set-Cookie lines survive and replay independently of ResponseCookies getters
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	ResponseCookies keeps the untouched seed visible after overwriting and adding values
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	setting cookies on a seeded response sends the untouched, replaced and new lines once each
+tools/cookie-transport-parity.mjs	cookie transport in production.stock Next 16.2.0	stock-only limitation: constructing with a preseeded literal percent throws URIError
+tools/cookie-transport-parity.mjs	cookie transport in production	stock Next 16.2.0
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	overlapping cookie writes remain request-local
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	valid values, distinct near names, and both raw headers APIs
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	bare near miss: request headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	bare near miss: ambient headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	bad percent escape: request headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	bad percent escape: ambient headers stay raw and the neighboring cookie is intact
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	ResponseCookies read back both freshly set values
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	cookies() can read both values immediately after setting them
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	response-direct: sends two independent Set-Cookie lines and both values replay
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	headers: sends two independent Set-Cookie lines and both values replay
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	store-two: sends two independent Set-Cookie lines and both values replay
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	handler cookies() mutation: before
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	server action cookies() mutation: before
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	handler cookies() mutation: set
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	server action cookies() mutation: set
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	handler cookies() mutation: overwrite
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	server action cookies() mutation: overwrite
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	handler cookies() mutation: delete
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	server action cookies() mutation: delete
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	handler cookies() mutation: fresh
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	server action cookies() mutation: fresh
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	handler and action send only the final cookie writes and a deletion
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	the Server Component sees the written themes after the action and browser reload clears trim
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	ResponseCookies reads both values from existing Set-Cookie
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	existing Set-Cookie lines survive and replay independently of ResponseCookies getters
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	ResponseCookies keeps the untouched seed visible after overwriting and adding values
+tools/cookie-transport-parity.mjs	cookie transport in production.CLI-migrated Start	setting cookies on a seeded response sends the untouched, replaced and new lines once each
+tools/cookie-transport-parity.mjs	cookie transport in production	CLI-migrated Start

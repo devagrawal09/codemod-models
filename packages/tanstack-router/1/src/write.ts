@@ -27,14 +27,15 @@ function routeFileText(project: Project, id: string, options: AddRouteOptions): 
   const semi = project.config.semicolons ? ";" : "";
   const given = options.options ?? {};
   const entries = Object.entries(given);
-  const placeholder = !("component" in given) && project.adapter !== "vue" && (options.extension ?? "tsx").endsWith("x");
-  if (placeholder) entries.unshift(["component", "RouteComponent"]);
-  const imports = [`import { createFileRoute${options.layout && placeholder ? ", Outlet" : ""} } from ${quote(project, project.packageName)}${semi}`];
+  const component = project.adapter.routeComponent;
+  const placeholder = !("component" in given) && component !== null && (options.extension ?? "tsx").endsWith("x");
+  if (placeholder) entries.unshift(["component", component.name]);
+  const imports = [`import { createFileRoute${options.layout && placeholder ? `, ${project.adapter.api.outlet}` : ""} } from ${quote(project, project.packageName)}${semi}`];
   const body = entries.length ? `{\n${entries.map(([k, v]) => `  ${k}: ${v},`).join("\n")}\n}` : "{}";
   const parts = [imports.join("\n"), `export const Route = createFileRoute(${quote(project, id)})(${body})${semi}`];
   if (placeholder) {
-    const jsx = options.layout ? "<Outlet />" : `<div>Hello "${id}"!</div>`;
-    parts.push(`function RouteComponent() {\n  return ${jsx}${semi}\n}`);
+    const text = options.layout ? component.layout : component.page;
+    parts.push(text.replaceAll("{name}", component.name).replaceAll("{id}", id).replaceAll("{end}", semi));
   }
   return parts.join("\n\n") + "\n";
 }
@@ -190,7 +191,7 @@ export function moveRoute(project: Project, from: string, toPath: string, option
   }
   for (const path of sourceFiles(project)) {
     const root = parseFile(path);
-    for (const nav of findNavigations(root)) {
+    for (const nav of findNavigations(root, project.adapter.api)) {
       for (const node of [nav.toNode, nav.fromNode]) {
         const literal = stringNode(node);
         const value = literal?.text().slice(1, -1);
@@ -201,12 +202,12 @@ export function moveRoute(project: Project, from: string, toPath: string, option
       const map = target && renames.get(target.newId);
       if (map && nav.paramsNode?.kind() === "object") changes.push(...renameKeys(nav.paramsNode, map));
     }
-    for (const read of findRouteReads(root, ["useSearch", "useParams", "useLoaderData", "useLoaderDeps", "useRouteContext", "useMatch"])) {
+    for (const read of findRouteReads(root, project.adapter.api)) {
       const m = read.routeId !== null ? byOldTarget.get(read.routeId) : undefined;
       const literal = stringNode(read.routeNode) ?? (read.routeNode?.kind() === "call_expression" ? stringNode(read.routeNode.field("arguments")?.children().find((c) => c.isNamed())) : null);
       if (m && literal && read.routeId !== null) changes.push(replaceString(literal, newTarget(read.routeId, m)));
       const map = m && renames.get(m.newId);
-      if (map && read.hook === "useParams") changes.push(...renameDestructured(read.node, map));
+      if (map && read.hook === project.adapter.api.paramsHook) changes.push(...renameDestructured(read.node, map));
     }
     for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
       const callee = call.field("function");
@@ -278,7 +279,7 @@ export function canRemoveRoute(project: Project, id: string): { ok: true } | { o
   for (const path of sourceFiles(project)) {
     if (path === route.file || path === route.lazyFile) continue;
     const root = parseFile(path);
-    const nav = findNavigations(root).find((n) => n.to === route.to || n.to === route.fullPath || n.to === route.id);
+    const nav = findNavigations(root, project.adapter.api).find((n) => n.to === route.to || n.to === route.fullPath || n.to === route.id);
     if (nav) return { ok: false, reason: `${path}:${nav.node.range().start.line + 1} links to it` };
   }
   return { ok: true };
