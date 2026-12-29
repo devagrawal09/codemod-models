@@ -70,7 +70,8 @@ test("a react-server export condition, or a package that isn't installed, only c
   const dropped = flagged.filter(flag => flag.why.includes("form-kit (server-only)")).map(flag => flag.file).sort();
   assert.deepEqual(dropped, ["app/both/loading.tsx", "app/server/loading.tsx"]);
   // Packages that aren't installed: one a Client Component module imports needs no review (it is in Next.js's
-  // browser bundle already), so the only flag is for the one the loading file itself imports.
+  // browser bundle already), so the only flag is for the one the loading file itself imports. After an install,
+  // a real app once got one such flag for every import line of every client component under a loading file.
   const unverified = flagged.filter(flag => flag.why.includes("unverified package import in a browser boundary")).map(flag => flag.why);
   assert.equal(unverified.length, 1, JSON.stringify(unverified));
   assert.match(unverified[0]!, /mystery-server/);
@@ -114,7 +115,9 @@ async function gitFixture(files: Record<string, string>, app?: string, unreadabl
           "workflow", "run", "-w", dirname(workflow), "-t", target, "--param", "install=false", "--param", "finalize=false",
           "--allow-dirty", "--no-interactive", "--disable-analytics", "--format", "jsonl",
         ], {
-          encoding: "utf8",
+          // The workflow's JSONL includes generated source. Node's 1 MiB
+          // default can truncate it before the boundary assertion runs.
+          encoding: "utf8", maxBuffer: 8 * 1024 * 1024,
           env: { ...process.env, HOME: cliHome, XDG_CONFIG_HOME: join(cliHome, "config"),
             XDG_DATA_HOME: join(cliHome, "data"), XDG_CACHE_HOME: join(cliHome, "cache") },
         });

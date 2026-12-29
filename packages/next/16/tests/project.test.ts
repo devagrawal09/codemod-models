@@ -5,6 +5,16 @@ import { app, errorOf, inStep } from "./harness.ts";
 
 const page = { "app/page.tsx": "export default function Page() { return null }" };
 
+test("proxy rewrite sites follow the NextResponse binding, not unrelated helpers", async () => {
+  const target = app({ ...page, "proxy.ts": `import { NextResponse as Reply } from "next/server";
+export function proxy(request) {
+  const helper = { rewrite: () => request };
+  helper.rewrite();
+  return Reply.rewrite(request.nextUrl);
+}` });
+  assert.deepEqual(await inStep(() => next().getProxyModule("proxy.ts").rewriteLines, target), [5]);
+});
+
 test("without a lockfile, the major is the lowest the range allows", async () => {
   assert.equal(await inStep(() => next().appOf("app/page.tsx").major, app(page, "^16.1.0")), 16);
 });

@@ -12,8 +12,8 @@ import { fixtureApp, runFixture } from "./harness.ts";
 const require = createRequire(import.meta.url);
 const nextConfigModule = pathToFileURL(require.resolve("next/dist/server/config.js")).href;
 
-// A config whose values are literal choices on a simple deploy-time environment check.
-// Both the stock Next config loader and the
+// A config whose values are literal choices on a simple environment check (the shape
+// real apps use for deploy-time flags). Both the stock Next config loader and the
 // emitted app.config must evaluate the same env map under each environment.
 const source = `const enabled = process.env.FLAG === "1"
 export default {

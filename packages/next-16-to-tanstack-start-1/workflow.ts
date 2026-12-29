@@ -6,10 +6,15 @@
 //   migration/inspect.ts — Discover apps and markers, check installs, and snapshot the selected Next app.
 //   migration/multiple-documents.ts — Prove independent document ownership and navigable URL shapes.
 //   migration/route-plan.ts — Decide route paths, compatibility and root params without generating files.
+//   migration/route-props.ts — Retain Next's route-aware TypeScript helpers without Next typegen.
+//   migration/typed-routes.ts — Render the proved Next link inventory or a flagged pre-typegen contract.
+//   migration/route-imports.ts — Read literal group hints and place writer-owned imports.
 //   migration/fonts.ts — Translate Next font calls into stand-in definitions and CSS.
 //   migration/styled-jsx.ts — Plan the target styled-jsx compiler and its diagnostics.
 //   migration/stand-ins.ts — Map retained Next imports and emit only the support modules they need.
 //   migration/navigation.ts — Prove native link and navigation rewrites; count the cases that stay on stand-ins.
+//   migration/static-images.ts — Mark only owned static image module requests.
+//   migration/convention-icons.ts — Prove the icon reader dependency and emit convention image sizes.
 //   migration/module-rewrites.ts — Rewrite module imports, actions, instrumentation and worker URLs.
 //   migration/content-entry.ts — Read installed content compiler entry signatures without loading them.
 //   migration/config.ts — Translate supported Next config values and report what can't be carried across.
@@ -33,8 +38,8 @@
 // every step callback in this file, including preflight and finalization.
 
 // Workflow params, serialized-step contracts, shared paths and syntax helpers.
-import { markerPath } from "./migration/shared.ts";
-import type { FromStep, Params, Written } from "./migration/shared.ts";
+import { inApp as appPath, markerPath, STAND_INS_DIR } from "./migration/shared.ts";
+import type { FromStep, Params as SharedParams, Written } from "./migration/shared.ts";
 // Run the named steps in order, including prompts, shell steps and file scans.
 import { choose, commitChanges, fail, forEachFile, shell, step } from "codemod/workflow";
 // Discover apps and markers, check installs, and snapshot the selected Next app.
@@ -47,6 +52,7 @@ import {
   inventoryNextApp,
   managerVersionWhy,
   markerFilesWhy,
+  missingAppConventions,
   nextPeersOf,
   readIfThere,
   readPriorMigrations,
@@ -62,11 +68,13 @@ import { dependencyGraph } from "codemod/deps";
 // Decide route paths, compatibility and root params without generating files.
 import { planFileRoutes, planPagesApiRoutes, planRootParams, takenRoutes } from "./migration/route-plan.ts";
 import type { Plan, RootParamsPlan } from "./migration/route-plan.ts";
+import { planRouteProps } from "./migration/route-props.ts";
 // Generate the route files and track which source layouts the route writer owns.
 import { fileRoutes } from "./migration/route-output.ts";
 // Plan router test edits and trace test imports and mocks.
 import { modulesTestsLoad, routerTests } from "./migration/tests.ts";
 // Plan remaining source changes without touching files owned by other writers.
+import { planStaticImages } from "./migration/static-images.ts";
 import { appCode } from "./migration/app-code.ts";
 import type { AppCode } from "./migration/app-code.ts";
 // Map retained Next imports and emit only the support modules they need.
@@ -84,7 +92,7 @@ import {
   unusedStandInsFor,
 } from "./migration/run-data.ts";
 // Plan matching TypeScript and test aliases and replace supported Jest wrappers.
-import { readAppTsconfig, typeAndTestSetup } from "./migration/test-config.ts";
+import { readAppTsconfig, routePropsConfigIssue, typeAndTestSetup } from "./migration/test-config.ts";
 // Plan the build files using the app inventory and source rewrite results.
 import { buildSetup, checkConventionFilesMoved } from "./migration/build-setup.ts";
 import type { BuildSetup } from "./migration/build-setup.ts";
@@ -95,7 +103,7 @@ import type { ManifestPlan } from "./migration/manifests.ts";
 import { recordWrittenConfig, retainedNextAssetUrls, writeMigration } from "./migration/write.ts";
 // Read the formatter setup and check the package manager config during finalization.
 import { checkConfig, rootFormatter } from "./migration/finalize.ts";
-import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
+import { SORT_WRITTEN_IMPORTS, STYLE_NEW_STAND_INS, generatedStyleOutcome, importSortOutcome } from "./sort-imports.ts";
 import { FORMAT_WRITTEN_PRETTIER, prettierFormatOutcome } from "./format-written.ts";
 import { createFile, files } from "codemod/files";
 import { FUMADOCS_VITE_ENTRY } from "./migration/content-entry.ts";
@@ -105,6 +113,13 @@ import type { MigrationReport } from "@codemod-models/migration-report";
 
 import { parse } from "codemod/ast-grep";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/config-names";
+
+type Params = SharedParams & {
+  /** Explicit permission to load the installed project's ESLint and its executable config. */
+  eslintGeneratedStyle?: boolean;
+  /** A reviewed opt-in: bound import order can change evaluation, even without bare imports. */
+  reorderGeneratedImports?: boolean;
+};
 
 /**
  * Moves one Next.js 16 app router app to TanStack Start. It finds the app (it asks when the
@@ -120,7 +135,11 @@ import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "@codemod-models/next-16/
  * - app: select an app explicitly rather than prompting.
  * - install: legacy flag; planning never installs into the source tree.
  * - finalize: false skips the post-write package-manager and format checks.
- * - sortImports: false skips the configured import sorter during finalization.
+ * - sortImports: false skips both import sorters.
+ * - eslintGeneratedStyle: true runs the installed project's ESLint config for style fixes
+ *   on freshly generated support modules. Only enable this for a trusted project.
+ * - reorderGeneratedImports: true allows reordering bound runtime imports in newly generated
+ *   stand-ins where import/order requires it, with eslintGeneratedStyle=true. Review evaluation order first.
  * - acceptConfigChanges: true allows installs to modify package manager config.
  * - lifecycleScripts: true opts into running install lifecycle scripts.
  */
@@ -241,7 +260,7 @@ async function migrateNextApp(
   const installer = await preflight(foundApp, params);
   const beforeInstallFiles = await step(
     "List physical convention files before installing",
-    shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${foundApp.dir}`,
+    shell({ cwd: foundApp.dir })`node -e ${LIST_PHYSICAL_CONVENTIONS} ${foundApp.dir} app-router`,
   );
   await step("Check Next.js convention files before installing", () =>
     checkConventionSources(foundApp, beforeInstallFiles.stdout),
@@ -260,6 +279,8 @@ async function migrateNextApp(
 
   // Read-only NextInventory: sources, route facts, config and runtime inputs. No writes yet.
   const inventory: FromStep<NextInventory> = await step("Inventory the Next.js app: routes, config, fonts, assets", () => inventoryNextApp(app, nextPeers));
+  const missingConventions = await step("Compare physical App Router convention files with the inventory", () =>
+    missingAppConventions(app, inventory, beforeInstallFiles.stdout));
 
   // Plan: proposed Router file paths, layouts and collisions, not emitted files.
   const plan: FromStep<Plan> = await step("Map each app router file to a TanStack Router route file", () => planFileRoutes(inventory.routeFiles, {
@@ -284,15 +305,23 @@ async function migrateNextApp(
   // Read effective path aliases once for document, build and test configuration.
   const tsconfig = await step("Read effective TypeScript path aliases, including extended configs", () => readAppTsconfig(app));
 
+  const routeProps = await step("Plan replacements for Next's generated route prop types", () =>
+    planRouteProps(app, inventory.routeFiles, inventory.sources,
+      tsconfig?.rootFiles ?? [], routePropsConfigIssue(app, tsconfig, inventory.config),
+      tsconfig?.options.moduleDetection === "force", [...inventory.metadataFiles, ...inventory.imageFiles]));
+
+  const staticImages = await step("Check Next image loader settings and local static image requests", () =>
+    planStaticImages(app, inventory.sources, tsconfig?.unresolved.length || tsconfig?.options.moduleSuffixes ? {} : tsconfig?.appPaths ?? {}));
+
   // Written plans carry changes and paths; this one also claims the layout files it owns.
   const routes = await step(
     "Rewrite each page, layout and route handler as a TanStack Router file route",
     () => fileRoutes(app, plan, inventory, pagesApi, rootParams,
-      tsconfig?.unresolved.length || tsconfig?.options.moduleSuffixes ? {} : tsconfig?.appPaths ?? {}),
+      tsconfig?.unresolved.length || tsconfig?.options.moduleSuffixes ? {} : tsconfig?.appPaths ?? {}, staticImages.sites, routeProps, params.sortImports !== false),
   );
 
   // Router test edits, with flagged tests left for review.
-  const tests = await step("Rewrite tests that mount Next.js's router contexts to render under TanStack Router", () => routerTests(app, inventory));
+  const tests = await step("Rewrite tests that mount Next.js's router contexts to render under TanStack Router", () => routerTests(app, inventory, staticImages.sites));
 
   // TestLoads maps module reachability and mocks; unknown loads make rewrites conservative.
   const testLoads = await step(
@@ -305,7 +334,11 @@ async function migrateNextApp(
   const code: FromStep<Written & AppCode> = await step(
     "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
     () => appCode(app, plan, inventory, {
+        routeKeys: inventory.routeFiles,
+        otherRoutes: Boolean(missingConventions || inventory.pagesApiRoutes.length || inventory.metadataFiles.length || inventory.imageFiles.length),
+        placeImports: params.sortImports !== false,
         except: [routes.rootLayout, routes.documentLayout, ...(plan.multipleDocuments?.documents.map(({ source }) => source) ?? []), ...tests.routerTests],
+        staticImages,
         routerTests: tests.routerTests,
         appPaths: tsconfig?.appPaths,
         preserveDocumentLinks: Boolean(plan.multipleDocuments),
@@ -331,6 +364,9 @@ async function migrateNextApp(
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
     () => standInModules(app, inventory.fonts, {
+        routeType: code.routeType,
+        placeImports: params.sortImports !== false,
+        staticImages: code.staticImages,
         styledJsx: Boolean(code.styledJsx?.options),
         // Without proxy.ts: static-headers.ts and static-headers-dev.ts give public files next.config's headers().
         without: inventory.proxyFile ? [...unusedStandIns, "static-headers-dev"] : [...unusedStandIns, "static-proxy", "static-proxy-dev"],
@@ -361,14 +397,14 @@ async function migrateNextApp(
     "Write vite.config, app.config, server.ts and router.tsx from next.config",
     () => buildSetup(app, code, inventory, unusedStandIns, inventory.routeFiles, routes.rscHandlers,
         tsconfig?.unresolved.length ? {} : tsconfig?.appPaths ?? {}, fumadocsVite, params.confirmServerOutput === true, publicMime ?? undefined,
-        plan.multipleDocuments ? null : routes.documentLayout ?? routes.rootLayout),
+        plan.multipleDocuments ? null : routes.documentLayout ?? routes.rootLayout, routes.conventionIcons),
   );
   if (setup.facts.staticExportLine !== undefined) {
     await step("Reject an unproved static-export deployment before writing", () => {
       const generators = Object.entries(inventory.routeModules)
         .filter(([, fact]) => fact.generateStaticParams).map(([file]) => file).sort();
       const affected = generators.length ? ` Static parameter routes to verify: ${generators.join(", ")}.` : "";
-      throw new Error(`${app.configFile}:${setup.facts.staticExportLine}: output may be "export". This migration would produce a Nitro server, not a static deployment. Verify a Start prerender artifact, including all generated routes, before migrating this configuration. For a named condition on a literal export/server ternary, pass --param confirmServerOutput=true to target only its server branch.${affected} No migration files were written.`);
+      throw new Error(`${setup.facts.staticExportFile ?? app.configFile}:${setup.facts.staticExportLine}: output may be "export". This migration would produce a Nitro server, not a static deployment. Verify a Start prerender artifact, including all generated routes, before migrating this configuration. For a named condition on a literal export/server ternary, pass --param confirmServerOutput=true to target only its server branch.${affected} No migration files were written.`);
     });
   }
   if (setup.facts.conditionalExport || code.flagged.some(flag => flag.why.startsWith("next/dist/"))) {
@@ -396,6 +432,9 @@ async function migrateNextApp(
         inventory.config,
         tsconfig,
         code.styledJsx,
+        code.staticImages,
+        routeProps,
+        Boolean(code.routeType),
       ),
   );
 
@@ -473,12 +512,16 @@ async function migrateNextApp(
     app, code, routes, setup, tests, dockerfiles, installer, rootParams,
     manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, retainedNextUrls,
   );
+  if (missingConventions) migrated.flagged.push(missingConventions);
 
   const report = await step("Prepare the structured report from verified migration plans", () =>
     migratedNextReport(app, inventory.routeFiles, migrated, dryRun, {
       publicMime: publicMime !== null,
       publicMimeFiles,
       contentPlugins: setup.facts.contentPlugins,
+      compression: setup.facts.compression,
+      hasResponseHeaders: setup.facts.hasResponseHeaders,
+      hasManifest: inventory.metadataFiles.some(file => file.name === "manifest"),
     }));
   state.report = report;
   // An old inverse run owns a sealed list of files. Do not alter that list:
@@ -509,13 +552,31 @@ async function migrateNextApp(
   }
   // Refresh, sort/format, check a frozen install, then mark the migration finished.
   const finalize = params.finalize === false ? undefined : await finalizeMigration(
-    { app: app.dir, written, report: reportWritten ?? [], created: editedManifests.created, config: configAfterWrite },
+    {
+      app: app.dir, written, report: reportWritten ?? [], created: editedManifests.created, config: configAfterWrite,
+      // A newly created path can still be authored Next code under a new name. Only give
+      // ESLint the new support modules from these generators, never a copied route or config.
+      generatedForStyle: [...standIns.written, ...setup.written].filter(path =>
+        path.startsWith(appPath(app, STAND_INS_DIR + "/")) && editedManifests.created.includes(path) && /\.[cm]?[jt]sx?$/.test(path)),
+    },
     params,
     installer,
   );
+  const lint = finalize?.generatedStyle;
+  if (lint?.skipped) migrated.flagged.push({ file: app.manifest, why: `Generated ESLint style fixes skipped: ${lint.skipped}` });
+  if (lint?.remaining.length) {
+    const { file, line } = lint.remaining[0]!;
+    migrated.flagged.push({ file, line, why: `${lint.remaining.length} ESLint style diagnostics left on generated support files before formatting; see finalize.generatedStyle.remaining and run the project's lint check` });
+  }
   const finished = finishMigrationReport(migrated, app, testLoadsFlag, inventory, finalize);
   const summary = !dryRun && reportWritten ? `Report: ${reportWritten.join(" and ")}.\n${finished.summary}` : finished.summary;
   return { ...finished, summary, report };
+}
+
+function eslintDeclared(dir: string, also?: string) {
+  const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
+  const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
+  return has("eslint") && (!also || has(also));
 }
 
 /**
@@ -530,6 +591,8 @@ async function finalizeMigration(
     /** report.json and REPORT.md, written after the write step: formatted with the rest (a marker read on a retry lists them itself). */
     report?: readonly string[];
     created: readonly string[];
+    /** Freshly generated support code only. An old marker does not establish current ownership. */
+    generatedForStyle?: readonly string[];
     /** The package manager's config as the migration's write step left it. */
     config: Record<string, string | null>;
   },
@@ -554,16 +617,30 @@ async function finalizeMigration(
       checkConfig(migration.config, "the install", params.acceptConfigChanges === true),
     );
     at = "Check for the repository's ESLint import sorter";
-    const sorterDir = params.sortImports === false ? null : await step(at, () => [appDir, "."].find((dir) => {
-      const manifest = JSON.parse(readIfThere(`${dir === "." ? "" : `${dir}/`}package.json`) ?? "{}");
-      const has = (name: string) => Boolean(manifest.devDependencies?.[name] ?? manifest.dependencies?.[name]);
-      return has("eslint") && has("eslint-plugin-simple-import-sort");
-    }) ?? null);
+    const sourceDirs = [...new Set([appDir, "."])];
+    const sorterDir = params.sortImports === false ? null : await step(at, () =>
+      sourceDirs.find(dir => eslintDeclared(dir, "eslint-plugin-simple-import-sort")) ?? null);
     const imports = written.filter((path) => /\.[cm]?[jt]sx?$/.test(path));
     const sort = sorterDir && imports.length
       ? await step("Apply only the existing import-sort rule to files the migration wrote", shell`node -e ${SORT_WRITTEN_IMPORTS} -- ${sorterDir} ${imports}`)
       : null;
     const sortedImports = sort ? importSortOutcome(sort.stdout ?? "") : null;
+    let generatedStyle: ReturnType<typeof generatedStyleOutcome> | undefined;
+    const support = migration.generatedForStyle ?? [];
+    // Lifecycle scripts may have replaced generated code. Existing marker retries lack
+    // writer provenance, so this style pass is available only on a fresh write.
+    if (params.eslintGeneratedStyle === true && support.length && params.lifecycleScripts)
+      generatedStyle = { files: [], remaining: [], skipped: "lifecycle scripts may have changed the generated files" };
+    if (params.eslintGeneratedStyle === true && support.length && !params.lifecycleScripts) {
+      at = "Find the project's ESLint for newly generated support code";
+      const eslintDir = await step(at, () => sourceDirs.find(dir => eslintDeclared(dir)) ?? null);
+      if (eslintDir) {
+        at = "Apply only the configured ESLint style rules to newly generated support code";
+        const order = params.sortImports === false ? "off" : params.reorderGeneratedImports === true ? "explicit" : "safe";
+        const style = await step(at, shell`node -e ${STYLE_NEW_STAND_INS} -- ${eslintDir} ${appDir} ${order} ${support}`);
+        generatedStyle = generatedStyleOutcome(style.stdout ?? "");
+      }
+    }
     at = "Find the formatter the repository sets up at its root";
     const formatter = await step(at, () => rootFormatter());
     const toFormat = formatter.bin
@@ -601,7 +678,7 @@ async function finalizeMigration(
       commitChanges([parse({ text, path }).root().replace(flipped)]);
       return { marker: path };
     });
-    return { lockfile, sortedImports, formatted, frozenInstall };
+    return { lockfile, sortedImports, ...(generatedStyle ? { generatedStyle } : {}), formatted, frozenInstall };
   } catch (error) {
     const why = String((error as Error)?.message ?? error).replace(
       /^(?:\w*Error: )*step '.*?' failed: /,
@@ -645,8 +722,8 @@ async function preflight(app: Pick<NextApp, "dir">, params: Params) {
   return installer;
 }
 
-// files.list omits symlinks, but Next checks them as files. Do not open their targets; a
-// plausible link that the engine cannot inventory must stop the migration, not disappear.
+// files.list can omit ignored files and symlinks. Enumerate names, never their content or link
+// targets. Request boundaries fail closed; missing App Router sources invalidate exact route types.
 const LIST_PHYSICAL_CONVENTIONS = `
 const fs = require("node:fs");
 const path = require("node:path");
@@ -661,6 +738,34 @@ for (const dir of [".", "src"]) {
       found.push((dir === "." ? "" : "src/") + entry.name);
   }
 }
+const appFiles = [];
+const appLinks = [];
+if (process.argv[2] === "app-router") {
+  // Next chooses app/ before src/app/. An inactive tree is not missing from the inventory.
+  const root = ["app", "src/app"].find(dir => {
+    const info = fs.lstatSync(dir, { throwIfNoEntry: false });
+    return info?.isDirectory() || info?.isSymbolicLink();
+  });
+  const outputDirs = new Set(["node_modules", ".next", ".output"]);
+  function visit(dir) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name.startsWith("_") || outputDirs.has(entry.name)) continue;
+      const file = dir + "/" + entry.name;
+      if (entry.isDirectory()) visit(file);
+      else if (entry.isFile() || entry.isSymbolicLink()) {
+        if (/^(?:page|layout|route|template|loading|error|global-error|not-found|global-not-found|forbidden|unauthorized|default|robots|sitemap|manifest|opengraph-image\\d?|twitter-image\\d?|icon\\d?|apple-icon\\d?|favicon)[.]/.test(entry.name))
+          appFiles.push(file);
+        // The name is a possible route directory. Report the link itself, not any of its targets.
+        else if (entry.isSymbolicLink()) appLinks.push(file);
+      }
+    }
+  }
+  if (root) {
+    if (fs.lstatSync(root).isSymbolicLink()) appLinks.push(root);
+    else visit(root);
+  }
+}
 // Next searches to the filesystem root, not the workspace or .git root. Do not open
 // external configs or follow a config symlink out of the codemod's readable target.
 const appDir = process.argv[1];
@@ -669,19 +774,20 @@ function findConfig(names) {
   for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
     for (const name of names) {
       const file = path.join(dir, name);
-      if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      const info = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!info?.isFile() && !info?.isSymbolicLink()) continue;
       const relative = path.relative(root, file);
       return {
         file: relative.split(path.sep).join("/"),
         outside: relative.startsWith(".." + path.sep) || path.isAbsolute(relative),
-        link: fs.lstatSync(file).isSymbolicLink(),
+        link: info.isSymbolicLink(),
       };
     }
     if (dir === path.dirname(dir)) return null;
   }
 }
 const config = findConfig(${JSON.stringify(CONFIG_NAMES)}) ?? findConfig(${JSON.stringify(UNSUPPORTED_CONFIG_NAMES)});
-console.log(JSON.stringify({ conventions: found.sort(), config }));
+console.log(JSON.stringify({ conventions: found.sort(), config, appFiles, appLinks }));
 `;
 
 async function resumeMigration(marker: FromStep<Marker>, params: Params, manifestFlags: readonly FromStep<Flag>[]) {
@@ -700,5 +806,8 @@ async function resumeMigration(marker: FromStep<Marker>, params: Params, manifes
     installer,
   );
   const sorting = sortReport(finalize.sortedImports, marker.app);
-  return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: [...manifestFlags, ...sorting.flagged], finalize };
+  const lint = params.eslintGeneratedStyle === true
+    ? [{ file: markerPath(marker.app), why: "Generated ESLint style fixes were skipped: marker-only finalization does not establish which files still contain generated code. Run the project's lint check." }]
+    : [];
+  return { app: marker.app, finalizedOnly: true, checked: files, summary: `Finished finalizing ${marker.app === "." ? "the target" : marker.app}: the lockfile is refreshed, the written files are formatted and a frozen install passes.${sorting.summary}`, flagged: [...manifestFlags, ...sorting.flagged, ...lint], finalize };
 }

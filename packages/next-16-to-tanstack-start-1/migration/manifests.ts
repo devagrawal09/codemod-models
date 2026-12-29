@@ -3,9 +3,9 @@
 
 import { docker } from "@codemod-models/docker-1";
 import type { Dockerfile, Rewritten } from "@codemod-models/docker-1";
-import { next, getWorkspaceDependencyDirs } from "@codemod-models/next-16";
+import { next, getWorkspaceDependencyDirs, loadsNextLintParser, stringValue } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
-import { inApp, normalizePath, utf8Length } from "./shared.ts";
+import { inApp, normalizePath, parseJsonc, specifierStrings, utf8Length } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readIfThere } from "./inspect.ts";
 import { dependencies } from "codemod/deps";
@@ -20,6 +20,7 @@ import type { CommitChange } from "codemod/workflow";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
 import { nitroServer } from "@codemod-models/tanstack-start-1/docker";
+import { PROVEN_IMAGE_SIZE_VERSION } from "./convention-icons.ts";
 
 /** Why a rewritten Dockerfile changes directory before it starts the server. */
 const RUNS_FROM_APP_DIR =
@@ -72,6 +73,37 @@ function dockerLeftovers(file: string, parsed: Dockerfile, output: Rewritten, de
         });
         break;
       }
+    }
+  }
+  return flagged;
+}
+
+/** A Playwright command may also prepare data and start other services. Diagnose it, never edit it. */
+function playwrightLaunchers(app: NextApp): Flag[] {
+  const flagged: Flag[] = [];
+  for (const ext of ["ts", "mts", "cts", "js", "mjs", "cjs"]) {
+    const file = inApp(app, `playwright.config.${ext}`);
+    const text = readIfThere(file);
+    if (!text?.includes(".next/standalone/")) continue;
+    const root = parse({ path: file, text }).root();
+    for (const pair of root.findAll({ rule: { kind: "pair" } })) {
+      const key = pair.field("key");
+      if (!key || (stringValue(key) ?? key.text()) !== "command") continue;
+      const container = pair.parent()?.parent();
+      const server = container?.kind() === "array" ? container.parent() : container;
+      const name = server?.field("key");
+      if (!name || (stringValue(name) ?? name.text()) !== "webServer") continue;
+      const parent = server?.parent()?.parent();
+      const owner = parent?.kind() === "arguments" ? parent.parent()?.parent() : parent;
+      if (owner?.kind() !== "export_statement" && owner?.field("left")?.text() !== "module.exports") continue;
+      const value = pair.field("value");
+      const command = stringValue(value);
+      if (!value || !command || !SIMPLE_SCRIPT.test(command)) continue;
+      // A separator in a quoted argument (e.g. echo "setup; node ...") starts no command.
+      const plain = command.replace(/(["'])(.*?)\1/g, (_, _quote, arg: string) => /^[\w./-]+$/.test(arg) ? arg : "?");
+      if (!/(?:^|[;&|])\s*(?:\w+=[^\s;&|]+\s+)*(?:exec\s+)?node\s+(?:\.\/)?\.next\/standalone\/(?:[\w.-]+\/)*server\.js(?=[\s;&|]|$)/.test(plain)) continue;
+      flagged.push({ file, line: value.range().start.line + 1,
+        why: "Playwright webServer runs Next's standalone server. Keep setup steps, remove standalone copy steps and start the built app with node .output/server/index.mjs from the app directory." });
     }
   }
   return flagged;
@@ -170,7 +202,28 @@ export interface ManifestPlan {
 
 /** Lint configs may compose Next rules with unrelated project/security rules. Keep their
  * tooling dependencies until someone can remove the Next-specific entries separately. */
-function lintUsers(app: NextApp): Map<string, string> {
+function legacyNextParser(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const { parser, overrides } = value as { parser?: unknown; overrides?: unknown };
+  return (typeof parser === "string" && loadsNextLintParser(parser)) ||
+    (Array.isArray(overrides) && overrides.some(legacyNextParser));
+}
+
+function legacyFileParser(path: string, text: string): boolean {
+  if (/^\s*\{/.test(text) || path.endsWith(".json")) {
+    try { return legacyNextParser(parseJsonc(text)); } catch { /* YAML also permits inline mappings. */ }
+  }
+  const root = parse({ path, text, language: "yaml" }).root();
+  const unquote = (s = "") => s.replace(/^(["'])(.*)\1$/, "$2");
+  return root.findAll({ rule: { any: [{ kind: "block_mapping_pair" }, { kind: "flow_pair" }] } }).some(pair => {
+    if (unquote(pair.field("key")?.text()) !== "parser" || !loadsNextLintParser(unquote(pair.field("value")?.text()))) return false;
+    for (let parent = pair.parent(); parent; parent = parent.parent())
+      if (["block_mapping_pair", "flow_pair"].includes(parent.kind()) && unquote(parent.field("key")?.text()) !== "overrides") return false;
+    return true;
+  });
+}
+
+function lintUsers(app: NextApp) {
   const names = ["eslint-config-next", "@next/eslint-plugin-next"];
   const configs = [
     "eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts",
@@ -178,9 +231,36 @@ function lintUsers(app: NextApp): Map<string, string> {
     ".eslintrc.cjs", ".eslintrc.yml", ".eslintrc.yaml", ".eslintrc.json",
   ];
   const users = new Map<string, string>();
+  let parser: string | undefined;
   for (const config of new Set(configs.flatMap((file) => [inApp(app, file), file]))) {
     const text = readIfThere(config);
     if (!text) continue;
+    if (/\.[cm]?[jt]s$/.test(config) && text.includes("next")) {
+      const root = parse({ path: config, text }).root();
+      // Legacy CommonJS configs name the parser by package, rather than
+      // importing it. Follow only the exported config and its overrides.
+      if (/(?:^|\/)\.eslintrc\.c?js$/.test(config) && root.findAll({ rule: { kind: "pair" } }).some(pair => {
+        const key = pair.field("key");
+        if ((stringValue(key) ?? key?.text()) !== "parser" || !loadsNextLintParser(stringValue(pair.field("value")) ?? "")) return false;
+        let owner = pair.parent();
+        while (owner?.parent()?.kind() === "array") {
+          const overrides = owner.parent()?.parent();
+          const field = overrides?.field("key");
+          if (overrides?.kind() !== "pair" || (stringValue(field) ?? field?.text()) !== "overrides") return false;
+          owner = overrides.parent();
+        }
+        const assignment = owner?.parent();
+        return assignment?.kind() === "assignment_expression" && assignment.field("left")?.text() === "module.exports";
+      })) parser ??= config;
+      if (specifierStrings(root).some(source => {
+        if (!loadsNextLintParser(stringValue(source) ?? "")) return false;
+        const parent = source.parent();
+        if (parent?.kind() === "arguments")
+          return /^(?:import|require)$/.test(parent.parent()?.field("function")?.text() ?? "");
+        return !/^(?:import|export)\s+type\b/.test(parent?.text() ?? "");
+      }))
+        parser ??= config;
+    } else if (text.includes("parser") && legacyFileParser(config, text)) parser ??= config;
     for (const name of names)
       if (text.includes(name)) users.set(name, config);
     const bareYamlExtends = /(?:^|\/)\.eslintrc(?:\.ya?ml)?$/.test(config) &&
@@ -188,11 +268,28 @@ function lintUsers(app: NextApp): Map<string, string> {
     if (/["']next(?:\/[^"']*)?["']/.test(text) || bareYamlExtends)
       users.set("eslint-config-next", config);
   }
-  const lint = JSON.stringify(JSON.parse(files.read(app.manifest)).eslintConfig ?? null);
+  const legacy = JSON.parse(files.read(app.manifest)).eslintConfig ?? null;
+  if (legacyNextParser(legacy)) parser ??= app.manifest;
+  const lint = JSON.stringify(legacy);
   for (const name of names)
     if (lint.includes(name)) users.set(name, app.manifest);
   if (/"next(?:\/[^"]*)?"/.test(lint)) users.set("eslint-config-next", app.manifest);
-  return users;
+  return { users, parser };
+}
+
+// Inspect a literal local launcher, not shell expressions or paths outside the package.
+// A launcher can also copy assets, change directory or set process policy, so replacing
+// its command (or just the path inside it) would skip part of the deployment.
+function launcherFlags(app: NextApp, name: string, command: string): Flag[] {
+  const match = /^(?:(?:ba|da|a|z)?sh\s+|(?=\.\/))(["']?)(?:\.\/)?((?:[\w-]+\/)*[\w.-]+\.(?:ba)?sh)\1$/.exec(command.trim());
+  if (!match) return [];
+  const file = inApp(app, match[2]!);
+  const text = readIfThere(file);
+  if (!text) return [];
+  return text.split("\n").flatMap((row, i) =>
+    /^\s*(?:(?:export\s+)?[A-Za-z_]\w*=|(?:exec\s+)?node\s+)["']?(?:\.\/)?\.next\/(?:standalone|static)(?=\/|["'\s;]|$)/.test(row)
+      ? [{ file, line: i + 1, why: `${app.manifest} script ${name} invokes this launcher, which still references Next.js build output. Review asset copies and working directory; run node .output/server/index.mjs from the app directory, preserving startup and shutdown settings` }]
+      : []);
 }
 
 export function manifestPlan(
@@ -216,7 +313,7 @@ export function manifestPlan(
       .map((d) => [d.name, d.resolved!]),
   );
   const workspace = workspaceVersions(app);
-  const eslint = lintUsers(app);
+  const { users: eslint, parser } = lintUsers(app);
   const overridden: [string, string][] = [];
   const after = startDependencies(
     before,
@@ -226,6 +323,9 @@ export function manifestPlan(
     resolved,
     overridden,
   );
+  const parserRange = parser && !after.dependencies.next && !after.devDependencies.next
+    ? before.devDependencies.next ?? before.dependencies.next : undefined;
+  if (parserRange) after.devDependencies.next = parserRange;
   if (setup.jest) {
     const nextRange = resolved.next ?? before.dependencies.next ?? before.devDependencies.next;
     for (const [name, version] of Object.entries({
@@ -247,6 +347,8 @@ export function manifestPlan(
     raise: workspace.raise,
     scripts: [],
     flagged: [
+      ...playwrightLaunchers(app),
+      ...(parser && parserRange ? [{ file: parser, why: "the ESLint parser still loads Next.js; kept next as a devDependency. Check the lint config and remove next after replacing the preset or parser, not the project's own rules" }] : []),
       ...[...eslint].filter(([name]) => name in before.dependencies || name in before.devDependencies)
         .map(([name, file]) => ({ file, why: `kept ${name} because the ESLint config still uses it; review the Next-specific rules` })),
       ...overridden.map(([name, entry]) => ({
@@ -288,6 +390,7 @@ export function manifestPlan(
   for (const [name, command] of Object.entries(scripts)) {
     if (typeof command !== "string") continue;
     const { command: migrated, problems } = migrateScript(command);
+    plan.flagged.push(...launcherFlags(app, name, migrated));
     if (migrated !== command) plan.scripts.push({ name, command: migrated });
     for (const problem of problems)
       plan.flagged.push({ file: app.manifest, why: `script ${name}: ${problem}` });
@@ -662,6 +765,8 @@ function startDependencies(
   const listed = (name: string) => Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
   if (listed("typescript") && listed("@types/react") && !listed("@types/react-dom"))
     add("devDependencies", { "@types/react-dom": VERSIONS.reactTypes["@types/react-dom"] });
+  if ((facts.staticImages || facts.conventionIconSizes) && !listed("image-size"))
+    out.devDependencies["image-size"] = PROVEN_IMAGE_SIZE_VERSION;
   if (facts.reactCompiler) add("devDependencies", VERSIONS.reactCompiler);
   if (facts.lingui) add("devDependencies", VERSIONS.lingui);
   if (facts.svgr) add("devDependencies", VERSIONS.svgr);

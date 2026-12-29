@@ -3,6 +3,7 @@
 // their working directory and arguments, so nothing is downloaded; the workflow runs them as it
 // would the real ones.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -170,6 +171,80 @@ test("--param lifecycleScripts=true runs the installs with their scripts", async
   } finally {
     tools.cleanup();
     rmSync(target, { recursive: true, force: true });
+  }
+});
+
+test("finalization applies configured quotes only to new support code, never authored or ignored code", async () => {
+  const tools = fakeTools();
+  const require = createRequire(import.meta.url);
+  const configLoad = join(tools.dir, "eslint-loads.txt");
+  const config = `
+if (process.env.FAKE_ESLINT_LOAD_LOG) require("node:fs").appendFileSync(process.env.FAKE_ESLINT_LOAD_LOG, "loaded\\n");
+module.exports = [
+  { ignores: ["**/src/start/google-fonts.ts"] },
+  {
+    files: ["**/*.ts", "**/*.tsx"],
+    languageOptions: { parser: require(${JSON.stringify(require.resolve("typescript-eslint"))}).parser },
+    rules: { quotes: ["error", "single", { avoidEscape: true }] },
+  },
+];\n`;
+  const authored = `export const note = "authored";\n`;
+  const layout = `import { Inter } from "next/font/google";\nconst inter = Inter({ subsets: ["latin"] });\n${LAYOUT.replace("<body>", '<body className={inter.className}>')}`;
+  const tree = workspace({
+    "eslint.config.cjs": config,
+    "apps/my app/app/layout.tsx": layout,
+    "apps/my app/app/notes.ts": authored,
+    "apps/my app/next.config.mjs": `export default { async headers() { return [{ source: "/demo", headers: [{ key: "x-witness", value: "authored" }] }]; } };\n`,
+    // Use the real installed ESLint without giving the testing harness a
+    // directory symlink or invoking a real fixture install.
+    "node_modules/eslint/package.json": '{"main":"index.cjs"}',
+    "node_modules/eslint/index.cjs": `module.exports = require(${JSON.stringify(require.resolve("eslint"))});`,
+  });
+  const pkg = JSON.parse(tree["package.json"]!);
+  pkg.devDependencies.eslint = "^10";
+  tree["package.json"] = JSON.stringify(pkg);
+  const target = onDisk(tree, tools.oxfmt);
+  const dirs: string[] = [];
+  try {
+    const env = { TOOLS: tools.dir, FAKE_ESLINT_LOAD_LOG: configLoad };
+    const ordinary = await run(target, { reorderGeneratedImports: true }, env);
+    dirs.push(ordinary.dir);
+    assert.equal(ordinary.status, "succeeded", errorOf(ordinary));
+    assert.ok(!existsSync(configLoad), "project config never runs without explicit ESLint permission");
+    const paused = await run(target, { finalize: false, eslintGeneratedStyle: true }, env);
+    dirs.push(paused.dir);
+    assert.equal(paused.status, "succeeded", errorOf(paused));
+    const resumed = await run(paused.dir, { eslintGeneratedStyle: true }, env);
+    dirs.push(resumed.dir);
+    assert.equal(resumed.status, "succeeded", errorOf(resumed));
+    assert.ok(!existsSync(configLoad), "a marker-only retry does not establish generated provenance");
+    const result = await run(target, { eslintGeneratedStyle: true }, env);
+    dirs.push(result.dir);
+    assert.equal(result.status, "succeeded", errorOf(result));
+    const { ESLint } = require("eslint");
+    const eslint = new ESLint({ cwd: result.dir });
+    const lint = async (file: string) => (await eslint.lintText(
+      readFileSync(join(result.dir, file), "utf8"), { filePath: file },
+    ))[0].messages.map(({ ruleId }: { ruleId: string }) => ruleId);
+    const notes = "apps/my app/app/notes.ts";
+    const movedConfig = "apps/my app/app.config.ts";
+    const generated = "apps/my app/src/start/action-args.ts";
+    const ignored = "apps/my app/src/start/google-fonts.ts";
+    assert.deepEqual(await lint(generated), []);
+    assert.ok(existsSync(configLoad), "the opt-in really loaded the project's ESLint config");
+    assert.ok((resumed.output as { flagged: { why: string }[] }).flagged.some(({ why }) => why.includes("marker-only finalization")));
+    assert.deepEqual(await lint(notes), ["quotes"]);
+    assert.ok((await lint(movedConfig)).includes("quotes"));
+    assert.equal(readFileSync(join(result.dir, notes), "utf8"), authored);
+    assert.match(readFileSync(join(result.dir, movedConfig), "utf8"), /value: "authored"/);
+    assert.equal(readFileSync(join(result.dir, "eslint.config.cjs"), "utf8"), config);
+    const style = (result.output as { finalize: { generatedStyle: { files: string[] } } }).finalize.generatedStyle;
+    assert.ok(style.files.includes(generated));
+    assert.ok(!style.files.includes(notes) && !style.files.includes(movedConfig) && !style.files.includes(ignored));
+  } finally {
+    tools.cleanup();
+    rmSync(target, { recursive: true, force: true });
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
   }
 });
 

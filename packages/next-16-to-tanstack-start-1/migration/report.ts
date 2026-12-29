@@ -17,7 +17,7 @@ import { pathExists } from "./model-helpers.ts";
 import { fingerprint, inApp, jsonFileText, markerPath, STAND_INS_DIR } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
-import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, readVersionSplits, UNVERIFIED_FUMADOCS_ENTRY, WORKSPACE_VERSION_SPLIT } from "./config.ts";
+import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, PROJECTED_CONFIG_METHOD, PUBLIC_NEXT_CONFIG_KEYS, readContentPlugins, readVersionSplits, UNREAD_CONFIG_SPREAD, UNVERIFIED_FUMADOCS_ENTRY, WORKSPACE_VERSION_SPLIT } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
 import { styledJsxPlan } from "./styled-jsx.ts";
 
@@ -214,6 +214,16 @@ const details = {
     appChange: "Ignore the named dependencies in the workspace's one-version check, or move the other packages to the range written here. Lowering the range in the migrated app isn't an option the generated files were tested with.",
     verify: "Run the workspace's dependency check and a clean install with its install scripts on the migrated checkout.",
   },
+  "fallback-rewrites": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Serve those paths with a catch-all route or proxy.ts.",
+    verify: "Request an unmatched path covered by each fallback rule on both builds.",
+  },
+  "proxy-public-mount": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Give other mappings explicit public routes. For mappings with exceptions, use document navigation so the server can select the destination.",
+    verify: "Compare the address, title and content after hydration, reload, client navigation and history changes, including missing pages and leaving the mount.",
+  },
   "plugin-served-routes": {
     bucket: "verify", severity: "changes-behavior",
     appChange: "Checks proxy.ts made for these endpoints (a session, an origin, a redirect) can live in the endpoint's own handler or a front proxy; a method the endpoint must refuse can be refused there too.",
@@ -285,7 +295,7 @@ const details = {
       ],
     },
     bucket: "not-yet-supported", severity: "breaks-build",
-    verify: "Build each checkout first; compare the stock standalone launcher and migrated npm start on loopback, from their intended artifact and app directories.",
+    verify: "Build each checkout first. Compare the stock standalone launcher with node .output/server/index.mjs from the migrated app directory. When adapting npm start, verify asset copies, working directory, environment and shutdown handling on loopback.",
   },
   "public-static-mime-proof": {
     bucket: "verify", severity: "changes-behavior",
@@ -307,6 +317,30 @@ const details = {
     appChange: "In the original source, install the locked config packages or restore readable workspace config links before rerunning. Check the effective TypeScript config and do not infer absent aliases from an unresolved extends chain.",
     verify: "Compare the effective source and target TypeScript paths, then typecheck and build the migrated app.",
   },
+  "playwright-launcher": {
+    bucket: "verify", severity: "breaks-build",
+    appChange: "Keep setup steps and other servers. Replace the standalone launch and copy steps with node .output/server/index.mjs from the app directory.",
+    verify: "Build the app, then run Playwright with its own webServer launcher.",
+  },
+  "form-replay-state": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Render the action result directly or handle changes without overwriting later edits.",
+    verify: "Hold external scripts, submit, then release the scripts. Confirm the new result appears and that editing still works.",
+  },
+  "image-marker-collision": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Give the authored image query and its loader a distinct name before enabling the generated marker.",
+    verify: "Check the authored import and the generated object import in a production build and tests.",
+  },
+  "jest-image-lookaround": {
+    bucket: "verify", severity: "changes-behavior",
+    appChange: "Use a query-aware moduleNameMapper entry before any fallback when the image mock should handle marked imports.",
+    verify: "Check which Jest mapper wins for both an unmarked filename and its ?next-static-image form.",
+  },
+  "route-props-proof": {
+    bucket: "verify", severity: "breaks-build",
+    verify: "Typecheck the affected files without Next's generated declarations. Verify literal route keys, async parameter types and the named props of each layout.",
+  },
   "source-dependencies": {
     bucket: "verify", severity: "review",
     appChange: "A separately prepared original checkout with dependencies present lets the planner inspect currently unresolved imports. The workflow itself performs no pre-write install.",
@@ -325,6 +359,11 @@ const details = {
   "source-review": {
     bucket: "verify", severity: "review",
     verify: "Run the relevant typecheck, build and route or browser comparison.",
+  },
+  "next-config-spread": {
+    bucket: "verify", severity: "changes-behavior",
+    verify: "Before deploying, build the original app and compare headers, redirects, rewrites and basePath in `.next/routes-manifest.json` with `app.config.ts`.",
+    appChange: "Update app.config.ts with the settings the original spread actually used.",
   },
   "migration-stopped": {
     bucket: "verify", severity: "blocks-migration",
@@ -370,10 +409,18 @@ const observed: Record<Kind, string> = {
   "content-compiler-vite-proof": "The config's Fumadocs MDX wrapper needs a proved Vite counterpart. An applied migration without this proof does not emit the Fumadocs Vite plugin; the build or MDX macros may fail.",
   "page-extensions-proof": "A config wrapper could not be inspected; default convention extensions were assumed and its full route inventory is not proved.",
   "typescript-paths-proof": "The app's TypeScript config extends could not all be read; inherited aliases are not established.",
+  "playwright-launcher": "Playwright still starts the Next standalone build.",
+  "form-replay-state": "A useState initializer can miss a useActionState result replayed after hydration.",
+  "image-marker-collision": "An authored image query already uses the migration's ?next-static-image marker.",
+  "jest-image-lookaround": "A Jest moduleNameMapper lookaround can match a marked image differently.",
+  "route-props-proof": "The migration did not establish a safe replacement for one or more of Next's generated route prop declarations.",
   "source-dependencies": "One or more source imports were unresolved, so the plan retained conservative stand-ins.",
   "remote-font-delivery": "The emitted root route still requests a Google Fonts stylesheet from the browser.",
   "font-fallback-metrics": "The self-hosted Google font does not carry its Next.js size-adjusted fallback face.",
+  "fallback-rewrites": "The migrated app does not apply next.config rewrites() fallback rules. URLs relying on them return 404.",
+  "proxy-public-mount": "A direct proxy rewrite stripping a public page mount can hydrate at the original address. Changed queries, chains, other path substitutions and entering a mount from outside can still give a browser 404 or a different page.",
   "source-review": "A retained source diagnostic needs independent verification.",
+  "next-config-spread": "The original and migrated config may give different option values.",
   "migration-stopped": "The run stopped and no specific report classification was established.",
 };
 
@@ -416,6 +463,8 @@ function issue(id: Kind, locations: readonly Location[], done: string, status: "
 }
 
 function reportKind(text: string, file = ""): Kind {
+  if (/package\.json script .* invokes this launcher, which still references Next\.js build output\./.test(text))
+    return "standalone-launcher";
   // route-plan.ts planSlots and route-output.ts fileRoutes start every slot flag with these.
   if (/^parallel route slot @\S+ isn't migrated/.test(text)) return "parallel-slot-skipped";
   if (text.startsWith("intercepting route for ")) return "intercepting-route-skipped";
@@ -425,8 +474,11 @@ function reportKind(text: string, file = ""): Kind {
   if (text.startsWith("inline server action") || /only async functions can be server actions/.test(text)) return "server-action-boundary";
   if (text.startsWith("still refers to /_next/; review URLs and cache rules")) return "retained-next-asset-url";
   if (text.startsWith("runtime file read:")) return "runtime-file-input";
+  if (text.startsWith("next.config's rewrites() returns `fallback` rules:")) return "fallback-rewrites";
+  if (text.startsWith("Check this proxy rewrite in the browser:")) return "proxy-public-mount";
   if (text.startsWith(PLUGIN_SERVED_ROUTES)) return "plugin-served-routes";
   if (text.startsWith(WORKSPACE_VERSION_SPLIT)) return "workspace-dependency-versions";
+  if (text.startsWith(UNREAD_CONFIG_SPREAD) || text.startsWith(PROJECTED_CONFIG_METHOD)) return "next-config-spread";
   if (/^export const preferredRegion(?:[: ]|$)/.test(text)) return "preferred-region";
   if (/(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/.test(file)) return "docker-deployment-input";
   if (/^(?:[^\n]+ launches this script; it still starts Next's standalone server|copies [^\n]+, which the migration removed; update the Docker build context inputs)/.test(text)) return "docker-deployment-input";
@@ -439,6 +491,12 @@ function reportKind(text: string, file = ""): Kind {
   if (/next\/root-params/.test(text)) return "root-params";
   if (text.includes(UNVERIFIED_FUMADOCS_ENTRY)) return "content-compiler-vite-proof";
   if (/tsconfig extends could not be resolved/.test(text)) return "typescript-paths-proof";
+  if (text.startsWith("Playwright webServer runs Next's standalone server.")) return "playwright-launcher";
+  if (text.startsWith("This useState initializer reads a useActionState result.")) return "form-replay-state";
+  if (text.startsWith("The authored image request ")) return "image-marker-collision";
+  if (text.startsWith("This Jest moduleNameMapper lookaround")) return "jest-image-lookaround";
+  if (text.startsWith("Next typegen reference:") ||
+    /^(PageProps|LayoutProps|RouteContext): Next's generated route type is not replaced/.test(text)) return "route-props-proof";
   if (/default pageExtensions were assumed/.test(text)) return "page-extensions-proof";
   if (/what tests load is unknown/.test(text)) return "source-dependencies";
   if (text.startsWith("Geist loads from Google Fonts:")) return "remote-font-delivery";
@@ -474,20 +532,14 @@ function contentCompilerLocations(config: string, plugins: readonly NonNullable<
     .map(plugin => ({ file: config, line: plugin.line }));
 }
 
-const PUBLIC_NEXT_CONFIG_KEYS = new Set([
-  "amp", "assetPrefix", "basePath", "cacheComponents", "compress", "crossOrigin", "devIndicators",
-  "distDir", "env", "eslint", "experimental", "generateBuildId", "headers", "htmlLimitedBots", "images",
-  "logging", "onDemandEntries", "output", "outputFileTracingExcludes", "outputFileTracingIncludes",
-  "outputFileTracingRoot", "pageExtensions", "poweredByHeader", "productionBrowserSourceMaps",
-  "reactCompiler", "reactStrictMode", "redirects", "rewrites", "sassOptions", "serverExternalPackages",
-  "trailingSlash", "transpilePackages", "turbopack", "typescript", "webpack",
-]);
-
 export function nextReportPaths(app: Pick<AppRouterApp, "dir">): [string, string] {
   return [inApp(app, STAND_INS_DIR + "/report.json"), inApp(app, STAND_INS_DIR + "/REPORT.md")];
 }
 
 export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRouterFile[]>, legacy: LegacyFlags, dryRun: boolean, proofs: {
+  compression?: ConfigFacts["compression"];
+  hasResponseHeaders?: boolean;
+  hasManifest?: boolean;
   publicMime: boolean;
   publicMimeFiles: readonly Location[];
   contentPlugins?: readonly NonNullable<ConfigFacts["contentPlugins"]>[number][];
@@ -501,6 +553,15 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
   };
   const migrated = `The workflow ${dryRun ? "planned" : "wrote"} ${legacy.routes} routes; the listed scope still needs verification.`;
   const config = app.configFile ?? app.inheritedConfigFile ?? app.manifest;
+  const compression = proofs.compression ?? (app.configFile || app.inheritedConfigFile ? "unknown" : "default");
+  const compressionAdvice = compression === "disabled"
+    ? "Preserve compress: false at the origin (nginx: gzip off); do not change any existing CDN policy."
+    : [
+        compression === "unknown" ? "Verify the effective compress value first. Leave origin gzip off for compress: false." : "",
+        "If Next compressed your responses, self-hosted pages and JS/CSS are no longer compressed by default. If nothing in front already compresses them, use one reverse proxy or CDN.",
+        compression === "unknown" ? "" : "For HTML with nginx, consider: gzip on; gzip_vary on; proxy_buffering off;",
+        "Nitro's compressPublicAssets can precompress JS/CSS, not dynamic pages. Check Vary on identity responses and missing ETag on 304.",
+      ].filter(Boolean).join(" ");
   const mime = proofs.publicMimeFiles;
   const content = contentCompilerLocations(config, proofs.contentPlugins ?? []);
   const configIssue = (key: string) => {
@@ -528,6 +589,15 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
   return buildReport({
     workflow, status, ...(marker ? { source: { marker } } : {}),
     checks: [
+      { id: "response-compression", status: "unavailable", reason: `${compressionAdvice} Check streamed HTML, event delivery, Content-Encoding, Vary and validators in production.` },
+      ...(proofs.hasResponseHeaders ? [{
+        id: "early-response-headers", status: "unavailable" as const,
+        reason: "A server rejection before the app runs can bypass next.config headers(). Compare security and privacy headers on errors including TRACE, redirects and OPTIONS. Enforce required headers on early responses at the reverse proxy too.",
+      }] : []),
+      ...(proofs.hasManifest ? [{
+        id: "web-manifest", status: "unavailable" as const,
+        reason: "Verify the document links to the web manifest, including under nested or multiple root layouts. For the manifest route compare Cache-Control on GET/HEAD, OPTIONS and unsupported methods. Set an explicit cache policy appropriate to the content; never share personalized responses.",
+      }] : []),
       { id: "route-inventory", status: "passed" },
       dryRun ? { id: "migration-write", status: "unavailable", reason: "Dry run; no edits were applied to disk." } : { id: "migration-write", status: "passed" },
       { id: "source-install", status: "unavailable", reason: "Only already-present dependencies were read during planning; installations occur only during post-write finalization." },
@@ -547,6 +617,9 @@ export function migratedNextReport(app: AppRouterApp, routeFiles: FromStep<AppRo
       ...legacy.flagged.map(({ file, line, why }) => {
         const kind = reportKind(why, file);
         const result = issue(kind === "migration-stopped" ? "source-review" : kind, [attachRoute({ file, line })], migrated, status, marker);
+        if (kind === "route-props-proof") result.done += ` ${why}`;
+        // The flag is built from identifiers and setting names, not source expressions or their values.
+        if (kind === "next-config-spread") result.done += ` ${why}.`;
         // Which plugin: the migration's own wrapper-to-plugin mapping, never text from the app.
         const plugin = kind === "plugin-served-routes" ? /; the (\S+) plugin now registers/.exec(why)?.[1] : undefined;
         if (plugin) result.done += ` Plugin: ${plugin}; its paths are the plugin's own and were not read.`;

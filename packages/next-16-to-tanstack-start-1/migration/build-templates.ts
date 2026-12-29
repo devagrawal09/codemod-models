@@ -13,6 +13,7 @@ import type { Flag, RuntimeAssetRead } from "@codemod-models/next-16";
 import { start } from "./model-helpers.ts";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { PACKAGE as ROUTER_PACKAGE } from "@codemod-models/tanstack-react-router-1/adapter";
+import { CONVENTION_ICON_BUILD, type ConventionIcon } from "./convention-icons.ts";
 
 interface ViteConfigInput {
   /** The module the built server's config comes from (app.config, or app.runtime.config without build-only plugins). */
@@ -50,6 +51,7 @@ interface ViteConfigInput {
   serverFileAssetPackages: readonly string[];
   nextPeers: readonly string[];
   clientReferenceFiles: readonly string[];
+  conventionIcons?: readonly ConventionIcon[];
 }
 
 export function viteConfigText({
@@ -71,6 +73,7 @@ export function viteConfigText({
   serverFileAssetPackages,
   nextPeers,
   clientReferenceFiles,
+  conventionIcons = [],
   runtimeConfig = "./app.config",
   rscRequestEntry,
 }: ViteConfigInput): string {
@@ -118,6 +121,8 @@ export function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { appEnv } from "./src/start/app-env";',
+    ...(facts.staticImages ? ['import { staticImages } from "./src/start/static-images";'] : []),
+    ...(conventionIcons.length ? [`import { conventionIconDimensions } from "./${STAND_INS_DIR}/${CONVENTION_ICON_BUILD}";`] : []),
     ...(facts.styledJsx ? ['import { styledJsx } from "./src/start/styled-jsx";'] : []),
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     ...(googleFonts.length ? ['import { googleFonts } from "./src/start/google-fonts";'] : []),
@@ -129,6 +134,8 @@ export function viteConfigText({
     'import { nextConfigAtBuild } from "./src/start/next-config-at-build";',
   ];
   const plugins = [
+    ...(facts.staticImages ? [facts.proxyAssets ? "staticImages({ proxyAssets: true })" : "staticImages()"] : []),
+    ...(conventionIcons.length ? [`conventionIconDimensions(fileURLToPath(new URL(".", import.meta.url)), ${JSON.stringify(conventionIcons)})`] : []),
     ...(googleFonts.length ? [`googleFonts(${JSON.stringify(googleFonts)})`] : []),
     "forwardedHeadersDev()",
     // Refuse public-file aliases before forwarding any outside-mount request to Nitro.
@@ -306,12 +313,17 @@ workerPackageTraces.push(...${JSON.stringify(runtimePackages)}.filter(resolvable
 // The SSR build imports the RSC build as index.js; in a package that isn't "type": "module", Vite would name it index.mjs.
 const serverBuild = { rolldownOptions: { output: { entryFileNames: "[name].js", chunkFileNames: "assets/[name]-[hash].js" } } };
 const basePath = (appConfig as { basePath?: string }).basePath || "";
-const keepTrailingSlash = Boolean(basePath) || (appConfig as { skipTrailingSlashRedirect?: boolean }).skipTrailingSlashRedirect === true;
+const trailingSlash = (appConfig as { trailingSlash?: boolean }).trailingSlash === true;
+const keepTrailingSlash = Boolean(basePath) || trailingSlash || (appConfig as { skipTrailingSlashRedirect?: boolean }).skipTrailingSlashRedirect === true;
 
 export default defineConfig({
   // Start derives its router and server function base paths from Vite's base.
   base: basePath || "/",
-  define: { "process.env.NEXT_TO_START_KEEP_TRAILING_SLASH": JSON.stringify(keepTrailingSlash) },
+  define: {
+    "process.env.NEXT_TO_START_KEEP_TRAILING_SLASH": JSON.stringify(keepTrailingSlash),
+    NEXT_TO_START_METADATA_TRAILING_SLASH: JSON.stringify(trailingSlash),
+    NEXT_TO_START_METADATA_BASE_PATH: JSON.stringify(basePath),
+  },
   server: { port: 3000, allowedHosts: (appConfig as { allowedDevOrigins?: string[] }).allowedDevOrigins ?? [] },
   resolve: {
     tsconfigPaths: true,
@@ -1323,7 +1335,8 @@ ${
 ${actionModules.map((m) => `import ${JSON.stringify(m)};`).join("\n")}
 `
     : ""
-}import { runNextPipeline${hasProxy ? ", isPublicContinuation" : ""}, type RouteMatcher } from "./start/next/request";
+}import { parseSearch } from "./start/search";
+import { runNextPipeline${hasProxy ? ", isPublicContinuation" : ""}, type RouteMatcher } from "./start/next/request";
 let pageRouter: Promise<RouteMatcher | null> | undefined;
 function configPageRouter() {
   return pageRouter ??= import("./router").then(module => module.getRouter() as unknown as RouteMatcher).catch(() => null);
@@ -1331,7 +1344,27 @@ function configPageRouter() {
 const fetch = createStartHandler(streamWithNavigation);
 export default createServerEntry({
   fetch(request, opts) {
-    ${hasProxy ? "if (isPublicContinuation(request)) return fetch(request, opts);\n    " : ""}return runNextPipeline(request, ${hasProxy ? "{ ...pipeline, configPageRouter }" : "{ config: appConfig, configPageRouter }"}, (next) => fetch(next, opts));
+    ${hasProxy ? "if (isPublicContinuation(request)) return fetch(request, opts);\n    " : ""}return runNextPipeline(request, ${hasProxy ? "{ ...pipeline, configPageRouter }" : "{ config: appConfig, configPageRouter }"}, (next, publicMount, { nonce, rewrittenPage, verifiedSearch }) => {
+      if (!publicMount && !rewrittenPage && !nonce && verifiedSearch === undefined) return fetch(next, opts);
+      const visible = new URL(request.url);
+      const destination = new URL(next.url);
+      // Only the server page gets rewrite-added parameters. Router keys, HTML hydration and
+      // useSearchParams must see the browser query, not the proxy's internal request.
+      const pageSearch = verifiedSearch === undefined ? undefined : parseSearch(verifiedSearch);
+      if (pageSearch) {
+        destination.search = visible.search;
+        next = new Request(destination, next);
+      }
+      const context = {
+        ...opts?.context,
+        ...(nonce ? { nonce } : {}),
+        ...(publicMount || rewrittenPage ? { nextToStartPublicPath: visible.pathname } : {}),
+        ...(publicMount ? { nextToStartPublicMount: publicMount } : {}),
+        ...(rewrittenPage ? { nextToStartRewrittenPage: rewrittenPage } : {}),
+        ...(pageSearch ? { nextToStartPageSearch: pageSearch } : {}),
+      };
+      return fetch(next, { ...opts, context });
+    });
   },
 });
 `;
@@ -1354,6 +1387,7 @@ export const routerText = `// Written by the Next.js to TanStack Start codemod.
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "${ROUTER_PACKAGE}";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
+import { getGlobalStartContext } from "${START_MODULES.start}";
 
 import { routeTree } from "./routeTree.gen";
 import { setActionRouter } from "./start/actions";
@@ -1366,9 +1400,17 @@ export function getRouter() {
   const queryClient = new QueryClient();
   const rewrite = pathPrefixRewrite();
   const browser = typeof window === "undefined" ? undefined : shallowBrowserHistory();
+  // Router captures the nonce when it creates the hydration stream, before rendering.
+  // The separate matcher used for config rewrites runs outside Start's request context.
+  let nonce: unknown;
+  if (!browser) {
+    try { nonce = (getGlobalStartContext() as { nonce?: unknown } | undefined)?.nonce; }
+    catch { /* no active Start request */ }
+  }
   const router = createRouter({
     routeTree,
-    context: { queryClient },
+    ...(typeof nonce === "string" ? { ssr: { nonce } } : {}),
+    context: { queryClient, nextToStartContext: getGlobalStartContext },
     ...(browser ? { history: browser.history } : {}),
     // Search params stay strings, as Next.js pages read them.
     parseSearch,
@@ -1385,9 +1427,10 @@ export function getRouter() {
     defaultPreload: "intent",
   });
   browser?.connect(router);
-  setupRouterSsrQueryIntegration({ router, queryClient });
   // The prefix is added only where it names a page (src/start/path-prefix.ts).
-  setPathPrefixRouter(router);
+  setPathPrefixRouter(router, getGlobalStartContext);
+  // Query wraps the router's existing hydrate/dehydrate hooks.
+  setupRouterSsrQueryIntegration({ router, queryClient });
   setActionRouter(router);
   // Server function calls from the browser carry the page the router is loading (src/start/next-page-request.ts).
   setPageRouter(router);

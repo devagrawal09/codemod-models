@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import ts from "typescript";
 import { effectiveTsconfig } from "../tsconfig-paths.ts";
@@ -138,3 +143,130 @@ test("a missing config package is flagged without overwriting paths that might c
   assert.equal(JSON.parse(result["tsconfig.json"]!).compilerOptions.paths, undefined);
   assert.ok((await outputOf(files)).flagged.some(flag => flag.file === "tsconfig.json" && flag.why.includes('can\'t resolve "@missing/config"')));
 });
+
+test("inherited TypeScript root files are relative to the config that selected them", () => {
+  const files = {
+    "apps/site/tsconfig.json": { extends: "../../configs/base.json" },
+    "configs/base.json": { files: ["../apps/site/app/entry.ts", "${configDir}/env.d.ts"], include: ["../apps/site/components/**/*.ts"] },
+  };
+  const ours = effective(files);
+  const config = ts.getParsedCommandLineOfConfigFile("/fixture/apps/site/tsconfig.json", {}, {
+    getCurrentDirectory: () => "/fixture",
+    useCaseSensitiveFileNames: true,
+    fileExists: path => Object.hasOwn(files, path.slice(9)),
+    readFile: path => JSON.stringify(files[path.slice(9) as keyof typeof files]),
+    readDirectory: () => [],
+    onUnRecoverableConfigFileDiagnostic: diagnostic => assert.fail(ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")),
+  })!;
+  assert.equal(ours.hasInclude, true);
+  assert.deepEqual(ours.rootFiles?.map(path => `/fixture/apps/site/${path.slice(2)}`), config.fileNames);
+});
+
+const require = createRequire(import.meta.url);
+const declaration = "src/start/vite-env.d.ts";
+const appInclude = ["app/**/*.ts"];
+const appExclude = ["src", "app/ignored.ts"];
+const baseExclude = ["../src", "../app/ignored.ts", "../unused"];
+const baseFiles = ["../types/globals.d.ts"];
+
+for (const { name, own, base, expectedRoots } of [
+  {
+    name: "authored include and exclude",
+    own: { include: appInclude, exclude: appExclude },
+    base: {},
+    expectedRoots: ["app/entry.ts"],
+  },
+  {
+    name: "authored include with inherited files and exclude",
+    own: { include: appInclude },
+    base: { include: ["../unused/**/*.ts"], files: baseFiles, exclude: baseExclude },
+    expectedRoots: ["app/entry.ts", "types/globals.d.ts"],
+  },
+  {
+    name: "inherited include, files and exclude",
+    own: {},
+    base: { include: ["../app/**/*.ts"], files: baseFiles, exclude: baseExclude },
+    expectedRoots: ["app/entry.ts", "types/globals.d.ts"],
+  },
+  {
+    name: "only inherited files",
+    own: {},
+    base: { files: ["../app/entry.ts", ...baseFiles] },
+    expectedRoots: ["app/entry.ts", "types/globals.d.ts"],
+  },
+  {
+    name: "implicit root discovery with inherited exclude",
+    own: {},
+    base: { exclude: baseExclude },
+    expectedRoots: ["app/entry.ts", "tools/check.ts", "types/globals.d.ts"],
+  },
+]) {
+  test(`marked image types are visible to tsc without changing other roots: ${name}`, async (t) => {
+    const config = {
+      extends: "./config/base.json",
+      compilerOptions: { target: "es2022", module: "esnext", moduleResolution: "bundler", strict: true, skipLibCheck: true, types: [] },
+      ...own,
+    };
+    const inputs = {
+      "tsconfig.json": JSON.stringify(config),
+      "config/base.json": JSON.stringify(base),
+      "app/entry.ts": `import photo from "./photo.png"; export const width: number = photo.width;`,
+      "app/photo.png": "fixture",
+      "app/ignored.ts": "export const ignored: never = 0;",
+      "src/ignored.ts": "export const ignored: never = 0;",
+      "unused/ignored.ts": "export const ignored: never = 0;",
+      "tools/check.ts": "export {};",
+      "types/globals.d.ts": "declare const present: boolean;",
+    };
+    const output = await migrate(inputs);
+    assert.match(output["app/entry.ts"]!, /photo\.png\?next-static-image/);
+    const dir = mkdtempSync(join(tmpdir(), "next-static-image-tsconfig-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const put = (path: string, text: string) => {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    };
+    for (const [path, text] of Object.entries(inputs)) put(path, text);
+    for (const name of ["vite", "@types/react"]) {
+      const link = join(dir, "node_modules", name);
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(dirname(require.resolve(`${name}/package.json`)), link, "junction");
+    }
+    const tsc = (...args: string[]) => {
+      const run = spawnSync(process.execPath, [require.resolve("typescript/bin/tsc"), "--pretty", "false", ...args],
+        { cwd: dir, encoding: "utf8" });
+      if (run.error) throw run.error;
+      return { status: run.status, log: run.stdout + run.stderr };
+    };
+    const roots = () => {
+      const result = tsc("--showConfig");
+      assert.equal(result.status, 0, result.log);
+      return (JSON.parse(result.log).files as string[]).map(path => path.replace(/^\.\//, "")).sort();
+    };
+    assert.deepEqual(roots(), expectedRoots);
+
+    // Isolate the app-side compiler project from route generation and Start's build dependencies.
+    for (const path of ["app/entry.ts", declaration, "src/start/next/image-props.ts", "tsconfig.json"])
+      put(path, output[path]!);
+    const check = tsc("--noEmit");
+    assert.equal(check.status, 0, check.log);
+    assert.deepEqual(roots(), [...expectedRoots, declaration].sort());
+    const migrated = JSON.parse(output["tsconfig.json"]!);
+    assert.deepEqual(migrated.exclude, own.exclude);
+    if (own.include || "include" in base || "files" in base)
+      assert.deepEqual(migrated.include, own.include);
+
+    // With the exact same marked import and declaration on disk, using an
+    // include entry for the declaration still fails when exclude covers it.
+    if (own.exclude || "exclude" in base) {
+      const { files, ...withoutDeclarationRoot } = migrated;
+      const retainedFiles = files.filter((path: string) => path !== declaration);
+      if (retainedFiles.length) withoutDeclarationRoot.files = retainedFiles;
+      if (own.include) withoutDeclarationRoot.include = [...own.include, declaration];
+      put("tsconfig.json", JSON.stringify(withoutDeclarationRoot));
+      const inverse = tsc("--noEmit");
+      assert.equal(inverse.status, 2, inverse.log);
+      assert.match(inverse.log, /error TS2307: Cannot find module '\.\/photo\.png\?next-static-image'/);
+    }
+  });
+}

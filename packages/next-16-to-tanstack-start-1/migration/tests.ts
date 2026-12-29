@@ -19,6 +19,7 @@ import type { CommitChange } from "codemod/workflow";
 import { createFile, files } from "codemod/files";
 import { parse } from "codemod/ast-grep";
 import type { SgNode } from "codemod/ast-grep";
+import { staticImageEdits } from "./static-images.ts";
 import { moduleEdits } from "./module-rewrites.ts";
 import { replace } from "codemod/ast-edit";
 import { standInText } from "./stand-ins.ts";
@@ -33,6 +34,7 @@ import { resolveFrom } from "./fonts.ts";
 export function routerTests(
   app: NextApp,
   inventory: FromStep<Pick<AppCodeFacts, "sources">>,
+  imageSites: Readonly<Record<string, readonly number[]>> = {},
 ): Written & { routerTests: string[]; flagged: Flag[] } {
   const helper = inApp(app, `${STAND_INS_DIR}/${TEST_ROUTER_FILE}`);
   const standInsDir = inApp(app, STAND_INS_DIR);
@@ -42,9 +44,11 @@ export function routerTests(
   for (const path of inventory.sources) {
     const text = files.read(path);
     if (!ROUTER_CONTEXT_IMPORT.test(text)) continue;
+    const original = parse({ text, path, language: "tsx" }).root();
+    const images = staticImageEdits(original, path, imageSites[path]);
     const migrated = migrateRouterTest(
       path,
-      text,
+      images.length ? original.commitEdits(images) : text,
       relativeImport(path, helper),
     );
     if (!migrated) continue;
@@ -62,7 +66,7 @@ export function routerTests(
       }).edits,
     );
     changes.push(
-      replace(parse({ text, path, language: "tsx" }).root(), pointed),
+      replace(original, pointed),
     );
     tests.push(path);
   }

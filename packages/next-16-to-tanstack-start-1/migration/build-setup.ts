@@ -33,6 +33,7 @@ import {
   decodedKey,
   esmOnlyRequires,
   fallbackRewriteFlags,
+  keyOf as configKey,
   migrateNextConfig,
   paramHeaderKeyFlags,
   pluginServedRoutesGap,
@@ -49,6 +50,10 @@ import type {
 } from "@codemod-models/next-16";
 import { createFile, deleteFile, files } from "codemod/files";
 import type { AppCode } from "./app-code.ts";
+import {
+  CONVENTION_ICON_BUILD, CONVENTION_ICON_FALLBACK, CONVENTION_ICON_MODULE, CONVENTION_ICON_PLUGIN,
+  type ConventionIcon,
+} from "./convention-icons.ts";
 import { MODULE_MAP, standInAliases } from "./stand-ins.ts";
 import { dependencies } from "codemod/deps";
 import { outputIgnores } from "./ignore-files.ts";
@@ -293,6 +298,7 @@ export function buildSetup(
   confirmServerOutput = false,
   mimeProfile?: PublicMimeProfile,
   preloadFontLayout?: string | null,
+  conventionIcons: readonly ConventionIcon[] = [],
 ): Written & BuildSetup {
   const { instrumentationFile } = inventory;
   if (instrumentationFile && /\.tsx?$/.test(instrumentationFile)) {
@@ -340,6 +346,7 @@ export function buildSetup(
       throw new Error(
         `${config.file}: no object at ${config.start}..${config.end}; pass the Next.js model's getNextConfig(app)`,
       );
+    const configPaths = { file: config.file, appDir: app.dir, aliases: tsconfigPaths };
     const migrated = migrateNextConfig(
       configRoot,
       object,
@@ -348,12 +355,19 @@ export function buildSetup(
       `./${STAND_INS_DIR}/next/request`,
       true,
       app.inheritedConfigFile ? { from: config.file, to: at("app.config.ts") } : undefined,
-      fumadocsVite, config.file, confirmServerOutput, code.styledJsx?.options,
+      fumadocsVite, config.file, confirmServerOutput, code.styledJsx?.options, configPaths,
     );
     facts = migrated.facts;
-    const computedTargets: { file: string; line: number; why: string }[] = [];
+    // A visible literal may be overridden by a spread or a later mutation.
+    if (config.unknownOptions.length) facts.compression = "unknown";
+    const computedTargets: { file: string; line: number; why: string }[] = [...(facts.computedTargets ?? [])];
     const allowedOrigins = allowedOriginsFlag(configRoot, config.file, (path) => (files.exists(path) ? files.read(path) : null), computedTargets);
     computedTargets.push(...fallbackRewriteFlags(configRoot, config.file), ...serverPhaseFlags(configRoot, config.file), ...paramHeaderKeyFlags(configRoot, config.file));
+    const redirects = object.children().find(member => configKey(member) === "redirects");
+    if (redirects) computedTargets.push({
+      file: config.file, line: redirects.range().start.line + 1,
+      why: "Links to redirects without a page load a new document. The browser can carry a #fragment through a redirect where a Next.js client transition drops it. Check scroll targets and link directly to the final page if the fragment matters.",
+    });
     facts.computedTargets = computedTargets;
     facts.commonJsOnly = commonJsOnlyUses(configRoot);
     facts.esmOnlyRequires = esmOnlyRequires(migrated.appConfig, app.dir);
@@ -370,6 +384,7 @@ export function buildSetup(
       changes.push(createFile(path, migrateNextConfig(
         configRoot, object, config.members, [...config.wrappers], `./${STAND_INS_DIR}/next/request`, false,
         app.inheritedConfigFile ? { from: config.file, to: path } : undefined,
+        undefined, facts.configSpreads ? config.file : undefined, undefined, undefined, configPaths,
       ).appConfig));
       written.push(path);
     }
@@ -404,12 +419,26 @@ export function buildSetup(
       ?.declaration("@lingui/core", { kinds: "prod" }),
   );
   const viteConfig = at(inventory.esModules ? "vite.config.ts" : "vite.config.mts");
+  if (conventionIcons.length) {
+    for (const [module, text] of [
+      [CONVENTION_ICON_BUILD, CONVENTION_ICON_PLUGIN],
+      [CONVENTION_ICON_MODULE, CONVENTION_ICON_FALLBACK],
+    ] as const) {
+      const path = at(`${STAND_INS_DIR}/${module}.ts`);
+      if (files.exists(path))
+        throw new Error(`${path} already exists; move it before migrating the app`);
+      changes.push(createFile(path, text));
+      written.push(path);
+    }
+  }
   facts = {
     ...facts,
     lingui:
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
+    ...(code.staticImages ? { staticImages: true } : {}),
+    ...(conventionIcons.length ? { conventionIconSizes: true } : {}),
     ...(code.styledJsx?.options ? { styledJsx: code.styledJsx.options } : {}),
     ...(code.styledJsx?.runtime ? { styledJsxRuntime: true } : {}),
     webVitals: inventory.webVitals ?? false,
@@ -474,6 +503,7 @@ export function buildSetup(
         serverFileAssetPackages: inventory.serverFileAssetPackages,
         nextPeers: inventory.packagesImportingNext,
         clientReferenceFiles: code.clientReferenceFiles,
+        conventionIcons: conventionIcons.map(icon => ({ ...icon, file: fromConfig(icon.file).replace(/^\.\//, "") })),
         runtimeConfig,
         rscRequestEntry,
       }),
@@ -530,6 +560,10 @@ export function buildSetup(
     inlinedFiles: assets.inlined.map((r) => `${r.module}: ${r.file}`),
     flagged: [
       ...sharedActionFlags(inventory.proxyFile ? files.read(at(inventory.proxyFile)) : null, actionPages),
+      ...(proxyFile ? (boundary?.rewriteLines ?? []).map(line => ({
+        file: at(proxyFile), line,
+        why: "Check this proxy rewrite in the browser: a direct public mount stripped from a page URL can hydrate under the original address. A changed query, a chain of rewrites, a different path or entering a mount by client navigation from outside it can still show a 404 after the server rendered the page. Test reload and navigation; add a matching public route for other mappings.",
+      })) : []),
       ...(boundary?.flag ? [boundary.flag] : []),
       ...assets.flagged,
       ...assets.runtimeFlags,
@@ -538,7 +572,7 @@ export function buildSetup(
         ? [{ ...facts.conditionalExport, why: "only the server branch of conditional output was migrated; the generated Vite config refuses to build when output selects static export" }]
         : []),
       ...(config && facts.staticExportLine !== undefined
-        ? [{ file: config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
+        ? [{ file: facts.staticExportFile ?? config.file, line: facts.staticExportLine, why: STATIC_EXPORT_GAP }]
         : []),
       ...(config && facts.unreadableServerActions
         ? [{ file: config.file, line: facts.unreadableServerActions.line, why: facts.unreadableServerActions.why }]
@@ -566,8 +600,11 @@ export function buildSetup(
         ? [{ file: config.file, line: facts.mdx.line, why: `@next/mdx's options aren't converted (${facts.mdx.why}); .mdx won't compile until vite.config.ts's commented @mdx-js/rollup stub is filled in` }]
         : []),
       // pageExtensions has a flag of its own (the run's inventory depends on it).
+      ...(facts.configSpreads?.flags ?? []),
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
+        .filter(({ line, why, option }) => option !== undefined || !facts.configSpreads?.handledLines.includes(line) ||
+          !/^(spread options are not evaluated|computed option keys are not evaluated)/.test(why))
         // A preserved option's own subexpressions still run; keep diagnostics for opaque top-level members
         // and for options that inventory, config proofs or the build also need to inspect statically.
         .filter(({ option, dataOnly }) => !dataOnly || option === undefined || !EVALUATED_OPTIONS.has(option))

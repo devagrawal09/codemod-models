@@ -29,7 +29,7 @@ test("an existing CommonJS ts-jest transform collects migrated cache and instrum
   preset: "ts-jest",
   testEnvironment: "jsdom",
   roots: ["<rootDir>/__tests__"],
-  moduleNameMapper: { "^@/(.*)$": "<rootDir>/src/$1" },
+  moduleNameMapper: { "^.+\\\\.png$": "<rootDir>/asset.cjs", "^@/(.*)$": "<rootDir>/src/$1" },
   transformIgnorePatterns: ["/node_modules/", "/skip-vendor/"],
   transform: { "^.+\\\\.[jt]sx?$": ["ts-jest", { tsconfig: "tsconfig.test.json" }] },
 };\nexport default config;\n`,
@@ -37,6 +37,16 @@ test("an existing CommonJS ts-jest transform collects migrated cache and instrum
       "tsconfig.test.json": JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { allowJs: true, types: ["jest", "node"] } }),
       "src/app/layout.tsx": LAYOUT,
       "src/app/page.tsx": PAGE,
+      "src/badge.png": "owned by the test mapper, never decoded",
+      "asset.cjs": `module.exports = { width: 37, src: "from-authored-mapper" };`,
+      "src/badge.ts": `import badge from './badge.png'; export const icon = badge;`,
+      "next-env.d.ts": `/// <reference types="next/image-types/global" />`,
+      "__tests__/asset.test.ts": `import { icon } from "@/badge";
+import badge from "../src/badge.png";
+test("the existing mapper owns imports from tests and application code", () => {
+  expect(icon).toEqual({ width: 37, src: "from-authored-mapper" });
+  expect(badge).toBe(icon);
+});`,
       "src/controller.ts": `import { NextRequest, NextResponse } from "next/server";\nimport { revalidatePath } from "next/cache";\nexport const invalidate = revalidatePath;\nexport function getDirectory(request: NextRequest) { const dir = request.nextUrl.searchParams.get("path"); return NextResponse.json({ dir }, { status: dir ? 200 : 400 }); }`,
       "src/instrumentation.ts": `export async function register() { return "registered"; }`,
       "src/owned.js": `export const appMarker = "app-module";`,

@@ -290,7 +290,7 @@ test("next/web-vitals goes to a stand-in on the web-vitals package, which the ap
 });
 
 test("the build derives which pages include each server action (vite.config's plugin and its Nitro plugin), and a shared action is flagged when proxy.ts answers by path", async () => {
-  // an action runs only for a page that includes it, as Next.js's action manifest
+  // An action runs only for a page that includes it, as Next.js's action manifest
   // says; the migration's own map went stale as soon as a page was added, so the build makes it.
   const files = {
     "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } }),
@@ -625,7 +625,7 @@ test("Start's client entry is Start's default hydrateRoot, without the console e
   assert.match(client, /if \(isRedirect\(error\) \|\| isNotFound\(error\)\) return;\n {8}console\.error\(error, errorInfo\.componentStack \?\? ""\);/);
 });
 
-// the index route at a catch-all's parent URL gets the layouts on the way to that URL; when they
+// The index route at a catch-all's parent URL gets the layouts on the way to that URL; when they
 // aren't exactly the page's (a guard in a group around the page, or a layout around the URL only), it isn't written.
 test("a catch-all's parent URL whose page has other layouts than the URL isn't given a route, and is flagged", async () => {
   const base = {
@@ -652,7 +652,7 @@ test("a catch-all's parent URL whose page has other layouts than the URL isn't g
   }
 });
 
-// the raised per-directory limit is flagged, and capped so it stays within the 5,000-file total.
+// The raised per-directory limit is flagged, and capped so it stays within the 5,000-file total.
 test("a read directory over 256 files raises the runtime-file limit, flagged; past 2,500 files it stays 256 and the flag says the build stops", async () => {
   const page = `import { readFile } from "node:fs/promises";\nimport { join } from "node:path";\nexport default async function Post({ params }: { params: Promise<{ slug: string }> }) {\n  return <pre>{await readFile(join(process.cwd(), "content", \`\${(await params).slug}.md\`), "utf8")}</pre>;\n}\n`;
   const app = (count: number) => {
@@ -675,34 +675,109 @@ test("vite.config loads the .env files before next.config's imports run", async 
   assert.match(out["vite.config.ts"]!, /^\/\/ Written by[^\n]*\n\/\/[^\n]*\nimport "\.\/src\/start\/load-env";\n/);
 });
 
-test("known options in a local config spread are kept while an imported spread is flagged", async () => {
+async function migrateSpreadConfig(files: Record<string, string>) {
+  const run = await runFixture(fixtureApp(files));
+  assert.equal(run.status, "succeeded", run.steps.find(step => step.error)?.error ?? run.error);
+  const config = run.changes["app.config.ts"];
+  assert.ok(config);
+  const { flagged } = run.output as Awaited<ReturnType<typeof outputOf>>;
+  return { config, flagged, changes: run.changes };
+}
+
+const configModule = (text: string) => `data:text/javascript,${encodeURIComponent(text)}`;
+
+async function evaluateSpreadConfig(config: string, platform?: string): Promise<{
+  basePath?: string; trailingSlash?: boolean; reactStrictMode?: boolean;
+  redirects?: () => Promise<unknown>; headers?: () => Promise<unknown>;
+}> {
+  const js = stripTypeScriptTypes(config);
+  // Link the fixture's real module, not a substitute for the projected options.
+  return (await import(configModule(platform === undefined ? js : js.replace(
+    /(["'])\.\/platform\.mjs\1/g, JSON.stringify(configModule(platform)),
+  )))).default;
+}
+
+test("readable local and imported config spreads keep their members in last-write order", async () => {
   const app = {
     "next.config.mjs": `import platform from "./platform.mjs";
-const site = { basePath: "/docs", async redirects() { return []; } };
+const site = { basePath: "/docs", trailingSlash: false, async redirects() { return []; } };
 export default { ...site, ...platform, basePath: "/latest" };
 `,
     "platform.mjs": `export default { trailingSlash: true };\n`,
   };
-  const out = await migrate(app);
-  assert.match(out["app.config.ts"]!, /basePath: "\/latest"/);
-  assert.match(out["app.config.ts"]!, /async redirects\(\)/);
-  assert.doesNotMatch(out["app.config.ts"]!, /\.\.\.platform/);
-  const result = await outputOf(app);
-  assert.ok(result.flagged.some(flag => flag.file === "next.config.mjs" && flag.why.includes("...platform")));
-  assert.ok(!result.flagged.some(flag => flag.why.includes("...site")));
+  const { config, flagged } = await migrateSpreadConfig(app);
+  assert.match(config, /basePath: "\/latest"/);
+  assert.match(config, /async redirects\(\)/);
+  assert.doesNotMatch(config, /\.\.\.platform/);
+  assert.deepEqual(flagged.filter(flag => /\.\.\.(?:platform|site)\b/.test(flag.why)), []);
+  const value = await evaluateSpreadConfig(config, app["platform.mjs"]);
+  assert.deepEqual({ ...value, redirects: await value.redirects!() }, {
+    basePath: "/latest", trailingSlash: true, redirects: [],
+  });
 });
 
-test("an opaque Next config spread warns about only the written options it could override", async () => {
+test("a readable imported config replaces an earlier key but yields to an explicit later key", async () => {
   const app = {
     "next.config.mjs": `import platform from "./platform.mjs";
 const local = { basePath: "/a", reactStrictMode: false };
 export default { ...local, ...platform, reactStrictMode: true };`,
     "platform.mjs": `export default { basePath: "/b", reactStrictMode: false };`,
   };
-  const { flagged } = await outputOf(app);
-  const spread = flagged.find(flag => flag.why.includes("...platform"));
-  assert.ok(spread && /could override.*basePath/.test(spread.why));
-  assert.doesNotMatch(spread.why, /reactStrictMode/);
+  const { config, flagged } = await migrateSpreadConfig(app);
+  assert.doesNotMatch(config, /\.\.\.platform/);
+  assert.deepEqual(flagged.filter(flag => /\.\.\.(?:platform|local)\b/.test(flag.why)), []);
+  assert.deepEqual(await evaluateSpreadConfig(config, app["platform.mjs"]), {
+    basePath: "/b", reactStrictMode: true,
+  });
+});
+
+test("an unread imported config keeps visible fallbacks and warns about security headers and login redirects", async () => {
+  const privacyMarker = "fixture-private-header-value";
+  const headers = [{ source: "/account", headers: [{ key: "Cache-Control", value: "private, no-store" }] }];
+  const { config, flagged, changes } = await migrateSpreadConfig({
+    "next.config.mjs": `import platform from "./platform.mjs";
+const site = { basePath: "/docs", async redirects() { return []; }, async headers() { return ${JSON.stringify(headers)}; } };
+export default { ...site, ...platform, basePath: "/latest" };`,
+    "platform.mjs": `const load = value => ({ headers: async () => [{ source: "/account", headers: [{ key: "X-Test", value }] }] });
+export default load("${privacyMarker}");`,
+  });
+  assert.match(config, /settings below may have been replaced/);
+  assert.doesNotMatch(config, /\.\.\.platform|["']\.\/platform\.mjs["']/);
+  const value = await evaluateSpreadConfig(config);
+  assert.deepEqual({ ...value, redirects: await value.redirects!(), headers: await value.headers!() }, {
+    basePath: "/latest", redirects: [], headers,
+  });
+
+  assert.deepEqual(flagged.filter(flag => flag.why.includes("...site")), []);
+  const spread = flagged.find(flag => flag.file === "next.config.mjs" && flag.why.startsWith("Unread next.config spread (...platform):"));
+  assert.ok(spread);
+  assert.equal(spread.line, 3);
+  assert.match(spread.why, /The visible headers, redirects values are unproven\./);
+  assert.match(spread.why, /Security headers may be missing or wrong\. Login redirects may be missing or wrong\./);
+  assert.match(spread.why, /compare headers, redirects, rewrites and basePath in \.next\/routes-manifest\.json with app\.config\.ts/);
+  const json = changes["src/start/report.json"]!;
+  assert.match(json, /Compare security and privacy headers on errors/);
+  for (const text of [JSON.stringify(flagged), json, changes["src/start/REPORT.md"]!]) {
+    assert.match(text, /Security headers may be missing or wrong\. Login redirects may be missing or wrong\./);
+    assert.doesNotMatch(text, new RegExp(privacyMarker), "an unread config's values must not leak into diagnostics");
+  }
+});
+
+test("an unread Next config spread with known possible keys warns about only the options it could override", async () => {
+  const { config, flagged } = await migrateSpreadConfig({
+    "next.config.mjs": `const local = { basePath: "/a", reactStrictMode: false };
+const platform = process.env.PLATFORM
+  ? { basePath: "/b", reactStrictMode: false }
+  : { basePath: "/c", reactStrictMode: false };
+export default { ...local, ...platform, reactStrictMode: true };`,
+  });
+  assert.doesNotMatch(config, /\.\.\.platform|process\.env\.PLATFORM/);
+  assert.deepEqual(await evaluateSpreadConfig(config), { basePath: "/a", reactStrictMode: true });
+  const spread = flagged.find(flag => flag.file === "next.config.mjs" && flag.why.startsWith("Unread next.config spread (...platform):"));
+  assert.ok(spread);
+  assert.equal(spread.line, 5);
+  assert.match(spread.why, /not evaluated; it may set or replace basePath\. The visible basePath values are unproven\./);
+  assert.doesNotMatch(spread.why, /reactStrictMode|Security headers|Login redirects/);
 });
 
 test("literal, conditional and opaque static exports stop before dropping generated routes", async () => {
@@ -975,7 +1050,7 @@ export default config;
 });
 
 test("app.config pruning reads the syntax tree: a regex with /* in it isn't a comment, and an initializer that may have side effects stays", async () => {
-  // the text scanner took /* in the regex for a block comment, dropped
+  // The text scanner took /* in the regex for a block comment, dropped
   // both consts, and left redirects() reading rule.
   const out = await migrate({
     "next.config.ts": `const marker = "/kept";
@@ -1015,7 +1090,7 @@ export default { reactStrictMode: true, turbopack: { root: monorepoRoot } };
 });
 
 test("app.config pruning keeps an unused read that may run a getter, so loading the config runs what next.config ran", async () => {
-  // a property read counted as pure, so a getter Next.js ran when it loaded the
+  // A property read counted as pure, so a getter Next.js ran when it loaded the
   // config didn't run after migration.
   const { mkdtempSync, writeFileSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
@@ -1057,7 +1132,7 @@ const installedNextMdx = {
 };
 
 test("@next/mdx options that use next.config's own bindings carry them into vite.config, and a page.mdx it compiles isn't flagged", async () => {
-  // a local plugin function, a local options object and an imported extension came
+  // A local plugin function, a local options object and an imported extension came
   // out as undefined names in vite.config.ts, unflagged; the routed page.mdx got the unknown-compiler flag.
   const ts = (await import("typescript")).default;
   const unknownNames = (text: string) => {
@@ -1550,7 +1625,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   assert.match(out["app/layout.tsx"]!, /export async function nextToStartDocumentAttributes\(\{ children \}: \{ children: React\.ReactNode \}\) \{\n\n? {2}return \{ html: \{ "lang": \(await getLocale\(\)\) \}, body: \{  \} \};\n\}/);
 });
 
-// copying every expression statement ran setRequestLocale(), await track() or console.log twice per request.
+// Copying every expression statement ran setRequestLocale(), await track() or console.log twice per request.
 test("the document attributes function copies only the declarations the attributes read; an effect before them makes it flagged instead", async () => {
   const layout = (body: string) => `import { getLocale, setRequestLocale, track } from "../locale";
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -2189,8 +2264,8 @@ export default async function P({ params }) { return <p>{(await params).slug}</p
   const one = out["src/routes/one/$slug/index.tsx"] ?? "";
   assert.match(one, /Page\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "page"\)\)/);
   assert.match(one, /ReturnType<typeof generateMetadata>\)\(\{ params: syncable\(nextParams\(data\.params, data\.path, \[\["slug","param",1\]\], "metadata"\)\)/);
-  assert.match(one, /loader: \(\{ params, location, deps \}\) => loadPage\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname,/);
-  assert.match(one, /staticData: \{ nextToStartPage: true, nextToStartParams: \[\["slug","param",1\]\] \}/);
+  assert.match(one, /loader: \(\{ params, location, deps, context \}\) => loadPage\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname,/);
+  assert.match(one, /staticData: \{ nextToStartPage: true, nextToStartParams: \[\["slug","param",1\]\], nextToStartSegments: \["one",\["slug"\]\] \}/);
   assert.match(out["src/routes/one/$slug/route.tsx"] ?? "", /loader: \(\{ params, location \}\) => loadLayout\(\{ data: \{ params: params as Record<string, string>, path: location\.pathname \} \}\)/);
   // A route group isn't a URL segment: the splat is the second one.
   assert.match(out["src/routes/(g)/many/$.tsx"] ?? "", /nextParams\(data\.params, data\.path, \[\["parts","splat",1\]\], "page"\)/);
@@ -2270,4 +2345,46 @@ export default function Missing() { return <h1>Missing</h1>; }`;
   }
   const opaque = (await migrate({ ...files, "app/not-found.tsx": boundary.replace('{ title: "Unavailable" }', '{ ...unknown }') }))["src/routes/__root.tsx"]!;
   assert.doesNotMatch(opaque, /const title = "Unavailable"/);
+});
+
+test("document attributes after Next's request boundary keep the request read, not arbitrary effects", async () => {
+  const layout = (guard: string, parameter = "") => `import { connection as connected } from 'next/server';
+import { headers } from 'next/headers';
+export default async function Layout({ children }: { children: React.ReactNode }${parameter}) {
+  ${guard}
+  const locale = (await headers()).get('x-language') === 'fr' ? 'fr' : 'en';
+  return <html lang={locale}><body>{children}</body></html>;
+}`;
+  const positive = await migrate({ "app/layout.tsx": layout("await connected();") });
+  const text = positive["app/layout.tsx"]!;
+  assert.match(text, /function nextToStartDocumentAttributes[^]*const locale = \(await headers\(\)\)/);
+  assert.equal(text.match(/await connected\(\)/g)?.length, 1);
+  for (const source of [layout("await connected();", ", connected = async () => {}"), layout("await connected(); console.log('before');"), layout("await connected(console.log('before'));")]) {
+    const { flagged } = await outputOf({ "app/layout.tsx": source });
+    assert.ok(flagged.some(flag => flag.why.includes("can't be left out or run twice safely")));
+  }
+});
+
+test("a local initializer sampling an action result gets a replay check, not a state rewrite", async () => {
+  const source = `"use client";
+import { useActionState as useResult, useState as useLocal } from 'react';
+import { reserve } from './reserve';
+export function Reservation() {
+  const [reply, post] = useResult(reserve, null);
+  const [label] = useLocal<string>(reply?.label ?? 'Open');
+  const [draft] = useLocal('reply');
+  return <form action={post}><button>{label}</button><span>{draft}</span></form>;
+}
+export function Other({ reply }: { reply: string }) { return useLocal(reply)[0]; }
+export function Live() {
+  const [reply, post] = useResult(reserve, null);
+  return <form action={post}>{reply?.label}</form>;
+}`;
+  const run = await runFixture(fixtureApp({ "app/reservation.tsx": source,
+    "app/reserve.ts": `"use server"; export async function reserve() { return { label: 'Held' }; }` }));
+  assert.equal(run.status, "succeeded", run.error);
+  const { flagged } = run.output as { flagged: { file: string; line: number; why: string }[] };
+  assert.deepEqual(flagged.filter(f => f.file === "app/reservation.tsx" && f.why.includes("useActionState")).map(f => f.line), [6]);
+  assert.match(run.changes["src/start/report.json"]!, /form-replay-state/);
+  assert.equal(run.changes["app/reservation.tsx"] ?? source, source);
 });

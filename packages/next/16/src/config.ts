@@ -5,7 +5,7 @@ import { files } from "codemod/files";
 import { dataflow, symbols } from "codemod/semantic";
 import { intlPluginProof, type IntlPluginProof } from "@codemod-models/next-intl-4/invocation";
 import { dataExpression, type DataKind } from "@codemod-models/ecmascript-2025/data-expression";
-import { appOf, type NextOptions } from "./project.ts";
+import { appOf, supportedNextConfig, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
 import { accessedProperty, bindingNodes, fileOf, findExports, identifierName, isFunction, languageOf, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
 
@@ -31,6 +31,17 @@ export interface ConfigOption {
   key: string;
   /** The value when it is a literal; undefined otherwise. */
   value: unknown;
+}
+
+/** Next 16 defaults to gzip on its production Node server. Never evaluate
+ * a config expression or assume that a wrapper leaves this option alone. */
+export function nextCompression(member: SgNode | undefined, wrapped: boolean): "default" | "enabled" | "disabled" | "unknown" {
+  if (wrapped) return "unknown";
+  if (!member) return "default";
+  const value = member.field("value");
+  if (value?.is("true")) return "enabled";
+  if (value?.is("false")) return "disabled";
+  return "unknown";
 }
 
 /** The value `node` stands for: looks through identifiers bound at the top level, wrappers, `as`/`satisfies`. */
@@ -508,7 +519,7 @@ export function configPluginProof(root: SgNode, dir: string, config: NextConfig)
 const inheritedEnvironmentNames = new Set(Object.getOwnPropertyNames(Object.prototype));
 
 function environmentKey(node: SgNode | null): string | null {
-  while (node?.kind() === "parenthesized_expression") node = named(node)[0] ?? null;
+  node = unparenthesized(node);
   if (node?.kind() !== "member_expression") return null;
   const object = node.field("object");
   const property = node.field("property");
@@ -516,6 +527,71 @@ function environmentKey(node: SgNode | null): string | null {
       object.field("object")?.text() !== "process" || object.field("property")?.text() !== "env" ||
       property?.kind() !== "property_identifier" || !/^[A-Za-z_$][\w$]*$/.test(property.text())) return null;
   return inheritedEnvironmentNames.has(property.text()) ? null : property.text();
+}
+
+function unparenthesized(node: SgNode | null): SgNode | null {
+  while (node?.kind() === "parenthesized_expression") node = named(node)[0] ?? null;
+  return node;
+}
+
+function literalStrings(node: SgNode): boolean {
+  let value = unparenthesized(node);
+  if (value?.kind() === "as_expression" && value.children().at(-1)?.kind() === "const")
+    value = unparenthesized(named(value)[0] ?? null);
+  // The shared classifier also rules out holes. Checking each element keeps
+  // the receiver a fresh literal, not aliases, computed strings or spreads.
+  return value?.kind() === "array" && named(value).every(item => stringValue(item) !== null) &&
+    dataExpression(value, new Map()) === "strings";
+}
+
+function dotCall(node: SgNode, method: string): { receiver: SgNode; args: SgNode[] } | null {
+  if (node.kind() !== "call_expression" || named(node).length !== 2) return null;
+  const callee = node.field("function");
+  const args = node.field("arguments");
+  if (callee?.kind() !== "member_expression" || !args?.is("arguments") || named(callee).length !== 2 ||
+      [node, callee].some(part => part.children().some(child => ["?.", "optional_chain"].includes(String(child.kind())))))
+    return null;
+  const property = callee.field("property");
+  const receiver = callee.field("object");
+  return property?.kind() === "property_identifier" && property.text() === method && receiver
+    ? { receiver, args: named(args) } : null;
+}
+
+function mapsLiteralStrings(node: SgNode, literals: ReadonlySet<string>, scope: ReadonlySet<string>): boolean {
+  const map = dotCall(node, "map");
+  if (!map || map.receiver.kind() !== "identifier" || !literals.has(map.receiver.text()) || map.args.length !== 1)
+    return false;
+  const arrow = map.args[0]!;
+  if (arrow.kind() !== "arrow_function" || arrow.children().some(child => child.kind() === "async")) return false;
+  const params = arrow.field("parameters");
+  const parameter = arrow.field("parameter");
+  const all = params ? named(params) : parameter ? [parameter] : [];
+  if (all.length !== 1) return false;
+  const param = all[0]!;
+  const pattern = param.field("pattern");
+  const binding = param.kind() === "required_parameter" && pattern &&
+    named(param).every(child => child.equals(pattern) || child.kind() === "type_annotation") ? pattern : param;
+  if (binding?.kind() !== "identifier" || scope.has(binding.text())) return false;
+  const object = unparenthesized(arrow.field("body"));
+  return object?.kind() === "object" && named(object).every(member => {
+    const key = propertyName(member.field("key"));
+    const value = member.field("value");
+    if (member.kind() !== "pair" || key === null || key === "__proto__" || !value) return false;
+    if (value.kind() === "true" || value.kind() === "false") return true;
+    return value.kind() === "template_string" && named(value).every(part => {
+      if (part.kind() !== "template_substitution") return true;
+      const [expression, ...rest] = named(part);
+      return !rest.length && expression?.kind() === "identifier" && expression.text() === binding.text();
+    });
+  });
+}
+
+function dateConstructor(node: SgNode): boolean {
+  if (node.kind() !== "new_expression") return false;
+  const constructor = node.field("constructor");
+  const args = node.field("arguments");
+  return constructor?.kind() === "identifier" && constructor.text() === "Date" &&
+    named(node).length === 2 && !!args?.is("arguments") && named(args).length === 0;
 }
 
 export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]), requireProof?: ConfigRequire | null, readWrappers = false, intl?: IntlPluginProof | null): SgNode | null {
@@ -526,6 +602,13 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
   if (scopeProblem) return scopeProblem.node;
   type Scope = Set<string>;
   const dataBindings = new Map<string, DataKind>();
+  const literalArrays = new Set<string>();
+  const mappedArrays = new Set<string>();
+  // This subset is for plain Next configs, never a wrapper or a general
+  // expression evaluator. It proves non-interference, not evaluated values.
+  const file = fileOf(root);
+  const config = supportedNextConfig(file) ? readConfig(root, file) : null;
+  const plainConfig = config?.shape === "object" && !config.wrappers.length ? config.node : null;
   // A binding anywhere in this file can shadow an ambient name, even before its
   // declaration or inside a callable. Only use the new builtin interpretations
   // when every occurrence is the exact ambient use this proof understands.
@@ -540,6 +623,21 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     return args?.kind() === "arguments" && named(args).length === 1 && call?.kind() === "call_expression" &&
       callee?.kind() === "member_expression" && accessedProperty(callee) === "filter";
   });
+  const ambientDate = plainConfig && references.filter(node => identifierName(node) === "Date").every(node => {
+    const parent = node.parent();
+    return !!parent && dateConstructor(parent) && Boolean(parent.field("constructor")?.equals(node));
+  });
+  const envTimestamp = (node: SgNode): boolean => {
+    if (!ambientDate) return false;
+    const call = dotCall(node, "toISOString");
+    if (!call || call.args.length || !dateConstructor(call.receiver)) return false;
+    const pair = node.parent();
+    const env = pair?.parent();
+    const option = env?.parent();
+    return pair?.kind() === "pair" && !!pair.field("value")?.equals(node) && env?.kind() === "object" &&
+      option?.kind() === "pair" && !!option.field("value")?.equals(env) && propertyName(option.field("key")) === "env" &&
+      !!plainConfig && !!option.parent()?.equals(plainConfig);
+  };
   let problem: SgNode | null = null;
   const fail = (node: SgNode) => { problem ??= node; return false; };
   const bind = (scope: Scope, name: SgNode | null) => {
@@ -553,12 +651,15 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     return named(node).every(decl => {
       const value = decl.field("value");
       const name = decl.field("name");
+      const mapped = !!plainConfig && !!value && mapsLiteralStrings(value, literalArrays, scope);
       const ok = decl.kind() === "variable_declarator" && !!value &&
-        ((name && requireProof?.binding.equals(name)) || expression(value, scope)) &&
+        ((name && requireProof?.binding.equals(name)) || mapped || expression(value, scope)) &&
         bind(scope, name) || fail(decl);
       if (ok && value && name) {
         const kind = dataExpression(value, dataBindings, ambientProcess && !scope.has("process") ? environmentKey : null, ambientBoolean && !scope.has("Boolean"));
         if (kind) dataBindings.set(name.text(), kind);
+        if (plainConfig && literalStrings(value)) literalArrays.add(name.text());
+        if (mapped) mappedArrays.add(name.text());
       }
       return ok;
     });
@@ -588,9 +689,12 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     const stmt = statements[0]!;
     if (statements.length !== 1 || stmt.kind() !== "return_statement") return fail(stmt);
     const [value] = named(stmt);
-    return !value || expression(value, outer);
+    const methodArray = node.kind() === "method_definition" && !!plainConfig &&
+      !!node.parent()?.equals(plainConfig) && unparenthesized(value ?? null)?.kind() === "array" &&
+      !node.children().some(child => child.kind() === "*");
+    return !value || expression(value, outer, methodArray);
   };
-  const expression = (node: SgNode, scope: Scope): boolean => {
+  const expression = (node: SgNode, scope: Scope, methodArray = false): boolean => {
     if (jsonRead(node)) return true;
     if (dataExpression(node, dataBindings, ambientProcess && !scope.has("process") ? environmentKey : null, ambientBoolean && !scope.has("Boolean")) !== null) return true;
     switch (node.kind()) {
@@ -602,6 +706,7 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
           expression(yes, scope) && expression(no, scope) || fail(node);
       }
       case "call_expression": {
+        if (envTimestamp(node)) return true;
         const name = identifierName(node.field("function"));
         const args = node.field("arguments");
         const value = args && named(args).find(arg => arg.kind() !== "comment");
@@ -611,8 +716,12 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
           !!value && expression(value, scope) || fail(node);
       }
       case "identifier":
-      case "shorthand_property_identifier":
-        return scope.has(identifierName(node)!) || identifierName(node) === "undefined" || fail(node);
+      case "shorthand_property_identifier": {
+        const name = identifierName(node);
+        // Mapped data is only consumed by the array-spread case below. Do
+        // not let the general binding rule admit aliases or object spreads.
+        return name !== null && !mappedArrays.has(name) && (scope.has(name) || name === "undefined") || fail(node);
+      }
       case "undefined":
       case "null":
       case "true":
@@ -633,17 +742,23 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
       case "satisfies_expression":
       case "type_assertion": {
         const child = node.kind() === "type_assertion" ? named(node).at(-1) : named(node)[0];
-        return !!child && expression(child, scope) || fail(node);
+        return !!child && expression(child, scope, methodArray && node.kind() === "parenthesized_expression") || fail(node);
       }
       case "array":
-        return named(node).every(item => expression(item, scope));
+        return named(node).every(item => {
+          if (methodArray && item.kind() === "spread_element") {
+            const [value, ...rest] = named(item);
+            if (!rest.length && value?.kind() === "identifier" && mappedArrays.has(value.text())) return true;
+          }
+          return expression(item, scope, methodArray);
+        });
       case "object":
         return named(node).every(member => {
           if (member.kind() === "spread_element" || member.kind() === "pair") {
             const key = member.field("key");
             if (key && (propertyName(key) === null || propertyName(key) === "__proto__")) return fail(key);
             const value = member.kind() === "pair" ? member.field("value") : named(member)[0];
-            return !!value && expression(value, scope) || fail(member);
+            return !!value && expression(value, scope, methodArray && member.kind() === "pair") || fail(member);
           }
           if (member.kind() === "method_definition") {
             if (member.children().some(child => child.kind() === "get" || child.kind() === "set")) return fail(member);

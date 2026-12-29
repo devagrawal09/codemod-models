@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { get } from "node:http";
+import { lookup } from "node:dns/promises";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { installFixture } from "./fixture-installs.mjs";
+import { withQuietProbe } from "./quiet-probe.mjs";
 
 const workflow = fileURLToPath(new URL("../../", import.meta.url));
 const cli = process.env.CODEMOD_CLI ?? fileURLToPath(new URL("../../../../node_modules/.bin/codemod", import.meta.url));
@@ -20,7 +23,7 @@ export function run(cwd, bin, args) {
 }
 
 export function buildNext(dir) {
-  run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
+  installFixture(dir);
   run(dir, process.execPath, ["node_modules/next/dist/bin/next", "build", "--webpack"]);
 }
 
@@ -75,15 +78,24 @@ export function buildMigrated(dir) {
 }
 
 /** Run every probe against the same production server, or opt into Vite dev. */
-export async function withBuiltServer(dir, { framework, ready = "/", readyTimeout, onServerLog, onServerOutput, cwd = dir, exactNextNetwork = false }, check) {
+export function withBuiltServer(dir, options, check) {
+  return withQuietProbe(() => probeServer(dir, options, check));
+}
+
+async function probeServer(dir, { framework, ready = "/", readyTimeout, onServerLog, onServerOutput, cwd = dir, exactNextNetwork = false, nextLocalhost = false }, check) {
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
   const { port } = socket.address();
   await new Promise((done) => socket.close(done));
-  const origin = `http://127.0.0.1:${port}`;
+  // Next normalizes 127.0.0.1 to localhost in NextURL, turning an
+  // otherwise internal middleware rewrite into another HTTP request.
+  const host = nextLocalhost && (framework === "next" || framework === "next-dev") ? "localhost" : "127.0.0.1";
+  const origin = `http://${host}:${port}`;
+  // Next binds to the first localhost address. Undici may instead pick IPv4.
+  const readyOrigin = host === "localhost" && (await lookup(host)).family === 6 ? `http://[::1]:${port}` : origin;
   const entry = framework === "next" || framework === "next-dev"
-    ? ["node_modules/next/dist/bin/next", framework === "next" ? "start" : "dev", "-H", "127.0.0.1", "-p", String(port)]
+    ? ["node_modules/next/dist/bin/next", framework === "next" ? "start" : "dev", "-H", host, "-p", String(port)]
     : framework === "dev" || framework === "preview"
       ? ["node_modules/vite/bin/vite.js", framework, "--host", "127.0.0.1", "--strictPort", "--port", String(port)]
       : [resolve(dir, ".output/server/index.mjs")];
@@ -101,14 +113,24 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
   const exited = once(server, "exit");
   // Everything the server prints, to tell that it (not another process on a reused port) is listening.
   let serverLog = "";
+  const missingTypes = new AbortController();
+  function record(text) {
+    serverLog += text;
+    // Next prints the missing-types warning before either installing the
+    // dependencies itself or stopping. Only the manual-install prompt is
+    // fatal; the opt-in stock controls exercise the automatic bootstrap.
+    if (framework === "next-dev" && /Please install typescript, @types\/react, and @types\/node by running:/.test(serverLog)) {
+      missingTypes.abort(new Error(`${framework} could not start: required TypeScript or @types packages are missing (see server log)`));
+    }
+  }
   server.stdout.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
-    serverLog += text;
+    record(text);
     onServerOutput?.(text);
   });
   server.stderr.setEncoding("utf8").on("data", (text) => {
     process.stderr.write(text);
-    serverLog += text;
+    record(text);
     onServerLog?.(text);
   });
   const alive = () => server.exitCode === null && server.signalCode === null;
@@ -120,6 +142,7 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
     let firstResponse;
     for (let tries = 0;;) {
       try {
+        missingTypes.signal.throwIfAborted();
         if (exactNextNetwork && !serverLog.split(/\r?\n/).some(line => line.trim().match(/^-\s+Network:\s+(\S+)$/)?.[1] === origin))
           throw new Error(`Next did not announce the exact loopback Network address ${origin}`);
         // Ready only once this process has announced this origin: a port freed for it can be taken by
@@ -127,12 +150,13 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
         // that process's, while this one failed to listen.
         if (!serverLog.includes(origin)) throw new Error(`${framework} (pid ${server.pid}) hasn't announced ${origin}`);
         if (!alive()) throw new Error(`${framework} (pid ${server.pid}) exited`);
-        const response = await fetch(`${origin}${ready}`, {
-          signal: AbortSignal.timeout(readyTimeout ?? (framework === "dev" || framework === "next-dev" ? 60000 : 1000)),
+        const response = await fetch(`${readyOrigin}${ready}`, {
+          signal: AbortSignal.any([missingTypes.signal, AbortSignal.timeout(readyTimeout ?? (framework === "dev" || framework === "next-dev" ? 60000 : 1000))]),
         });
         firstResponse = { status: response.status, headers: response.headers, body: await response.text() };
         break;
       } catch (e) {
+        missingTypes.signal.throwIfAborted();
         if (!alive()) throw e;
         if (isDev && !serverLog.includes(origin)) {
           if (Date.now() >= devAnnouncementDeadline) throw e;
@@ -158,7 +182,11 @@ export async function withBuiltServer(dir, { framework, ready = "/", readyTimeou
  * after it announces itself, on one keep-alive agent per boot (a few sockets each, so a shared machine's
  * ports aren't used up). Returns the counts and any answer whose body `leak` matches.
  */
-export async function bootRace(dir, { boots, paths, leak, cwd = dir }) {
+export function bootRace(dir, options) {
+  return withQuietProbe(() => probeBootRace(dir, options));
+}
+
+async function probeBootRace(dir, { boots, paths, leak, cwd = dir }) {
   const { Agent, request: send } = await import("node:http");
   const totals = { boots: 0, answered: 0, early: 0, leaks: [] };
   for (let boot = 0; boot < boots; boot++) {

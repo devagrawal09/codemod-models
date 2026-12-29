@@ -1,7 +1,7 @@
 // How the migration's own files (every stand-in, and the vite.config.ts, src/server.ts, src/router.tsx and
 // src/start files it generates) read process.env. Vite's define, the build's and vite dev's, replaces only
 // `process.env.X`: a read as `process.env["X"]`, a destructuring or an alias of process.env goes to the real
-// environment at runtime instead (a computed lookup caused Vite dev to lose its public
+// environment at runtime instead (that made vite dev lose its public
 // directory and the first dev call of a nested action). app.config.ts is the app's own next.config, not ours.
 // A key computed at runtime and listing the environment are fine: there's no name there for define to replace.
 import { test } from "node:test";

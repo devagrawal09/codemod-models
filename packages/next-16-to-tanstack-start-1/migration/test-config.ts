@@ -5,6 +5,8 @@ import { stringValue } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp, NextConfigObject } from "@codemod-models/next-16";
 import { STAND_INS_DIR, inApp, parseJsonc, specifierStrings } from "./shared.ts";
 import type { FromStep, Written } from "./shared.ts";
+import { ROUTE_PROPS_DECLARATION } from "./route-props.ts";
+import type { RoutePropsPlan } from "./route-props.ts";
 import { createFile, files } from "codemod/files";
 import { dependencies } from "codemod/deps";
 import { effectiveTsconfig, tsconfigRelative } from "../tsconfig-paths.ts";
@@ -12,7 +14,7 @@ import { standInAliases } from "./stand-ins.ts";
 import type { CommitChange } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import type { SgNode } from "codemod/ast-grep";
-import { replace } from "codemod/ast-edit";
+import { ensureImport, replace } from "codemod/ast-edit";
 import { keyOf, nextAliasLines } from "./config.ts";
 import {
   JEST_CONFIG_TYPES,
@@ -25,6 +27,7 @@ import {
   plainJestSetup,
 } from "../jest-setup.ts";
 import { plainJestPlan } from "../jest-plain-plan.ts";
+import { pathExists } from "./model-helpers.ts";
 
 // Vitest's default config search (Vitest 4): nearest directory first; prefer vitest.config to vite.config there.
 const TEST_CONFIG_EXTENSIONS = ["ts", "mts", "cts", "js", "mjs", "cjs"];
@@ -73,6 +76,36 @@ export function readAppTsconfig(app: NextApp) {
   return { file, ...effectiveTsconfig(file, read, path => read(path) !== undefined, read, virtualStore) };
 }
 
+/** Do not install a competing ambient declaration into a project that may still load Next's generator output. */
+export function routePropsConfigIssue(
+  app: NextApp,
+  effective: FromStep<ReturnType<typeof readAppTsconfig>>,
+  nextConfig?: FromStep<NextConfigObject> | null,
+): string | null {
+  const tsconfig = inApp(app, "tsconfig.json");
+  if (!effective || effective.file !== tsconfig) return "the migration did not find an editable tsconfig.json";
+  if (effective.unresolved.length) return "the active TypeScript config has unresolved extends";
+  if (nextConfig) {
+    const root = parse({ path: nextConfig.file, text: files.read(nextConfig.file) }).root();
+    for (const [key, value] of [["distDir", ".next"], ["tsconfigPath", "tsconfig.json"]] as const) {
+      const settings = root.findAll({ rule: { any: [
+        { kind: "pair", has: { field: "key", regex: `^["']?${key}["']?$` } },
+        { kind: "shorthand_property_identifier", regex: `^${key}$` },
+      ] } });
+      if (settings.some(setting => (stringValue(setting.field("value")) ?? "").replace(/^\.\/|\/$/g, "") !== value))
+        return `Next config has a non-default or dynamic ${key}; the migration cannot safely replace its generated type roots`;
+    }
+  }
+  const own = parseJsonc(files.read(tsconfig));
+  if (Array.isArray(own.references) && own.references.length &&
+    Array.isArray(own.files) && own.files.length === 0 && !effective.hasInclude)
+    return "tsconfig.json is a solution config; its referenced TypeScript projects need their own declaration roots";
+  if (effective.hasInclude && !Array.isArray(own.include) && [".next/types/routes.d.ts", ".next/dev/types/routes.d.ts"]
+    .some(path => pathExists(inApp(app, path))))
+    return "an inherited tsconfig include may still load an existing .next route declaration";
+  return null;
+}
+
 /**
  * tsconfig.json without Next.js's plugin and generated types, with the stand-ins as `paths`; and
  * an existing vitest config with the same next/* aliases as vite.config.ts, running the packages
@@ -86,12 +119,15 @@ export function typeAndTestSetup(
   nextConfig?: FromStep<NextConfigObject> | null,
   effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
   styledJsx?: { usesCompiler: boolean; options?: { useLightningcss: boolean } },
+  staticImages = false,
+  routeProps?: FromStep<RoutePropsPlan>,
+  typedLinks = false,
 ): Written & { flagged: Flag[]; jest: false | "next" | "plain" } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
   const changes: CommitChange[] = [];
   const written: string[] = [];
-  const flagged: Flag[] = [];
+  const flagged: Flag[] = [...(routeProps?.flagged ?? [])];
   const tsconfig = at("tsconfig.json");
   const tsOptions = effective?.options ?? {};
   const incompletePaths = effective?.unresolved ?? [];
@@ -108,10 +144,15 @@ export function typeAndTestSetup(
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(config, aliases, effective, Boolean(styledJsx?.options)), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases, effective, Boolean(styledJsx?.options), staticImages, Boolean(routeProps?.declaration), typedLinks), null, 2),
       ),
     );
     written.push(tsconfig);
+    if (routeProps?.declaration) {
+      const path = at(ROUTE_PROPS_DECLARATION);
+      changes.push(createFile(path, routeProps.declaration));
+      written.push(path);
+    }
   }
   const manifest = parseJsonc(files.read(at("package.json"))) as {
     scripts?: Record<string, string>;
@@ -123,23 +164,43 @@ export function typeAndTestSetup(
   const explicitSelection = testScripts.some(script => /\bvitest\b[^;&|]*?\s(?:--config|-c|--workspace|--root|-r)(?=[=\s"']|$)/.test(script));
   const declaresVitest = Boolean(manifest.dependencies?.vitest || manifest.devDependencies?.vitest);
   const vitestConfig = VITEST_CONFIGS.map(at).find(path => files.exists(path));
+  const vitestProjects = VITEST_PROJECT_LISTS.map(at).find(path => files.exists(path));
+  const reviewVitestImages = (file: string, reason: string) => flagged.push({
+    file, line: 1,
+    why: `Vitest static image compatibility was not added: ${reason}. In the active test config, resolve image imports without the migration's ?next-static-image marker before the authored aliases and mocks; add the generated next/* aliases if needed.`,
+  });
+  const editVitest = (file: string, text: string) => {
+    const aliasLines = nextAliasLines(aliases);
+    const inline = [...packagesImportingNext];
+    // Preserve the existing next/* alias migration even if the active test
+    // project or the plugin list cannot be proved safe for an image hook.
+    if (!staticImages || explicitSelection || vitestProjects) return migrateVitestConfig(text, aliasLines, inline);
+    const migrated = migrateVitestImageConfig(file, text, aliasLines, inline);
+    if ("unsupported" in migrated) {
+      reviewVitestImages(file, migrated.unsupported);
+      return migrateVitestConfig(text, aliasLines, inline);
+    }
+    return migrated.text;
+  };
+  if (staticImages && (explicitSelection || vitestProjects)) {
+    reviewVitestImages(explicitSelection ? at("package.json") : vitestProjects!,
+      explicitSelection ? "a Vitest script explicitly selects its config, root or workspace" : "an external Vitest workspace/project list is present");
+  }
   if (vitestConfig) {
     const text = files.read(vitestConfig);
-    const migrated = migrateVitestConfig(text, nextAliasLines(aliases), [
-      ...packagesImportingNext,
-    ]);
-    if (migrated === null)
+    const migrated = editVitest(vitestConfig, text);
+    if (migrated === null) {
       flagged.push({
         file: vitestConfig,
         why: "tests still resolve next/* to Next.js; add vite.config.ts's next/* aliases to this config",
       });
-    else {
+    } else {
       changes.push(
         replace(parse({ text, path: vitestConfig }).root(), migrated),
       );
       written.push(vitestConfig);
     }
-  } else if ((declaresVitest || testScripts.length) && !explicitSelection && !VITEST_PROJECT_LISTS.some(name => files.exists(at(name)))) {
+  } else if ((declaresVitest || testScripts.length) && !explicitSelection && !vitestProjects) {
     const prior = defaultVitestConfig(app.dir);
     if (prior) {
       flagged.push({
@@ -147,17 +208,18 @@ export function typeAndTestSetup(
         line: 1,
         why: `Vitest used ${prior}, the nearest config for this app; check the generated vite.config doesn't take precedence or change its options. Use a local vitest.config that extends the original with the generated next/* aliases, or explicitly select the original config in the test script`,
       });
+      if (staticImages) reviewVitestImages(prior, "Vitest falls back to an existing Vite or inherited config");
     } else if (declaresVitest) {
       // Without this file, Vitest falls back to our application config, which loads Start's and Nitro's plugins.
       const file = at("vitest.config.mts");
-      const config = migrateVitestConfig(
+      const config = editVitest(file,
         `import { defineConfig } from "vitest/config";\n\n// Keep Vitest on its defaults without loading the app's Vite plugins.\nexport default defineConfig({});\n`,
-        nextAliasLines(aliases), [...packagesImportingNext]);
+      );
       if (config !== null) {
         changes.push(createFile(file, config));
         written.push(file);
       }
-    }
+    } else if (staticImages) reviewVitestImages(at("package.json"), "the Vitest script has no declared Vitest dependency or local config");
   }
   const scriptedJest = Object.values(scripts ?? {}).some(script => /\bjest(?=\s).*?(?:\s--config(?=[=\s]|$)|\s-c(?=[=\s]|$))/.test(script));
   if (scriptedJest)
@@ -168,6 +230,20 @@ export function typeAndTestSetup(
   let jest: false | "next" | "plain" = false;
   if (jestConfig) {
     const text = files.read(jestConfig);
+    if (staticImages && text.includes("moduleNameMapper")) {
+      // Mirroring a trailing $ doesn't change assertions inside the pattern.
+      // Don't run project regular expressions or infer which capture will win.
+      const root = parse({ path: jestConfig, text }).root();
+      for (const pair of root.findAll({ rule: { kind: "pair" } })) {
+        const key = pair.field("key");
+        if (!key || !/\(\?<?[=!]/.test(stringValue(key) ?? "")) continue;
+        const owner = pair.parent()?.parent();
+        const property = owner?.field("key") ?? owner?.field("left")?.field("property");
+        if (property?.text().replace(/^["']|["']$/g, "") !== "moduleNameMapper") continue;
+        flagged.push({ file: jestConfig, line: key.range().start.line + 1,
+          why: "This Jest moduleNameMapper lookaround can distinguish a filename from its ?next-static-image form. Check which mapper wins for both forms, and add a query-aware mapping before any fallback if necessary." });
+      }
+    }
     if (/["']next\/jest(?:\.js)?["']/.test(text)) {
       const root = parse({ path: jestConfig, text }).root();
       const sources = specifierStrings(root).filter((literal) => /^["']next\/jest(?:\.js)?["']$/.test(literal.text()));
@@ -255,7 +331,7 @@ export function typeAndTestSetup(
       const support = `${STAND_INS_DIR}/jest`;
       const plan = plainJestPlan(root, `./${support}/config.cjs`);
       const generated = {
-        "config.cjs": plainJestSetup(aliases),
+        "config.cjs": plainJestSetup(aliases, staticImages),
         "config.d.cts": PLAIN_JEST_TYPES,
         "resolver.cjs": PLAIN_JEST_RESOLVER,
         "web-platform.cjs": JEST_WEB_PLATFORM,
@@ -390,12 +466,119 @@ function migrateVitestConfig(
   return out;
 }
 
+const vitestImagePlugin = String.raw`{
+      name: "next-static-image-test-ids",
+      enforce: "pre",
+      resolveId: {
+        // Run before Vite aliases and pass the original spelling back through
+        // the same resolver. Vitest keeps the app's test mocks (or Vite URLs).
+        order: "pre",
+        handler(id, importer, options) {
+          const marker = "?next-static-image";
+          if (!importer || !id.endsWith(marker)) return;
+          const original = id.slice(0, -marker.length);
+          const imagePath =
+            /^[^?#:\\]+\.(?:png|jpe?g|gif|webp|avif|ico|bmp|svg)$/i;
+          if (original.includes("\0") || !imagePath.test(original)) return;
+          return this.resolve(original, importer, { ...options, skipSelf: true });
+        },
+      },
+    }`;
+
+/**
+ * The static-image compatibility hook must be in the actual local Vitest
+ * config, before the authored plugin list. Don't guess through indirection
+ * (callbacks, project configs, computed or spread option objects).
+ */
+function migrateVitestImageConfig(file: string, text: string, aliasLines: string[], inline: string[]) {
+  const root = parse({ text, path: file }).root();
+  const members = (node: SgNode | null | undefined) =>
+    node?.children().filter(child => child.isNamed() && child.kind() !== "comment") ?? [];
+  const configExport = members(root).find(node => node.is("export_statement") && /^export\s+default\b/.test(node.text()));
+  const call = configExport?.field("value");
+  const imported = members(root).some(node => node.is("import_statement") &&
+    ["vitest/config", "vite"].includes(stringValue(node.field("source")) ?? "") &&
+    node.findAll({ rule: { kind: "import_specifier" } }).some(binding =>
+      binding.field("name")?.text() === "defineConfig" && !binding.field("alias")));
+  const args = members(call?.field("arguments"));
+  const config = args[0];
+  const unsupported = (reason: string) => ({ unsupported: reason }) as const;
+  if (!imported || !call?.is("call_expression") || call.field("function")?.text() !== "defineConfig" ||
+      args.length !== 1 || !config?.is("object")) {
+    return unsupported("the config does not directly export defineConfig({ ... }) from vitest/config or vite");
+  }
+
+  function options(object: SgNode) {
+    const fields = new Map<string, SgNode | null>();
+    for (const child of members(object)) {
+      // A computed key or spread could overwrite the property we insert.
+      const token = child.field("key") ?? child.field("name") ?? child;
+      const key = keyOf(child);
+      if (!key || token.is("computed_property_name") || fields.has(key)) return null;
+      fields.set(key, child.field("value"));
+    }
+    return fields;
+  }
+  const configOptions = options(config);
+  if (!configOptions) return unsupported("the config object has spread, computed or duplicate keys");
+  const test = configOptions.get("test");
+  const testOptions = test?.is("object") ? options(test) : null;
+  if (configOptions.has("test") && !testOptions) return unsupported("test options are not a plain object");
+  if (testOptions?.has("projects") || testOptions?.has("workspace")) return unsupported("the config selects separate Vitest projects");
+  if (inline.length && testOptions?.has("server")) return unsupported("the config has custom test.server options and needs dependency inlining");
+  const plugins = configOptions.get("plugins");
+  if (configOptions.has("plugins") && !plugins?.is("array")) return unsupported("plugins is not a literal array");
+  const resolve = configOptions.get("resolve");
+  const resolveOptions = resolve?.is("object") ? options(resolve) : null;
+  if (configOptions.has("resolve") && !resolveOptions) return unsupported("resolve options are not a plain object");
+  const alias = resolveOptions?.get("alias");
+  if (resolveOptions?.has("alias") && !alias?.is("array") && !alias?.is("object"))
+    return unsupported("resolve.alias is not a literal array or object");
+
+  const importHelper = aliasLines.length
+    ? ensureImport(root, { from: "node:url", name: "fileURLToPath" })
+    : null;
+  const edits = importHelper?.edit ? [importHelper.edit] : [];
+  // AST positions are byte offsets. Edit only the actual config options and
+  // leave surrounding comments and unrelated (possibly nested) options alone.
+  const prepend = (node: SgNode, insertedText: string) => {
+    const index = node.range().start.index + 1;
+    edits.push({ startPos: index, endPos: index, insertedText });
+  };
+  const fields: string[] = [];
+  const entries = aliasLines
+    .map(line => line.replace("replacement: fileURLToPath(", `replacement: ${importHelper?.name}(`))
+    .join("\n");
+  if (aliasLines.length) {
+    if (alias?.is("array")) prepend(alias, `\n${entries}\n`);
+    else if (alias?.is("object")) edits.push({
+      startPos: alias.range().start.index, endPos: alias.range().end.index,
+      insertedText: `[\n      ...Object.entries(${alias.text()}).map(([find, replacement]) => ({ find, replacement })),\n${entries}\n    ]`,
+    });
+    else if (resolve) prepend(resolve, `\n    alias: [\n${entries}\n    ],\n`);
+    else fields.push(`  resolve: {\n    alias: [\n${entries}\n    ],\n  },`);
+  }
+  const pluginEntry = `    ${vitestImagePlugin},`;
+  if (plugins) prepend(plugins, `\n${pluginEntry}\n`);
+  else fields.push(`  plugins: [\n${pluginEntry}\n  ],`);
+  if (inline.length) {
+    const server = `server: { deps: { inline: [${inline.map(name => JSON.stringify(name)).join(", ")}] } },`;
+    if (test) prepend(test, `\n    // Packages that import next/* themselves must run through Vite's aliases.\n    ${server}\n`);
+    else fields.push(`  test: { ${server} },`);
+  }
+  if (fields.length) prepend(config, `\n${fields.join("\n")}\n`);
+  return { text: root.commitEdits(edits) } as const;
+}
+
 /** tsconfig.json without Next.js's plugin and generated types, with the workspace aliases as paths. */
 function migrateTsconfig(
   json: Record<string, any>,
   aliases: Record<string, string>,
   effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
   styledJsx = false,
+  staticImages = false,
+  routeProps = false,
+  typedLinks = false,
 ): Record<string, any> {
   const out = JSON.parse(JSON.stringify(json));
   const options = (out.compilerOptions ??= {});
@@ -422,14 +605,39 @@ function migrateTsconfig(
       if (from.startsWith("next/")) options.paths[`${from}.js`] = [path];
     }
   }
-  if (Array.isArray(out.include))
+  const isNextEnv = (path: string) => /^(?:\.\/)?next-env\.d\.ts$/.test(path);
+  const isNextTypegen = (path: string) => isNextEnv(path) || /^(?:\.\/)?\.next\/(?:dev\/)?types\//.test(path);
+  if (Array.isArray(out.include)) {
     out.include = out.include.filter((p: string) => !p.includes(".next"));
-  if (styledJsx) {
-    const declaration = `${STAND_INS_DIR}/styled-jsx-env.d.ts`;
+    if ((typedLinks || routeProps || staticImages) && !Array.isArray(out.files))
+      out.include = out.include.filter((path: string) => !isNextEnv(path));
+  }
+  // An exclude can hide even an exact include. Use files for the image
+  // declaration, retaining inherited files (rebased) and include (in place).
+  if ((staticImages || routeProps || (typedLinks && effective?.rootFiles)) &&
+      effective && !effective.unresolved.length && out.files == null) {
+    // Setting files suppresses TS's implicit include; keep that same
+    // discovery only if neither this config nor a parent selected roots.
+    if (!effective.rootFiles && !effective.hasInclude && out.include == null)
+      out.include = ["**/*"];
+    out.files = [...(effective.rootFiles ?? [])];
+  }
+  if ((routeProps || typedLinks) && Array.isArray(out.files)) {
+    // The resolved roots are normalized and relative to the app's config,
+    // including internal `../` hops and ${configDir}. Keep the authored spelling
+    // of unrelated roots.
+    const keep = out.files.filter((path: unknown, index: number) =>
+      typeof path !== "string" || !isNextTypegen(effective?.rootFiles?.[index] ?? path));
+    out.files = routeProps ? [...new Set([...keep, ROUTE_PROPS_DECLARATION])] : keep;
+  }
+  for (const declaration of [
+    ...(styledJsx ? [`${STAND_INS_DIR}/styled-jsx-env.d.ts`] : []),
+    ...(staticImages ? [`${STAND_INS_DIR}/vite-env.d.ts`] : []),
+  ]) {
     if (Array.isArray(out.files)) {
-      out.files = [...new Set([...out.files.filter((path: string) => !/^(?:\.\/)?next-env\.d\.ts$/.test(path)), declaration])];
+      out.files = [...new Set([...out.files.filter((path: string) => !isNextEnv(path)), declaration])];
     } else if (Array.isArray(out.include)) {
-      out.include = [...new Set([...out.include.filter((path: string) => !/^(?:\.\/)?next-env\.d\.ts$/.test(path)), declaration])];
+      out.include = [...new Set([...out.include.filter((path: string) => !isNextEnv(path)), declaration])];
     }
   }
   if (Array.isArray(out.exclude))

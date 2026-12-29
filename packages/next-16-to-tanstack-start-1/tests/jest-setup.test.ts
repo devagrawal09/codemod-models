@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { jestSetup, type JestSetupOptions } from "../jest-setup.ts";
+import { jestSetup, plainJestSetup, type JestSetupOptions } from "../jest-setup.ts";
 
 type Config = {
   projects?: (string | Config)[];
@@ -141,4 +141,49 @@ test("finalizes the returned config and inline projects after postprocessing", a
   assert.deepEqual(plain(await startJest.finalize(finalized)()), plain(finalized));
   assert.deepEqual(plain(await startJest.finalize(Promise.resolve(config))()), plain(finalized));
   assert.deepEqual(plain(startJest.withStartDeps(startJest.withStartDeps(ordinary))), plain(inlineProject.transformIgnorePatterns));
+});
+
+test("the Next Jest asset mock still owns marked image requests, not arbitrary queries", async () => {
+  const { startJest } = load();
+  const config = await startJest({ dir: "." })()();
+  const mapped = (id: string) => Object.entries(config.moduleNameMapper ?? {})
+    .find(([pattern]) => new RegExp(pattern).test(id))?.[1];
+  for (const ext of ["png", "jpg", "jpeg", "webp", "avif", "ico", "bmp", "gif", "svg"]) {
+    assert.equal(mapped(`./asset.${ext}`), "./asset.cjs");
+    assert.equal(mapped(`./asset.${ext}?next-static-image`), "./asset.cjs");
+    assert.equal(mapped(`./asset.${ext}?url`), undefined);
+  }
+  assert.equal(mapped("./entry.ts?next-static-image"), undefined);
+});
+
+test("plain Jest preserves mapper order and captures without treating user queries as image markers", () => {
+  const module = { exports: {} };
+  runInNewContext(plainJestSetup({}, true), { module, require: { resolve: (name: string) => name } });
+  const wrap = module.exports as (config: Config) => Config;
+  const map = { "^@/(.*)\\.png$": ["<rootDir>/fixtures/$1", "fallback"], "^.+\\.(png|PNG)$": "mock", "^@/(.*)$": "src/$1" };
+  const entries = Object.entries(wrap({ moduleNameMapper: map }).moduleNameMapper!);
+  const lookup = (id: string) => {
+    for (const [pattern, target] of entries) {
+      const match = id.match(new RegExp(pattern));
+      if (match) return [target, ...match.slice(1)];
+    }
+    return [];
+  };
+  assert.deepEqual(lookup("@/card.png?next-static-image"), [["<rootDir>/fixtures/$1", "fallback"], "card"]);
+  assert.deepEqual(lookup("./card.png?next-static-image"), ["mock", "png"]);
+  assert.deepEqual(lookup("./card.PNG?next-static-image"), ["mock", "PNG"]);
+  assert.deepEqual(lookup("@/card.png"), [["<rootDir>/fixtures/$1", "fallback"], "card"]);
+  assert.deepEqual(lookup("@/card.png?url"), ["src/$1", "card.png?url"]);
+  assert.deepEqual(lookup("./card.png?next-static-image&url"), []);
+  assert.deepEqual(lookup("./card.js?next-static-image"), []);
+  assert.doesNotMatch(plainJestSetup({}), /imageMappings/);
+});
+
+test("next/jest preserves uppercase extensions covered by an authored mapper", async () => {
+  const { startJest } = load();
+  const config = await startJest({ dir: "." })({ moduleNameMapper: { "^.+\\.PNG$": "uppercase" } })();
+  const find = (id: string) => Object.entries(config.moduleNameMapper ?? {}).find(([pattern]) => new RegExp(pattern).test(id))?.[1];
+  assert.equal(find("./badge.PNG?next-static-image"), "uppercase");
+  assert.equal(find("./badge.PNG"), "uppercase");
+  assert.equal(find("./badge.PNG?raw"), undefined);
 });

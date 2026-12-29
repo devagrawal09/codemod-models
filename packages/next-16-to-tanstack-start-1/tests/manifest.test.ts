@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { LAYOUT, PAGE, manifest, migrate, outputOf, runWorkflow } from "./harness.ts";
+import { LAYOUT, PAGE, MIGRATION_ONLY, fixtureApp, manifest, migrate, outputOf, runFixture, runWorkflow } from "./harness.ts";
+import type { MigrationReport } from "@codemod-models/migration-report";
 import { fileURLToPath } from "node:url";
 
 const WORKFLOW = fileURLToPath(new URL("../workflow.ts", import.meta.url));
@@ -17,6 +18,114 @@ const SCRIPTS = {
   lint: "next lint && tsc --noEmit",
   profile: "next build --profile",
 };
+
+test("a retained Next lint preset can resolve its parser from a development dependency", async () => {
+  const config = `import vitals from "eslint-config-next/core-web-vitals";
+export default [...vitals, { rules: { "no-unused-vars": "error" } }];`;
+  const input = {
+    "package.json": manifest({ devDependencies: { "eslint-config-next": "16.2.0" } }),
+    "eslint.config.mjs": config,
+  };
+  const out = await migrate(input);
+  const pkg = JSON.parse(out["package.json"]!);
+  assert.equal(pkg.dependencies.next, undefined);
+  assert.equal(pkg.devDependencies.next, "16.2.0");
+  assert.equal(out["eslint.config.mjs"], undefined);
+  const { flagged } = await outputOf(input);
+  assert.ok(flagged.some((flag) => flag.file === "eslint.config.mjs" && /parser.*devDependency/.test(flag.why)));
+});
+
+test("retaining the parser does not advertise or replan an explicitly selected migrated app", async () => {
+  const before = fixtureApp({
+    "package.json": manifest({ devDependencies: { "eslint-config-next": "16.2.0" } }),
+    "eslint.config.mjs": `import next from "eslint-config-next"; export default [...next];`,
+  });
+  const first = await runFixture(before);
+  assert.equal(first.status, "succeeded", first.error);
+  const after = Object.fromEntries(Object.entries({ ...before, ...first.changes }).filter(([, text]) => text !== null));
+  for (const params of [MIGRATION_ONLY, { ...MIGRATION_ONLY, app: "." }]) {
+    const run = await runFixture(after, { params });
+    assert.equal(run.status, "succeeded", run.error);
+    const result = run.output as { alreadyMigrated: string[]; summary: string };
+    assert.deepEqual(result.alreadyMigrated, ["."]);
+    assert.doesNotMatch(result.summary, /different Next\.js app/);
+    assert.deepEqual(run.changes, {});
+  }
+});
+
+test("a comment or TypeScript-only preset is not a dependency on Next's Babel parser", async () => {
+  const out = await migrate({
+    "package.json": manifest({ devDependencies: { "eslint-config-next": "16.2.0" } }),
+    "eslint.config.mjs": `// import next from "eslint-config-next";
+import ts from "eslint-config-next/typescript";
+export default [...ts];`,
+  });
+  const pkg = JSON.parse(out["package.json"]!);
+  assert.equal(pkg.dependencies.next, undefined);
+  assert.equal(pkg.devDependencies.next, undefined);
+});
+
+test("the exported Next lint parser loads Next; type imports and mocks do not", async () => {
+  for (const [source, keep] of [
+    [`import parser from "eslint-config-next/parser"; export default [{ languageOptions: { parser } }];`, true],
+    [`const parser = require("eslint-config-next/parser"); module.exports = [{ languageOptions: { parser } }];`, true],
+    [`import type Parser from "eslint-config-next/parser"; export default [];`, false],
+    [`vi.mock("eslint-config-next"); export default [];`, false],
+  ] as const) {
+    const out = await migrate({
+      "package.json": manifest({ devDependencies: { "eslint-config-next": "16.2.0" } }),
+      "eslint.config.ts": source,
+    });
+    const pkg = JSON.parse(out["package.json"]!);
+    assert.equal(pkg.devDependencies.next, keep ? "16.2.0" : undefined, source);
+  }
+});
+
+test("legacy parser declarations in files and package overrides retain Next without following comments or rule text", async () => {
+  const parser = "eslint-config-next/parser";
+  const overrides = [{ files: ["*.jsx"], parser }];
+  const pkg = JSON.parse(manifest({ devDependencies: { "eslint-config-next": "16.2.0" } }));
+  for (const [file, contents, keep] of [
+    [".eslintrc.js", `module.exports = { parser: "${parser}" };`, true],
+    [".eslintrc.cjs", `module.exports = { overrides: [{ files: ["*.jsx"], "parser": "${parser}" }] };`, true],
+    [".eslintrc.cjs", `module.exports = { ...require("./base"), parser: "${parser}" };`, true],
+    [".eslintrc.js", `module.exports = { settings: { parser: "${parser}" } };`, false],
+    [".eslintrc.json", JSON.stringify({ overrides }), true],
+    [".eslintrc.yml", `parser: '${parser}' # used`, true],
+    [".eslintrc.yaml", `overrides:\n  - files: ["*.jsx"]\n    parser: ${parser}`, true],
+    ["package.json", JSON.stringify({ ...pkg, eslintConfig: { overrides } }), true],
+    [".eslintrc.yaml", `# parser: ${parser}\nrules:\n  example: "${parser}"`, false],
+    [".eslintrc.json", JSON.stringify({ settings: { parser } }), false],
+  ] as const) {
+    const out = await migrate({ "package.json": JSON.stringify(pkg), [file]: contents });
+    assert.equal(JSON.parse(out["package.json"]!).devDependencies.next, keep ? "16.2.0" : undefined, file);
+  }
+});
+
+test("a package shell launcher still using the standalone tree gets a source-line warning, not shell edits", async () => {
+  const input = {
+    "package.json": manifest({ scripts: { start: "bash scripts/boot.sh", serve: "sh ./serve.sh" } }),
+    "next.config.js": "export default { output: 'standalone' };",
+    "scripts/boot.sh": '#!/bin/bash\nset -e\nSERVER_DIR=".next/standalone"\nexec node "$SERVER_DIR/server.js"\n',
+    "serve.sh": '#!/bin/sh\n# node .next/standalone/server.js\necho ".next/standalone/server.js"\nnode .next/standalone/server.js\n',
+  };
+  const flags = (await outputOf(input)).flagged.filter((f) => f.file.endsWith(".sh"));
+  assert.deepEqual(flags.map((f) => [f.file, f.line]), [["scripts/boot.sh", 3], ["serve.sh", 4]]);
+  for (const flag of flags) assert.match(flag.why, /node \.output\/server\/index\.mjs/);
+  const out = await migrate(input);
+  assert.equal(out["serve.sh"], undefined);
+  assert.equal(out["scripts/boot.sh"], undefined);
+  assert.equal(JSON.parse(out["package.json"]!).scripts.start, "bash scripts/boot.sh");
+  assert.match(out["src/start/REPORT.md"] ?? "", /node \.output\/server\/index\.mjs.*shutdown/);
+});
+
+test("launcher inspection stays inside the app and ignores unrelated arguments and comments", async () => {
+  const input = {
+    "package.json": manifest({ scripts: { start: "sh ./run.sh", unsafe: "sh ../external.sh", dynamic: "sh $FILE" } }),
+    "run.sh": '# node .next/standalone/server.js\nnode tools/inspect.js .next/standalone/server.js\nexec node "$SERVER_PATH"\n',
+  };
+  assert.deepEqual((await outputOf(input)).flagged.filter((f) => f.file.endsWith(".sh")), []);
+});
 
 test("new Query dependencies pin the adapter and its SSR peer to one QueryClient class", async () => {
   const out = await migrate({});
@@ -216,4 +325,44 @@ test("a dependency the migration adds at another range than a package beside the
     assert.ok(!output.flagged.some((f) => f.why.startsWith("two versions in the workspace:")), JSON.stringify(other));
     assert.ok(!output.report.issues.some((candidate) => candidate.id === "workspace-dependency-versions"), JSON.stringify(other));
   }
+});
+
+test("Playwright webServer reports the literal standalone command without changing setup or other servers", async () => {
+  const file = "playwright.config.ts";
+  const input = `import { defineConfig } from "@playwright/test";
+export default defineConfig({
+  webServer: [
+    { command: "node mock.js" },
+    { command:
+      "npm run prepare-db && cp -r public .next/standalone/ && node .next/standalone/server.js" },
+  ],
+});`;
+  const result = await runFixture(fixtureApp({ [file]: input }));
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.changes[file], undefined);
+  const report: MigrationReport = JSON.parse(String(result.changes["src/start/report.json"]));
+  const issue = report.issues.find(entry => entry.id === "playwright-launcher");
+  assert.ok(issue);
+  assert.deepEqual(issue.locations.map(l => [l.file, l.line]), [[file, 6]]);
+  assert.ok(issue.options.some(o => o.kind === "app" && o.what.includes("node .output/server/index.mjs")));
+  assert.match(String(result.changes["src/start/REPORT.md"]), /playwright\.config\.ts:6/);
+});
+
+test("Playwright launcher checks are limited to static webServer commands", async () => {
+  const file = "playwright.config.mjs";
+  const input = `const other = {command: 'node .next/standalone/server.js'};
+const unused = {webServer: other, nested: {webServer: {command: 'node .next/standalone/server.js'}}};
+export default {
+  // webServer: {command: 'node .next/standalone/server.js'},
+  webServer: [{command: 'node .output/server/index.mjs', env: other}, {command: 'echo "setup; node .next/standalone/server.js"'}],
+};`;
+  const flags = (await outputOf({ [file]: input })).flagged;
+  assert.ok(!flags.some(flag => flag.file === file));
+});
+
+test("Playwright webServer can set the port and name a workspace standalone entry", async () => {
+  const file = "playwright.config.js";
+  const input = `module.exports = { webServer: { command: 'PORT=3210 node .next/standalone/apps/site/server.js' } };`;
+  const flags = (await outputOf({ [file]: input })).flagged;
+  assert.equal(flags.filter(flag => flag.file === file && flag.line === 1).length, 1);
 });

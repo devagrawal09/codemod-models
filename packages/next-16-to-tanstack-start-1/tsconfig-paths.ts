@@ -1,4 +1,4 @@
-type Config = { extends?: unknown; compilerOptions?: Record<string, unknown> };
+type Config = { extends?: unknown; files?: unknown; include?: unknown; compilerOptions?: Record<string, unknown> };
 type ReadConfig = (path: string) => Config | undefined;
 
 const absolute = (path: string) => /^(?:\/|[a-z]:\/)/i.test(path);
@@ -105,7 +105,7 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
   let ambiguousStore = false;
   const stack = new Set<string>();
   type Options = Record<string, unknown> & { baseUrl?: string; paths?: Record<string, string[]> };
-  type Effective = { options: Options; pathsBase?: string };
+  type Effective = { options: Options; pathsBase?: string; rootFiles?: string[]; hasInclude?: boolean };
   const resolvePath = (dir: string, value: string) => {
     const path = slash(value);
     return path === "${configDir}" || path.startsWith("${configDir}/")
@@ -137,6 +137,9 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
       const parent = visit(found);
       result = { ...result, ...parent, options: { ...result.options, ...parent.options } };
     }
+    if (Array.isArray(config.files) && config.files.every(item => typeof item === "string"))
+      result.rootFiles = config.files.map(item => tsconfigRelative(appDir, resolvePath(dir, item)));
+    if (Array.isArray(config.include)) result.hasInclude = true;
     const own = { ...config.compilerOptions } as Options;
     if (typeof own.baseUrl === "string") own.baseUrl = resolvePath(dir, own.baseUrl);
     if (own.paths && typeof own.paths === "object" && !Array.isArray(own.paths)) result.pathsBase = dir;
@@ -144,7 +147,7 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
     stack.delete(path);
     return result;
   }
-  const { options, pathsBase } = visit(file);
+  const { options, pathsBase, rootFiles, hasInclude } = visit(file);
   const baseUrl = typeof options.baseUrl === "string" ? options.baseUrl : undefined;
   const base = baseUrl ?? appDir;
   const resolved = Object.entries(options.paths ?? {}).flatMap(([key, targets]) =>
@@ -152,6 +155,8 @@ export function effectiveTsconfig(file: string, read: ReadConfig, exists: (path:
       ? [[key, targets.map(target => resolvePath(baseUrl ?? pathsBase ?? appDir, target))] as const] : []);
   return {
     options,
+    ...(rootFiles ? { rootFiles } : {}),
+    hasInclude: Boolean(hasInclude),
     base,
     appDir,
     /** Relative to the effective baseUrl (or the app when there isn't one). */

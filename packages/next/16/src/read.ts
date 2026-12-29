@@ -1,5 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { symbols } from "codemod/semantic";
+import { isImportType } from "@codemod-models/ecmascript-2025";
 import type { UnknownFact } from "./facts.ts";
 import { routeForHref, type RouteFile, type RouteFileKind } from "./paths.ts";
 import {
@@ -21,6 +22,7 @@ import {
   isFunction,
   isNextApi,
   languageOf,
+  languageOfPath,
   nextImportOf,
   numberValue,
   parseFile,
@@ -156,6 +158,19 @@ export function findCachedFunctions(node: SgNode): { node: SgNode; profile: stri
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 const METHODS: readonly HttpMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+const nextServer = (source: SgNode | null) => ["next/server", "next/server.js"].includes(stringValue(source) ?? "");
+const typeScriptSource = (node: SgNode) => {
+  const language = languageOfPath(fileOf(node));
+  return language === "typescript" || language === "tsx";
+};
+
+/** Whether a `next/server` module specifier is an erased TypeScript `import(...)` type. */
+export function isServerImportType(source: SgNode): boolean {
+  if (!nextServer(source) || !typeScriptSource(source)) return false;
+  const args = source.parent();
+  const call = args?.parent();
+  return args?.kind() === "arguments" && !!call && isImportType(call);
+}
 
 /**
  * Sites that can read next/server's connection, with a narrow proof of direct
@@ -165,14 +180,14 @@ const METHODS: readonly HttpMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "
  */
 export function connectionUses(root: SgNode, options: NextOptions = {}): { node: SgNode; handler: boolean }[] {
   const result: { node: SgNode; handler: boolean }[] = [];
-  const server = (source: SgNode | null) => ["next/server", "next/server.js"].includes(stringValue(source) ?? "");
   const typeOnly = (node: SgNode) => node.children().some(child => child.kind() === "type");
   const unknown = (node: SgNode) => result.push({ node, handler: false });
+  const allowErasedImport = typeScriptSource(root);
   let handlers: RouteHandler[] | undefined;
   const cached = (node: SgNode) => directivesOf(node).some(({ value }) => /^use cache(?:$|:)/.test(value));
   for (const statement of root.children()) {
     if (!["import_statement", "export_statement"].includes(String(statement.kind())) ||
-        !server(statement.field("source")) || typeOnly(statement)) continue;
+        !nextServer(statement.field("source")) || typeOnly(statement)) continue;
     if (statement.kind() === "export_statement") {
       if (statement.children().some(child => child.kind() === "*" || child.kind() === "namespace_export") ||
           statement.findAll({ rule: { kind: "export_specifier" } }).some(spec => !typeOnly(spec) && spec.field("name")?.text() === "connection")) unknown(statement);
@@ -204,7 +219,7 @@ export function connectionUses(root: SgNode, options: NextOptions = {}): { node:
     const name = call.field("function")?.text();
     if (name !== "require" && name !== "import") continue;
     const value = call.field("arguments")?.children().find(node => node.kind() === "string");
-    if (value && server(value) && /\bconnection\b/.test(root.text())) unknown(call);
+    if (value && nextServer(value) && /\bconnection\b/.test(root.text()) && !(allowErasedImport && isImportType(call))) unknown(call);
   }
   return result;
 }
@@ -573,6 +588,66 @@ export function findNavigations(node: SgNode, options: { flagged?: UnknownFact[]
   return out;
 }
 
+
+/** Evaluate only strings: no coercion, property reads, imports or arbitrary calls. */
+function staticRedirectString(node: SgNode | null | undefined, depth = 0): string | null {
+  if (!node || depth >= 16) return null;
+  const read = (value: SgNode | null | undefined) => staticRedirectString(value, depth + 1);
+  const kind = node.kind();
+  if (kind === "parenthesized_expression")
+    return read(node.children().find(child => child.isNamed() && child.kind() !== "comment"));
+  const literal = stringValue(node);
+  if (literal !== null) return literal;
+  if (kind === "template_string") {
+    const raw = node.text().slice(1, -1);
+    let result = "";
+    let cursor = 0;
+    for (const hole of node.children()) {
+      if (hole.kind() !== "template_substitution") continue;
+      const start = raw.indexOf(hole.text(), cursor);
+      const value = read(hole.children().find(child => child.isNamed() && child.kind() !== "comment"));
+      if (start < 0 || value === null) return null;
+      const chunk = raw.slice(cursor, start);
+      // Only use raw chunks when the raw and cooked text agree.
+      if (/[\\\r]/.test(chunk)) return null;
+      result += chunk + value;
+      cursor = start + hole.text().length;
+    }
+    const tail = raw.slice(cursor);
+    return /[\\\r]/.test(tail) ? null : result + tail;
+  }
+  if (kind === "binary_expression" && node.field("operator")?.text() === "+") {
+    const left = read(node.field("left"));
+    const right = read(node.field("right"));
+    return left !== null && right !== null ? left + right : null;
+  }
+  if (kind !== "identifier") return null;
+  const definitions = symbols(languageOf(node)).definition.get(node);
+  if (definitions?.length !== 1) return null;
+  const def = definitions[0]!.node;
+  const declarator = def.kind() === "variable_declarator" ? def : def.parent();
+  if (declarator?.kind() !== "variable_declarator" || fileOf(declarator) !== fileOf(node)
+    || declarator.field("name")?.kind() !== "identifier"
+    || declarator.parent()?.child(0)?.kind() !== "const"
+    || declarator.range().end.index > node.range().start.index) return null;
+  return read(declarator.field("value"));
+}
+
+/** Direct Next navigation redirects whose destination is a provable static string. */
+export function findStaticRedirectTargets(root: SgNode): { node: SgNode; target: string }[] {
+  const out: { node: SgNode; target: string }[] = [];
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const callee = call.field("function");
+    if (!callee) continue;
+    const imported = nextImportOf(callee);
+    if (imported?.module?.replace(/\.js$/, "") !== "next/navigation"
+      || (imported.imported !== "redirect" && imported.imported !== "permanentRedirect")) continue;
+    const first = call.field("arguments")?.children().find(child => child.isNamed() && child.kind() !== "comment");
+    const target = staticRedirectString(first);
+    if (target !== null) out.push({ node: call, target });
+  }
+  return out;
+}
 
 export interface Middleware {
   /** The root node of proxy.ts or middleware.ts. */

@@ -55,6 +55,20 @@ const withStartDeps = (patterns) => patterns.map((pattern) =>
   pattern.startsWith(startDepsPrefix) && pattern.endsWith(")") ? pattern : startDepsPrefix + pattern + ")");
 `;
 
+function imageMapperSource() {
+  // Jest applies moduleNameMapper before calling its resolver. Mirror end-anchored
+  // mappings in their original order, without capturing the Vite-only suffix.
+  const extensions = "png|jpe?g|gif|webp|avif|ico|bmp|svg".replace(/[a-z]/g, letter => `[${letter}${letter.toUpperCase()}]`);
+  return String.raw`const imageMappings = (mappings) => Object.fromEntries(
+  Object.entries(mappings ?? {}).flatMap(([pattern, target]) => {
+    if (!pattern.endsWith("$") || pattern.endsWith("\\$")) return [[pattern, target]];
+    const image = "(?=[^?#]+\\.(?:${extensions})\\?next-static-image$)";
+    return [[image + "(?:" + pattern.slice(0, -1) + ")\\?next-static-image$", target], [pattern, target]];
+  }),
+);
+`;
+}
+
 // Emit a standalone replacement for the conventional next/jest({ dir: "./" })
 // wrapper. The migrated export calls startJest.finalize after app post-processing.
 export function jestSetup(paths: Record<string, string | string[]>, options: JestSetupOptions = {}): string {
@@ -78,7 +92,7 @@ const startDeps = ${JSON.stringify(START_DEPS)};
 const defaultIgnores = ${JSON.stringify(defaultIgnores)};
 const baseUrl = ${JSON.stringify(options.baseUrl) ?? "undefined"};
 const mappings = ${JSON.stringify(jestPathAliases(paths), null, 2)};
-const swc = (parser) => [require.resolve("@swc/jest"), {
+${imageMapperSource()}const swc = (parser) => [require.resolve("@swc/jest"), {
   swcrc: false,
   configFile: false,
   jsc: {
@@ -105,9 +119,10 @@ function startJest({ dir }) {
         ${JSON.stringify(CSS_MODULE)}: require.resolve("identity-obj-proxy"),
         "^.+\\\\.(css|sass|scss)$": style,
         "^.+\\\\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$": asset,
+        "^.+\\\\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)\\\\?next-static-image$": asset,
         "^server-only$": style,
         "^@tanstack/react-start/server-only$": style,
-        ...config.moduleNameMapper,
+        ...imageMappings(config.moduleNameMapper),
         ...Object.fromEntries(Object.entries(mappings).filter(([key]) => !Object.hasOwn(config.moduleNameMapper ?? {}, key))),
       },
       ...(baseUrl === undefined ? {} : {
@@ -150,18 +165,18 @@ module.exports = startJest;
 }
 
 /** Add the minimum Start interoperability to an existing Jest CommonJS transformer. */
-export function plainJestSetup(paths: Record<string, string>): string {
+export function plainJestSetup(paths: Record<string, string>, staticImages = false): string {
   const runtimeJs = `[/]node_modules/(?:${PLAIN_JEST_ESM.map(escape).join("|")})(?![\\s\\S]*[/]node_modules/)/[^\\n]+\\.[cm]?jsx?$`;
   return `// Keep the app's transformer (e.g. ts-jest for its TypeScript). Jest's
 // CommonJS loader needs an import-conditions fallback and a JS transformer for
 // Start's ESM dependencies, including the Nitro instrumentation entry.
 const mappings = ${JSON.stringify(jestPathAliases(paths), null, 2)};
-const runtimeJs = ${JSON.stringify(runtimeJs)};
+${staticImages ? imageMapperSource() : ""}const runtimeJs = ${JSON.stringify(runtimeJs)};
 const withRuntimeDeps = (patterns) => patterns.map((pattern) =>
   "^(?![\\\\s\\\\S]*" + runtimeJs + ")(?:[\\\\s\\\\S]*?)(?:" + pattern + ")");
 module.exports = (config) => ({
   ...config,
-  moduleNameMapper: { ...config.moduleNameMapper, ...Object.fromEntries(
+  moduleNameMapper: { ...${staticImages ? "imageMappings(config.moduleNameMapper)" : "config.moduleNameMapper"}, ...Object.fromEntries(
     Object.entries(mappings).filter(([key]) => !Object.hasOwn(config.moduleNameMapper ?? {}, key))
   ) },
   resolver: config.resolver ?? require.resolve("./resolver.cjs"),

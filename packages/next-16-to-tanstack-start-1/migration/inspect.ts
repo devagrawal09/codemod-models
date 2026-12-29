@@ -306,12 +306,18 @@ export function inventoryAppManifests(wanted: string | null): { apps: string[]; 
   const required = manifestFlags.find(flag => flag.file === "package.json" || flag.file === wantedFile);
   if (required)
     throw new Error(`${required.file}: ${required.why}. Make the manifest visible and rerun; nothing was installed or written.`);
-  return { apps: next().getAppRouterApps(), manifestFlags };
+  // A migrated package can still declare Next for tooling and keep app/ as
+  // source. A recognized marker must reach the normal validation/resume path
+  // even with --param app, and isn't a second app to advertise.
+  const apps = next().getAppRouterApps().filter(dir => {
+    const text = readIfThere(markerPath(dir));
+    return text === null || readMarker(dir, text) === null;
+  });
+  return { apps, manifestFlags };
 }
 
 /**
- * The packages this workflow already moved: package.json declares TanStack Start and not `next`,
- * and the root route it writes is there. Sorted by directory.
+ * Packages with migration markers, including broken markers. Sorted by directory.
  */
 function migrationMarkers(): Marker[] {
   const found: Marker[] = [];
@@ -472,12 +478,16 @@ export class UnprovedConventionOwnership extends Error {
 
 export type ConventionApp = Pick<NextApp, "dir" | "configFile" | "inheritedConfigFile">;
 
+type PhysicalConventions = {
+  conventions: string[];
+  config: { file: string; outside: boolean; link: boolean } | null;
+  appFiles?: string[];
+  appLinks?: string[];
+};
+
 /** Re-read the actual config and disk rather than trusting the cached app inventory. */
 export function expectedConventions(app: ConventionApp, physical: string | undefined, guardIntegrations = true) {
-  const snapshot = physical === undefined ? undefined : JSON.parse(physical) as {
-    conventions: string[];
-    config: { file: string; outside: boolean; link: boolean } | null;
-  };
+  const snapshot = physical === undefined ? undefined : JSON.parse(physical) as PhysicalConventions;
   if (snapshot?.config?.outside || snapshot?.config?.link) {
     const { file, outside } = snapshot.config;
     throw new Error(`${file}: Next.js reads this config ${outside ? "outside the migration target" : "through a symlink"}, so the migration cannot verify the app's convention files. Nothing was written. ${outside ? "Run from a target directory that contains both the app and this config." : "Make the config a regular file before migrating."}`);
@@ -691,3 +701,45 @@ export function inventoryNextApp(app: NextApp, nextPeers: FromStep<ReturnType<ty
 }
 
 export type NextInventory = ReturnType<typeof inventoryNextApp>;
+
+/** Don't recover hidden sources: the physical scan only tells us when our view is incomplete. */
+export function missingAppConventions(
+  app: NextApp,
+  inventory: FromStep<Pick<NextInventory, "routeFiles" | "metadataFiles" | "imageFiles">>,
+  physical: string | undefined,
+): Flag | null {
+  if (physical === undefined) return null; // The engine skips shell steps in dry runs.
+  const { appFiles = [], appLinks = [] } = JSON.parse(physical) as PhysicalConventions;
+  const { pageExtensions } = readPageExtensions(app.dir);
+  const seen = new Set([
+    ...inventory.routeFiles.map(({ file }) => file),
+    ...inventory.metadataFiles.map(({ file }) => file),
+    ...inventory.imageFiles.map(({ file }) => file),
+    // The route writer already diagnoses visible global-not-found files separately.
+    ...files.list(`${app.appDir}/global-not-found.*`),
+  ]);
+  const eligible = (path: string) => {
+    const segments = path.split("/");
+    const leaf = segments.pop()!;
+    const root = segments.join("/") === "app" || segments.join("/") === "src/app";
+    const dot = leaf.indexOf(".");
+    const stem = leaf.slice(0, dot);
+    const extension = leaf.slice(dot + 1);
+    if (root && ["robots.txt", "manifest.json", "manifest.webmanifest", "favicon.ico"].includes(leaf)) return true;
+    if (leaf === "sitemap.xml") return true;
+    if (pageExtensions.includes(extension)) {
+      if (/^(page|route|layout|template|loading|error|not-found|default|forbidden|unauthorized|sitemap)$/.test(stem)) return true;
+      if (root && /^(global-error|global-not-found|robots|manifest)$/.test(stem)) return true;
+      if (/^(opengraph-image|twitter-image|icon|apple-icon)$/.test(stem) && !segments.some(segment => segment.startsWith("@"))) return true;
+    }
+    if (/^(opengraph-image|twitter-image)\d?$/.test(stem)) return /^(jpg|jpeg|png|gif)$/.test(extension);
+    if (/^icon\d?$/.test(stem)) return /^(ico|jpg|jpeg|png|svg)$/.test(extension);
+    return /^apple-icon\d?$/.test(stem) && /^(jpg|jpeg|png)$/.test(extension);
+  };
+  const missing = [...appFiles.filter(eligible).map(file => inApp(app, file)).filter(file => !seen.has(file)),
+    ...appLinks.map(file => inApp(app, file))].sort();
+  return missing.length ? {
+    file: missing[0]!,
+    why: `${missing.join(", ")} not migrated: ignored or linked App Router convention sources are missing from the inventory. Make them visible before migrating, or migrate them manually.`,
+  } : null;
+}

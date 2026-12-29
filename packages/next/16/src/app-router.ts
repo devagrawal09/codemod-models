@@ -11,7 +11,7 @@ import { DEFAULT_PAGE_EXTENSIONS, type Segment } from "./paths.ts";
 import { MAJOR, appOf, findApps, supportedNextConfig } from "./project.ts";
 import { findRoutes } from "./read.ts";
 import { readRouteModule, type PackageBoundary, type RouteModule } from "./route-module.ts";
-import { fileOf, findExports, languageOfPath, parseFile, propertyName } from "./syntax.ts";
+import { accessedProperty, fileOf, findExports, languageOfPath, nextImportOf, parseFile, propertyName } from "./syntax.ts";
 
 /** One Next.js app router app, as the readers below take it. Paths are relative to the target. */
 export interface AppRouterApp {
@@ -512,7 +512,7 @@ function staticConst(node: SgNode | null): string | null {
 }
 
 /** The selected request module's handler name and static config; never read its runtime config. */
-export function getProxyModule(file: string): { handler: "proxy" | "middleware"; config: string | null; flag: Flag | null } {
+export function getProxyModule(file: string): { handler: "proxy" | "middleware"; config: string | null; flag: Flag | null; rewriteLines?: number[] } {
   const handler = file.split("/").at(-1)!.startsWith("middleware.") ? "middleware" : "proxy";
   const root = parse({ path: file, text: files.read(file), language: languageOfPath(file) ?? "tsx" }).root();
   // Let the app's compiler diagnose invalid syntax rather than claiming the export is absent.
@@ -550,7 +550,16 @@ export function getProxyModule(file: string): { handler: "proxy" | "middleware";
   const flag = config === null && (entry || root.children().some(child => child.kind() === "export_statement" && child.child(1)?.kind() === "*"))
     ? { file, line: (entry?.node.range().start.line ?? 0) + 1, why: "config.matcher is not a statically readable, directly exported const config; the request boundary matches all paths, as in Next.js" }
     : null;
-  return { handler, config, flag };
+  const rewriteLines: number[] = [];
+  for (const call of root.findAll({ rule: { kind: "call_expression" } })) {
+    const callee = call.field("function");
+    if (accessedProperty(callee) !== "rewrite") continue;
+    const receiver = callee?.field("object");
+    const binding = receiver && nextImportOf(receiver);
+    if (binding?.module === "next/server" && binding.imported === "NextResponse")
+      rewriteLines.push(call.range().start.line + 1);
+  }
+  return { handler, config, flag, ...(rewriteLines.length ? { rewriteLines } : {}) };
 }
 
 /** The instrumentation file, relative to the target; null without one. */

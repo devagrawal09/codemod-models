@@ -2,21 +2,27 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fixtureApp, LAYOUT, manifest, PAGE, runFixture } from "../harness.ts";
 
 const pkg = fileURLToPath(new URL("../../", import.meta.url));
 const revision = process.argv[2];
-if (!revision) throw new Error("Pass the base revision to compare.");
-const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: pkg, encoding: "utf8" }).trim();
-const prefix = execFileSync("git", ["rev-parse", "--show-prefix"], { cwd: pkg, encoding: "utf8" }).trim();
+if (!revision || process.argv.length !== 3) {
+  console.error("Usage: node tests/tools/compare-workflow-output.mjs <baseline-revision>");
+  process.exit(2);
+}
+const git = args => execFileSync("git", ["-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args],
+  { cwd: pkg, maxBuffer: 20 * 1024 * 1024 });
+const repo = git(["rev-parse", "--show-toplevel"]).toString().trim();
+const prefix = git(["rev-parse", "--show-prefix"]).toString().trim();
 const baseline = mkdtempSync(join(tmpdir(), "workflow-before-"));
+const initialInstall = "Install dependencies from the lockfile, so the modules tests import resolve";
 const given = {
   "Check the package manager is the version package.json declares (pnpm@9.15.0)": { stdout: "9.15.0\n", stderr: "", exitCode: 0 },
-  "Install dependencies from the lockfile, so the modules tests import resolve": { stdout: "first install", stderr: "", exitCode: 0 },
+  [initialInstall]: { stdout: "first install", stderr: "", exitCode: 0 },
   "Install dependencies to refresh the lockfile": { stdout: "refresh", stderr: "", exitCode: 0 },
   "Apply only the existing import-sort rule to files the migration wrote": {
     stdout: 'NEXT_IMPORT_SORT={"files":["apps/web/src/router.tsx"]}\n', stderr: "", exitCode: 0,
@@ -103,8 +109,17 @@ function sha(bytes) {
 }
 
 async function compare(label, beforeTree, afterTree, params, given) {
-  const before = await runFixture(beforeTree, { workflow: join(baseline, "workflow.ts"), params, given });
-  const after = await runFixture(afterTree, { params, given });
+  // The initial install step was removed; give its shell result only to
+  // versions that still declare it, without changing either run's params.
+  const forWorkflow = workflow => {
+    if (!given || !Object.hasOwn(given, initialInstall) || readFileSync(workflow, "utf8").includes(initialInstall)) return given;
+    const copy = { ...given };
+    delete copy[initialInstall];
+    return copy;
+  };
+  const historicalWorkflow = join(baseline, "workflow.ts");
+  const before = await runFixture(beforeTree, { workflow: historicalWorkflow, params, given: forWorkflow(historicalWorkflow) });
+  const after = await runFixture(afterTree, { params, given: forWorkflow(join(pkg, "workflow.ts")) });
   for (const run of [before, after]) {
     assert.equal(run.status, "succeeded", `${label}: ${run.error ?? run.steps.find(s => s.error)?.error}`);
   }
@@ -137,10 +152,25 @@ async function compare(label, beforeTree, afterTree, params, given) {
 }
 
 try {
-  for (const name of ["workflow.ts", "stand-ins.generated.ts", "jest-setup.ts", "jest-plain-plan.ts", "sort-imports.ts", "tsconfig-paths.ts"]) {
-    writeFileSync(join(baseline, name), execFileSync("git", ["show", `${revision}:${prefix}${name}`],
-      { cwd: pkg, maxBuffer: 20 * 1024 * 1024 }));
+  // Take the tracked package source from one revision, not a list of today's imports.
+  // Tests and documentation are not workflow source. Never fill holes from the
+  // working tree: a missing historical dependency must fail module resolution.
+  const entries = git(["ls-tree", "-r", "-z", "--full-tree", revision, "--", prefix])
+    .toString().split("\0").filter(Boolean);
+  for (const entry of entries) {
+    const match = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
+    assert.ok(match, "invalid git tree entry");
+    const [, mode, type, object, path] = match;
+    assert.ok(path.startsWith(prefix), `unexpected path in tree: ${path}`);
+    const name = path.slice(prefix.length);
+    if (/^(?:tests|docs|registry)\//.test(name)) continue;
+    assert.ok(type === "blob" && (mode === "100644" || mode === "100755"), `unsupported source entry: ${path}`);
+    const dest = join(baseline, name);
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, git(["cat-file", "blob", object]));
   }
+  // Both runs intentionally resolve models and the CLI from the current
+  // checkout's installation. Only the workflow package itself is historical.
   symlinkSync(join(repo, "node_modules"), join(baseline, "node_modules"), "dir");
   for (const [label, tree, params, results] of fixtures) {
     await compare(label, tree, tree, params, results);
@@ -148,7 +178,7 @@ try {
   const [before, after] = await compare("write unfinished marker", finalizeApp, finalizeApp,
     { app: "apps/web", install: false, finalize: false });
   const resumeGiven = { ...given };
-  delete resumeGiven["Install dependencies from the lockfile, so the modules tests import resolve"];
+  delete resumeGiven[initialInstall];
   await compare("resume finalization from the marker", before, after, { app: "apps/web" }, resumeGiven);
   console.log(`PASS: ${fixtures.length + 2} byte-identical file trees, change sets and outputs (including flags), plus matching step traces (AST edit locations normalized), versus ${revision}`);
 } finally {

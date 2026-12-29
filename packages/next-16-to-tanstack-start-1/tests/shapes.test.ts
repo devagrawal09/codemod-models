@@ -139,7 +139,7 @@ test("a required catch-all page or route handler answers its bare URL with a 404
   const shop = out["src/routes/shop/$.tsx"] ?? "";
   // A statement body (an expression body makes its return type circular through the route tree), before
   // the loader (TanStack Router infers the loader's context from beforeLoad, in property order).
-  assert.match(shop, /createFileRoute\("\/shop\/\$"\)\(\{\n  beforeLoad: \(\{ matches \}\) => \{\n    noPageNotFound\(matches\);\n  \},\n  loader: /);
+  assert.match(shop, /createFileRoute\("\/shop\/\$"\)\(\{\n  beforeLoad: \(\{ matches \}\) => \{\n    noPageNotFound\(matches\);\n  \},\n  loaderDeps: \(\{ search \}\) => \(\{ search \}\),\n  preload: false,\n  loader: /);
   assert.match(shop, /import \{ noPageNotFound \} from "\.\.\/\.\.\/start\/no-page";/);
   assert.match(shop, /staticData: \{ nextToStartPage: "splat", nextToStartParams: /);
   assert.match(out["src/routes/docs/$.tsx"] ?? "", /staticData: \{ nextToStartPage: true, /);
@@ -349,7 +349,8 @@ test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route
     "apps/nextjs/src/app/llms.txt/route.ts": handler,
   });
   const robots = out["apps/nextjs/src/routes/robots[.]txt.ts"]!;
-  assert.match(robots, /typeof import\("\.\.\/app\/robots"\)/);
+  assert.match(robots, /import type \* as HandlerSource from "\.\.\/app\/robots";/);
+  assert.match(robots, /loadHandler\(\): Promise<typeof HandlerSource>/);
   assert.match(out["apps/nextjs/src/start/rsc-requests.ts"]!, /"apps\/nextjs\/src\/app\/robots\.ts": \(\) => import\("\.\.\/app\/robots"\)/);
   assert.match(robots, /createFileRoute\("\/robots\.txt"\)/);
   assert.match(robots, /GET: async \(\) => new Response\(robotsToText\(\(await loadHandler\(\)\)\.default\(\)\), \{ headers: \{ "Content-Type": "text\/plain" \} \}\)/);
@@ -447,13 +448,24 @@ test("a next.config only running it would give is flagged and kept, not guessed"
 });
 
 test("spread and computed next.config options are flagged with their line", async () => {
-  const { flagged } = await outputOf({ "next.config.ts": `import base from "./shared";\nexport default { ...base, [process.env.KEY ?? "x"]: true };\n` });
+  const { flagged } = await outputOf({
+    "next.config.ts": `import base from "./shared";
+export default {
+  ...base,
+  [process.env.KEY ?? "fixture-private-key"]: true,
+};`,
+  });
+  const unread = flagged.filter(f => f.file === "next.config.ts" && /not evaluated/.test(f.why));
   assert.deepEqual(
-    flagged
-      .filter((f) => f.file === "next.config.ts" && /evaluated/.test(f.why))
-      .map((f) => [f.line, f.why.split(":")[0]]),
-    [[2, "spread options are not evaluated (...base)"], [2, "computed option keys are not evaluated"]],
+    unread.map(f => [f.line, f.why.split(":")[0]]),
+    [[3, "Unread next.config spread (...base)"], [4, "Unread next.config computed key (expression at this line)"]],
   );
+  for (const { why } of unread) {
+    assert.match(why, /not evaluated; it may set or replace .* and other settings\./);
+    assert.match(why, /Security headers may be missing or wrong\. Login redirects may be missing or wrong\./);
+    assert.match(why, /compare headers, redirects, rewrites and basePath in \.next\/routes-manifest\.json with app\.config\.ts/);
+  }
+  assert.doesNotMatch(JSON.stringify(flagged), /fixture-private-key/);
 });
 
 // the fixture: `{ ...nextConfig, ...platformConfig }` with `export default {}` behind it skipped middleware.ts, so `/` lost its locale redirect.
@@ -469,7 +481,7 @@ test("a spread of an imported config that is empty sets nothing: middleware.ts i
   assert.deepEqual(flagged.filter((f) => f.file === "next.config.mjs" || /pageExtensions|request boundary/.test(f.why)), []);
 });
 
-// a plugin wrapper that can set pageExtensions makes them unknown; one not installed is assumed, and flagged.
+// A plugin wrapper that can set pageExtensions makes them unknown; one not installed is assumed, and flagged.
 test("a config wrapped in a plugin whose code sets pageExtensions still wires middleware.ts, flagged; an uninstalled plugin wires it and says so", async () => {
   const middleware = `import { NextResponse } from "next/server";\nexport function middleware() {\n  return NextResponse.next();\n}\n`;
   const sets = {
@@ -795,10 +807,61 @@ test("a page keeps its own head on its 404, and a static one on the 404 of a lay
   assert.match(route("bare/index.tsx"), /blockingRouteWork\(async \(\) => \{[\s\S]+\}, "__root__"\);/);
   // Behind a layout guard the page never loads: static metadata gets a loader the guard's beforeLoad calls.
   assert.match(route("gate/fixed/index.tsx"), /const loadStaticHead = createServerFn\(\{ method: "GET" \}\)[\s\S]+metadataToHead\(metadata, undefined\)/);
-  assert.match(route("gate/fixed/index.tsx"), /staticData: \{ nextToStartPage: true, nextToStartHead: loadStaticHead \}/);
+  assert.match(route("gate/fixed/index.tsx"), /staticData: \{ nextToStartPage: true, nextToStartSegments: \["gate","fixed"\], nextToStartHead: loadStaticHead \}/);
   assert.match(route("gate/route.tsx"), /return guardWithPageHead\(guardLayout\(\{ data: \{ params: params as Record<string, string> \} \}\), matches\);/);
   // generateMetadata doesn't run behind a failed guard, and a layout with no guard needs no loader.
   assert.doesNotMatch(route("gate/made/index.tsx"), /loadStaticHead|nextToStartHead/);
   assert.doesNotMatch(route("open/fixed/index.tsx"), /loadStaticHead|nextToStartHead/);
   assert.doesNotMatch(route("open/route.tsx"), /guardWithPageHead/);
+});
+
+test("the hydrated default 404 may replace page metadata, not unrelated calls", async () => {
+  const flagged = (await outputOf({
+    "app/missing/page.tsx": `import { notFound as stop } from "next/navigation";
+export const metadata = { title: "Entry", openGraph: { title: "Card" } };
+export default function Page() { stop(); }`,
+    "app/nohead/page.tsx": `import { notFound } from "next/navigation"; export default function Page() { notFound(); }`,
+    "app/control/page.tsx": `export const metadata = { title: "Article" }; function notFound() { return null; } export default function Page() { return notFound(); }`,
+  })).flagged.filter(item => item.why.includes("hydrated 404 head"));
+  assert.deepEqual(flagged.map(item => [item.file, item.line]), [["app/missing/page.tsx", 3]]);
+  assert.match(flagged[0]!.why, /title.*canonical.*social.*robots/);
+});
+
+test("file icons carry their known MIME and SVG size; binary sizes are reported without guessing", async () => {
+  const files = { "app/icon.svg": "<svg/>", "app/apple-icon.png": "fixture", "app/other.png": "ordinary" };
+  const result = await outputOf(files);
+  assert.deepEqual(result.flagged.filter(item => item.why.includes("intrinsic sizes")).map(item => item.file), ["app/apple-icon.png"]);
+  const root = (await migrate(files))["src/routes/__root.tsx"]!;
+  assert.match(root, /icon\.svg[^}]+type: "image\/svg\+xml", sizes: "any"/);
+  assert.match(root, /apple-icon\.png[^}]+type: "image\/png"/);
+  assert.doesNotMatch(root, /apple-icon\.png[^}]+sizes:/);
+});
+
+test("only a page sharing its source folder with a metadata layout skips that layout's template", async () => {
+  const title = `export const metadata = { title: { default: 'Notes', template: '%s / Notes' } };\n`;
+  const out = await migrate({
+    "app/layout.tsx": title + LAYOUT, "app/page.tsx": title + PAGE,
+    "app/journal/layout.tsx": title + `export default function Layout({children}) { return <div>{children}</div> }`,
+    "app/journal/page.tsx": title + PAGE, "app/journal/entry/page.tsx": title + PAGE,
+  });
+  assert.match(out["src/routes/index.tsx"]!, /sameSegmentLayout: true/);
+  assert.match(out["src/routes/journal/index.tsx"]!, /sameSegmentLayout: true/);
+  assert.doesNotMatch(out["src/routes/journal/entry/index.tsx"]!, /sameSegmentLayout: true/);
+});
+
+test("same-folder pages reapply social file overlays after replacing a layout family", async () => {
+  const out = await migrate({
+    "app/layout.tsx": LAYOUT,
+    "app/opengraph-image.png": "image", "app/twitter-image.png": "image", "app/icon.svg": "<svg/>",
+    "app/page.tsx": `export const metadata = { openGraph: { title: "Page OG" }, twitter: null };\n${PAGE}`,
+    "app/other/page.tsx": `export const metadata = { openGraph: null };\n${PAGE}`,
+  });
+  for (const path of ["__root", "index"]) {
+    const text = out[`src/routes/${path}.tsx`]!;
+    assert.match(text, /openGraph: .*opengraph-image\.png/);
+    assert.match(text, /twitter: .*twitter-image\.png/);
+  }
+  assert.match(out["src/routes/__root.tsx"]!, /icon\.svg/);
+  assert.doesNotMatch(out["src/routes/index.tsx"]!, /icon\.svg/);
+  assert.doesNotMatch(out["src/routes/other/index.tsx"]!, /opengraph-image|twitter-image/);
 });

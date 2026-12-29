@@ -5,6 +5,46 @@ import { fixtureApp, runFixture } from "./harness.ts";
 
 type Output = { report: MigrationReport };
 
+test("report points out early rejections and file-based manifest policy without claiming a proxy failure", async () => {
+  const run = await runFixture(fixtureApp({
+    "next.config.js": `export default {
+      async headers() { return [{ source: "/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }] }] }
+    }`,
+    "app/manifest.ts": `export default function manifest() { return { name: "Map" }; }`,
+  }));
+  assert.equal(run.status, "succeeded", run.error);
+  assert.match(run.changes["src/routes/__root.tsx"] ?? "", /fileManifest\(undefined, "\/manifest\.webmanifest"\)/);
+  const checks = (run.output as Output).report.checks;
+  assert.match(checks.find(c => c.id === "early-response-headers")?.reason ?? "", /TRACE.*proxy/);
+  assert.match(checks.find(c => c.id === "web-manifest")?.reason ?? "", /manifest.*Cache-Control.*OPTIONS/);
+  const control = await runFixture(fixtureApp({}));
+  assert.equal(control.status, "succeeded", control.error);
+  assert.doesNotMatch(control.changes["src/routes/__root.tsx"] ?? "", /fileManifest/);
+  assert.ok(!(control.output as Output).report.checks.some(c => ["early-response-headers", "web-manifest"].includes(c.id)));
+});
+
+test("self-hosting report distinguishes the default gzip policy, opt-out and unresolved setting", async () => {
+  for (const [config, expected] of [
+    ["", /gzip on/],
+    ["export default { compress: true }", /gzip on/],
+    ["export default { compress: false }", /gzip off/],
+    ["export default { compress: process.env.MODE === 'small' }", /verify.*compress/i],
+    ["const cfg = { compress: false }; cfg.compress = true; export default cfg", /verify.*compress/i],
+    ["export default { compress: true, ...globalThis.settings }", /verify.*compress/i],
+  ] as const) {
+    const run = await runFixture(fixtureApp(config ? { "next.config.js": config } : {}));
+    assert.equal(run.status, "succeeded", run.error);
+    const check = (run.output as Output).report.checks.find(item => item.id === "response-compression");
+    assert.equal(check?.status, "unavailable");
+    const reason = check?.reason ?? "";
+    assert.match(reason, expected);
+    if (config === "export default { compress: false }") assert.doesNotMatch(reason, /compressPublicAssets|no longer compressed/);
+    else assert.match(reason, /pages and JS\/CSS.*proxy or CDN.*compressPublicAssets.*Vary.*ETag.*304/i);
+    if (config.includes("false")) assert.doesNotMatch(reason, /gzip on/);
+    assert.match(run.changes?.["src/start/REPORT.md"] ?? "", /response-compression/);
+  }
+});
+
 test("one refusal reports independent output, request protection, static deployment and source observations without writes", async () => {
   const run = await runFixture(fixtureApp({
     "src/router.tsx": "export const existing = true;",
@@ -199,4 +239,12 @@ test("a config wrapper whose Vite plugin serves its own routes is reported as pl
     assert.ok(!output.report.issues.some(candidate => candidate.id === "plugin-served-routes"), config);
     assert.ok(!output.flagged.some(candidate => candidate.why.startsWith("plugin-served routes:")), config);
   }
+});
+
+test("unapplied fallback rewrites have a specific 404 warning in the migration report", async () => {
+  const run = await runFixture(fixtureApp({
+    "next.config.mjs": `export default { async rewrites() { return { fallback: [{ source: "/old", destination: "/new" }] }; } };`,
+  }));
+  const issue = (run.output as Output).report.issues.find(entry => entry.id === "fallback-rewrites");
+  assert.match(issue?.done ?? "", /fallback rules.*404/);
 });

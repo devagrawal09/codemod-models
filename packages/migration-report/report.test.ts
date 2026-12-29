@@ -22,7 +22,7 @@ const example: Issue = {
 
 test("deduplicates kinds and options without losing paths or tradeoffs", () => {
   const extra: Issue = { ...example,
-    locations: [...example.locations, { file: "app/a.tsx", line: 4 }, { file: "/example/project/app.ts", line: 3 }],
+    locations: [...example.locations, { file: "app/a.tsx", line: 4 }, { file: "/home/user/work/app.ts", line: 3 }],
     options: [{ ...example.options[0]!, tradeoffs: ["Requires an app test."] }],
   };
   const make = (issues: Issue[]) => buildReport({ workflow: "one-to-two", status: "refused", issues });

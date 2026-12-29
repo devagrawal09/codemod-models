@@ -9,7 +9,7 @@ import { STAND_INS_DIR, localNames, normalizePath, relativePath } from "./shared
 import type { FromStep } from "./shared.ts";
 import { ALLOWED_ORIGINS_MODULE } from "./stand-ins.ts";
 import { files } from "codemod/files";
-import { accessedProperty, identifierName, propertyName, stringValue, turbopackAliasFacts } from "@codemod-models/next-16";
+import { accessedProperty, identifierName, nextCompression, propertyName, stringValue, turbopackAliasFacts } from "@codemod-models/next-16";
 import type { AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { remove, replace } from "codemod/ast-edit";
 import { symbols } from "codemod/semantic";
@@ -43,7 +43,7 @@ const DROPPED: Record<string, string> = {
     "TanStack Router types links and navigation from the route tree already (the links the migration made native; string hrefs on the stand-ins aren't checked)",
   poweredByHeader: "TanStack Start sends no x-powered-by header",
   productionBrowserSourceMaps: "Vite's build.sourcemap defaults to off",
-  compress: "the host compresses responses",
+  compress: "Nitro does not configure dynamic response compression; see the response-compression check in REPORT.md",
   generateEtags: "Next.js only",
   devIndicators: "Next.js only",
   logging: "Next.js only",
@@ -89,6 +89,16 @@ export const pluginServedRoutesGap = (wrapper: string, plugin: string) =>
   `${PLUGIN_SERVED_ROUTES} ${wrapper}'s endpoints were route handlers on Next.js; the ${plugin} plugin now registers them with Nitro, which answers them before src/server.ts. next.config's headers() are on their responses (built server and vite dev). proxy.ts and next.config's redirects() and rewrites() don't run for them, and a method an endpoint doesn't implement gets the plugin handler's own answer, not Next.js's 405 or its automatic OPTIONS 204. The plugin decides the paths (the migration doesn't read them): take them from the plugin's documentation, and guard them at the endpoint or a front proxy if proxy.ts protected them`;
 
 export const STATIC_EXPORT_GAP = 'static export (output: "export") is not converted; the migration writes a Nitro server instead. Configure Start prerendering and verify its output before deploying to a static host';
+export const UNREAD_CONFIG_SPREAD = "Unread next.config ";
+export const PROJECTED_CONFIG_METHOD = "Config method may depend on omitted settings: ";
+export const PUBLIC_NEXT_CONFIG_KEYS = new Set([
+  "amp", "assetPrefix", "basePath", "cacheComponents", "compress", "crossOrigin", "devIndicators",
+  "distDir", "env", "eslint", "experimental", "generateBuildId", "headers", "htmlLimitedBots", "images",
+  "logging", "onDemandEntries", "output", "outputFileTracingExcludes", "outputFileTracingIncludes",
+  "outputFileTracingRoot", "pageExtensions", "poweredByHeader", "productionBrowserSourceMaps",
+  "reactCompiler", "reactStrictMode", "redirects", "rewrites", "sassOptions", "serverExternalPackages",
+  "trailingSlash", "transpilePackages", "turbopack", "typescript", "webpack",
+]);
 
 /** Options src/server.ts and vite.config.ts read from app.config at runtime and build time. */
 /**
@@ -124,7 +134,7 @@ export const isKeptOption = (key: string): boolean => KEPT.has(key);
 // Do not let an app alias bypass the migration's framework substitutions, server/client markers, or generated internals.
 export const RESERVED_TURBOPACK_ALIAS = /^(?:server-only(?:\.js)?$|client-only(?:\.js)?$|next$|next\/|@tanstack\/|virtual:next-to-start\/)/;
 
-function turbopackAliasOption(option: SgNode): { text: string; onlyAlias: boolean; flags: { line: number; why: string }[] } | null {
+function turbopackAliasOption(option: SgNode): { text: string; onlyAlias: boolean; unknownOption: boolean; flags: { line: number; why: string }[] } | null {
   const { member, unknownOption, onlyAlias, entries } = turbopackAliasFacts(option);
   if (!member && !unknownOption) return null;
   const flags: { line: number; why: string }[] = [];
@@ -148,7 +158,7 @@ function turbopackAliasOption(option: SgNode): { text: string; onlyAlias: boolea
     }
   }
   const whole = option.kind() === "shorthand_property_identifier" ? `turbopack: ${option.text()}` : option.text();
-  return { text: unknownOption ? whole : `turbopack: { ${member!.text()} }`, onlyAlias, flags };
+  return { text: unknownOption ? whole : `turbopack: { ${member!.text()} }`, onlyAlias, unknownOption, flags };
 }
 
 /**
@@ -314,7 +324,15 @@ export function decodedKey(pair: SgNode): string | null {
 }
 
 export interface ConfigFacts {
-  aliasFlags?: { line: number; why: string }[];
+  hasResponseHeaders?: boolean;
+  compression?: ReturnType<typeof nextCompression>;
+  conventionIconSizes?: boolean;
+  configSpreads?: {
+    flags: { file: string; line: number; why: string }[];
+    handledLines: number[];
+  };
+  staticImages?: boolean;
+  aliasFlags?: { file?: string; line: number; why: string }[];
   styledJsx?: { useLightningcss: boolean };
   styledJsxRuntime?: boolean;
   /** Keys app.config keeps though the migration drops them elsewhere, because next.config's code uses them. */
@@ -335,6 +353,7 @@ export interface ConfigFacts {
   configFunction?: boolean;
   /** Line of an output option that requests or may request a static export. */
   staticExportLine?: number;
+  staticExportFile?: string;
   /** A conditional export is checked on the evaluated config during Vite startup. */
   conditionalExport?: { line: number; file: string };
   lingui: boolean;
@@ -380,8 +399,9 @@ function applyText(text: string, edits: TextEdit[]): string {
 }
 
 /** A node's range as indexes into its file's text: jssg counts UTF-8 bytes, JavaScript strings count UTF-16 units. */
-function range(node: SgNode): { start: number; end: number } {
-  const text = node.getRoot().root().text();
+function range(node: SgNode, includeLeading = false): { start: number; end: number } {
+  const root = node.getRoot().root();
+  const text = (includeLeading ? " ".repeat(root.range().start.index) : "") + root.text();
   return {
     start: stringIndex(text, node.range().start.index),
     end: stringIndex(text, node.range().end.index),
@@ -406,6 +426,371 @@ export function keyOf(pair: SgNode): string {
       ? pair
       : (pair.field("key") ?? pair.field("name"));
   return propertyName(key) ?? key?.text() ?? "";
+}
+
+type ConfigMember = { node: SgNode; via?: string; file?: string };
+type ConfigShape = Map<string, ConfigMember>;
+type ConfigPaths = { file: string; appDir: string; aliases: Readonly<Record<string, readonly string[]>> };
+const namedChildren = (node: SgNode) => node.children().filter((child) => child.isNamed() && !child.is("comment"));
+const innerValue = (input: SgNode | null | undefined): SgNode | undefined => {
+  let node = input ?? undefined;
+  while (node && ["as_expression", "satisfies_expression", "parenthesized_expression", "type_assertion"].includes(node.kind())) {
+    const children = namedChildren(node);
+    node = node.is("type_assertion") ? children.at(-1) : children[0];
+  }
+  return node;
+};
+const optionKey = (member: SgNode) => propertyName(member.is("shorthand_property_identifier")
+  ? member : member.field("key") ?? member.field("name"));
+const computedOption = (member: SgNode) => (member.field("key") ?? member.field("name"))?.is("computed_property_name");
+const configSourceExts = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"];
+const spreadMethodUnreadable = (member: SgNode) => member.is("method_definition") &&
+  (member.children().some((child) => child.is("get") || child.is("set")) || !!member.find({ rule: { kind: "super" } }));
+
+/** Resolve one unambiguous source file. Never inspect a package import or choose between two plausible files. */
+function configSpreadTarget(from: string, request: string, paths?: ConfigPaths): string | null {
+  if (/[\\%?#]/.test(request)) return null;
+  let target: string;
+  if (/^\.\.?\//.test(request)) {
+    target = [...from.split("/").slice(0, -1), request].join("/");
+  } else {
+    if (!paths) return null;
+    const choices = Object.entries(paths.aliases).flatMap(([pattern, targets]) => {
+      const [prefix, suffix, extra] = pattern.split("*");
+      if (request === pattern && suffix === undefined) return [{ priority: Infinity, middle: "", targets }];
+      if (prefix === undefined || suffix === undefined || extra !== undefined || !request.startsWith(prefix) ||
+          !request.endsWith(suffix) || request.length < pattern.length - 1) return [];
+      return [{ priority: prefix.length, middle: request.slice(prefix.length, request.length - suffix.length), targets }];
+    }).sort((a, b) => b.priority - a.priority);
+    const found = choices[0];
+    if (!found || choices[1]?.priority === found.priority || found.targets.length !== 1 || !/^\.\.?\//.test(found.targets[0]!)) return null;
+    target = `${paths.appDir}/${found.targets[0]!.replace("*", found.middle)}`;
+  }
+  const pieces: string[] = [];
+  for (const part of target.split("/")) {
+    if (part === "..") {
+      if (!pieces.length) return null;
+      pieces.pop();
+    } else if (part && part !== ".") pieces.push(part);
+  }
+  const base = pieces.join("/");
+  try {
+    if (configSourceExts.some((ext) => base.endsWith(ext)) && files.exists(base))
+      return base.endsWith(".d.ts") ? null : base;
+    // A directory package or a competing non-source file can change what Next resolves.
+    if (files.exists(base)) {
+      let regularFile = false;
+      try { regularFile = typeof files.read(base) === "string"; } catch { /* directory */ }
+      if (regularFile) return null;
+    }
+    if ([".json", ".node", ".tsx", ".jsx", "/package.json", "/index.json", "/index.node", "/index.tsx", "/index.jsx"]
+      .some((end) => files.exists(base + end))) return null;
+    const stem = base.replace(/\.(?:js|mjs|cjs)$/, "");
+    const candidates = [
+      ...configSourceExts.map((ext) => stem + ext),
+      ...configSourceExts.map((ext) => `${base}/index${ext}`),
+    ].filter((file) => files.exists(file));
+    return candidates.length === 1 ? candidates[0]! : null;
+  } catch { return null; }
+}
+
+function spreadShape(node: SgNode | undefined, binding: (name: string, use: SgNode) => ConfigShape | undefined): ConfigShape | undefined {
+  if (!node) return;
+  const name = identifierName(node);
+  if (name !== null) return binding(name, node);
+  if (!node.is("object")) return;
+  const shape: ConfigShape = new Map();
+  for (const member of namedChildren(node)) {
+    if (member.is("spread_element")) {
+      const spread = spreadShape(innerValue(namedChildren(member)[0]), binding);
+      if (!spread) return;
+      for (const [key, value] of spread) shape.set(key, value);
+      continue;
+    }
+    const key = optionKey(member);
+    if (key === null || key === "__proto__" || computedOption(member) || spreadMethodUnreadable(member)) return;
+    shape.set(key, { node: member });
+  }
+  return shape;
+}
+
+const consts = (statement: SgNode): SgNode[] => statement.is("lexical_declaration") && statement.child(0)?.is("const")
+  ? namedChildren(statement) : [];
+const typeOnly = (statement: SgNode) => ["interface_declaration", "type_alias_declaration"].includes(statement.kind()) ||
+  /^\s*(?:export|import)\s+type\b/.test(statement.text()) ||
+  statement.is("export_statement") && ["interface_declaration", "type_alias_declaration"].includes(statement.field("declaration")?.kind() ?? "");
+
+/** Read immutable exports from a module whose initialization is only data. Retain its original closures at build time. */
+function configSpreadModule(file: string, seen: ReadonlySet<string>): Map<string, ConfigShape> | undefined {
+  if (seen.has(file) || seen.size >= 24) return;
+  try {
+    const root = parse({ path: file, text: files.read(file) }).root();
+    if (hasSyntaxError(root)) return;
+    const objects = new Map<string, ConfigShape>();
+    const values = new Set<string>();
+    const exports = new Map<string, ConfigShape>();
+    const binding = (name: string) => objects.get(name);
+    const next = new Set(seen).add(file);
+    const data = (value: SgNode | undefined): boolean => {
+      const node = innerValue(value);
+      if (!node) return false;
+      if (["string", "number", "true", "false", "null", "undefined", "function_expression", "arrow_function"].includes(node.kind())) return true;
+      const id = identifierName(node);
+      if (id !== null) return values.has(id);
+      if (node.is("array")) return namedChildren(node).every(data);
+      if (!node.is("object")) return false;
+      return namedChildren(node).every((member) => {
+        if (member.is("spread_element")) return !!spreadShape(innerValue(namedChildren(member)[0]), binding) &&
+          data(namedChildren(member)[0]);
+        if (optionKey(member) === null || optionKey(member) === "__proto__") return false;
+        if (member.is("method_definition")) return !member.children().some((child) => child.is("get") || child.is("set"));
+        return member.is("shorthand_property_identifier") ? values.has(member.text()) : data(member.field("value") ?? undefined);
+      });
+    };
+    for (const child of namedChildren(root)) {
+      if (typeOnly(child)) continue;
+      if (child.is("import_statement")) {
+        const source = stringValue(child.field("source"));
+        const imports = configSpreadImports(child);
+        const target = source && configSpreadTarget(file, source);
+        const imported = target && configSpreadModule(target, next);
+        if (!imports.length || !imported) return;
+        for (const { local, name } of imports) {
+          const shape = imported.get(name);
+          if (!shape) return;
+          objects.set(local, shape);
+          values.add(local);
+        }
+        continue;
+      }
+      if (child.is("function_declaration")) {
+        const name = identifierName(child.field("name"));
+        if (name === null) return;
+        values.add(name);
+        continue;
+      }
+      const isExport = child.is("export_statement");
+      if (isExport && child.children().some((part) => part.is("default"))) {
+        const value = innerValue(child.field("value"));
+        const shape = spreadShape(value, binding);
+        if (!shape || !data(value)) return;
+        exports.set("default", shape);
+        continue;
+      }
+      const statement = isExport ? child.field("declaration") : child;
+      const declarations = statement ? consts(statement) : [];
+      if (!declarations.length) return;
+      for (const decl of declarations) {
+        const name = identifierName(decl.field("name"));
+        const value = innerValue(decl.field("value"));
+        if (name === null || !data(value)) return;
+        const shape = spreadShape(value, binding);
+        if (shape) objects.set(name, shape);
+        if (isExport && shape) exports.set(name, shape);
+        values.add(name);
+      }
+    }
+    return new Map([...exports].map(([name, shape]) => [name, new Map([...shape].map(([key, entry]) =>
+      [key, { ...entry, file: entry.file ?? file }]))]));
+  } catch { return; }
+}
+
+function configSpreadImports(statement: SgNode) {
+  const clause = namedChildren(statement).find((node) => node.is("import_clause"));
+  if (!clause || typeOnly(statement)) return [];
+  return namedChildren(clause).flatMap((node) => {
+    if (node.is("identifier")) return [{ local: node.text(), name: "default" }];
+    if (!node.is("named_imports")) return [];
+    return namedChildren(node).flatMap((spec) => {
+      if (spec.children().some((child) => child.is("type"))) return [];
+      const name = identifierName(spec.field("name"));
+      const local = identifierName(spec.field("alias") ?? spec.field("name"));
+      return name && local ? [{ name, local }] : [];
+    });
+  });
+}
+
+/** The writer needs values, not just an inventory of possible keys. An unread layer never replaces a known value silently. */
+function readConfigSpreads(root: SgNode, object: SgNode, paths?: ConfigPaths) {
+  const members = namedChildren(object);
+  if (!members.some((member) => member.is("spread_element"))) return;
+  const scopes = [root];
+  for (let parent = object.parent(); parent; parent = parent.parent())
+    if (parent.is("statement_block")) scopes.splice(1, 0, parent);
+  const declarations = new Map(scopes.flatMap((scope) => namedChildren(scope).flatMap(consts))
+    .map((decl) => [identifierName(decl.field("name")), decl] as const));
+  const importStatements = namedChildren(root).filter((statement) => statement.is("import_statement") && !typeOnly(statement));
+  const imports = new Map(importStatements
+    .flatMap((statement) => configSpreadImports(statement).map((entry) => [entry.local, { ...entry, statement }] as const)));
+  // A bare import may have patched exactly the object the next import exposes.
+  const hasSideEffectImport = importStatements.some((statement) =>
+    !namedChildren(statement).some((node) => node.is("import_clause")));
+  const references = root.findAll({ rule: { any: ["identifier", "shorthand_property_identifier", "shorthand_property_identifier_pattern"]
+    .map((kind) => ({ kind })) } });
+  const active = new Set<string>();
+  const importTargets = new Map<number, string>();
+  const spreadBindings = new Set<string>();
+  const spreadValues = new Map<string, SgNode | undefined>();
+  const cache = new Map<string, ReturnType<typeof configSpreadModule>>();
+  const readTarget = (path: string) => {
+    if (!paths) return;
+    if (!cache.has(path)) cache.set(path, configSpreadModule(path, new Set([paths.file])));
+    return cache.get(path);
+  };
+  // Another local import can alter the spread object, even with a binding
+  // (e.g. an imported function called before export). Require data-only
+  // imports here as well as in the imported spread module.
+  const hasUnprovedLocalImports = paths && importStatements.some((statement) => {
+    const request = stringValue(statement.field("source"));
+    if (request === null) return true;
+    const target = configSpreadTarget(paths.file, request, paths);
+    if (!target) return /^\.\.?\//.test(request);
+    const module = readTarget(target);
+    return !module || !configSpreadImports(statement).every(({ name }) => module.has(name));
+  });
+  const binding = (name: string, use: SgNode): ConfigShape | undefined => {
+    if (active.has(name) || active.size >= 24) return;
+    const decl = declarations.get(name);
+    const imported = imports.get(name);
+    const source = imported?.statement.field("source");
+    const spec = stringValue(source ?? null);
+    const ownUses = references.filter((ref) => identifierName(ref) === name);
+    const spreadsOnly = ownUses.every((ref) => {
+      if (decl?.field("name")?.equals(ref) ||
+          imported?.statement.findAll({ rule: { kind: "identifier" } }).some((id) => id.equals(ref))) return true;
+      let parent = ref.parent();
+      while (parent && ["as_expression", "satisfies_expression", "parenthesized_expression", "type_assertion"].includes(parent.kind()))
+        parent = parent.parent();
+      return parent?.is("spread_element");
+    });
+    if (!spreadsOnly) return;
+    if (decl && decl.range().start.index < use.range().start.index) {
+      spreadBindings.add(name);
+      const value = innerValue(decl.field("value"));
+      spreadValues.set(name, value);
+      active.add(name);
+      const shape = spreadShape(value, binding);
+      active.delete(name);
+      if (shape) return new Map([...shape].map(([key, entry]) => [key, { ...entry, via: name }]));
+    }
+    if (!paths || !source || !spec || !imported || hasSideEffectImport || hasUnprovedLocalImports) return;
+    const target = configSpreadTarget(paths.file, spec, paths);
+    if (!target) return;
+    const shape = readTarget(target)?.get(imported.name);
+    if (!shape) return;
+    importTargets.set(source.range().start.index, target);
+    return new Map([...shape].map(([key, entry]) => [key, { ...entry, via: name }]));
+  };
+  const possibleKeys = (value: SgNode | undefined, seen: ReadonlySet<string> = new Set()): Set<string> | null => {
+    if (!value) return null;
+    const shape = spreadShape(value, binding);
+    if (shape) return new Set(shape.keys());
+    const name = identifierName(value);
+    if (name !== null && !seen.has(name) && seen.size < 24 && spreadValues.has(name))
+      return possibleKeys(spreadValues.get(name), new Set(seen).add(name));
+    if (value.is("ternary_expression")) {
+      const yes = possibleKeys(innerValue(value.field("consequence")), seen);
+      const no = possibleKeys(innerValue(value.field("alternative")), seen);
+      return yes && no ? new Set([...yes, ...no]) : null;
+    }
+    if (value.is("object")) {
+      const keys = new Set<string>();
+      for (const member of namedChildren(value)) {
+        if (member.is("spread_element")) {
+          const nested = possibleKeys(innerValue(namedChildren(member)[0]), seen);
+          if (!nested) return null;
+          for (const key of nested) keys.add(key);
+        } else {
+          const key = optionKey(member);
+          if (key === null) return null;
+          keys.add(key);
+        }
+      }
+      return keys;
+    }
+    if (["null", "true", "false", "number"].includes(value.kind())) return new Set();
+    return null;
+  };
+  const pairs: ConfigShape = new Map();
+  const lastKnown = new Map<string, number>();
+  const opaque: { member: SgNode; index: number; keys: Set<string> | null }[] = [];
+  const handledLines = new Set<number>();
+  const lowered = new Map<number, TextEdit>();
+  const folding = new Set<string>();
+  const noteOpaque = (member: SgNode, index: number, keys: Set<string> | null, via?: string) => {
+    opaque.push({ member, index, keys });
+    if (via) {
+      const siblings = member.parent()?.children() ?? [];
+      const at = siblings.findIndex((child) => child.equals(member));
+      const next = siblings.slice(at + 1).find((child) => !child.is("comment"));
+      const { start, end } = range(member, true);
+      lowered.set(member.range().start.index, { start, end: next?.is(",") ? range(next, true).end : end, text: "" });
+    }
+  };
+  let position = 0;
+  const fold = (member: SgNode, nested = false, via?: string) => {
+    const index = position++;
+    const line = member.range().start.line + 1;
+    const value = innerValue(namedChildren(member)[0]);
+    const put = (key: string, entry: ConfigMember) => {
+      pairs.set(key, entry);
+      lastKnown.set(key, index);
+    };
+    if (member.is("spread_element")) {
+      // The model may cite an inner spread or computed key instead of this outer member.
+      handledLines.add(line);
+      for (const nested of member.findAll({ rule: { any: [{ kind: "spread_element" }, { kind: "computed_property_name" }] } }))
+        handledLines.add(nested.range().start.line + 1);
+      // Inline literals have the same scope as the config. Keep their own
+      // keys even if an inner spread is unreadable, at their position in order.
+      if (value?.is("object")) {
+        for (const child of namedChildren(value)) fold(child, true, via);
+        return;
+      }
+      const shape = spreadShape(value, binding);
+      if (shape) {
+        for (const [key, entry] of shape) put(key, via ? { ...entry, via } : entry);
+        return;
+      }
+      const name = identifierName(value);
+      const local = name === null ? undefined : spreadValues.get(name);
+      if (name && local?.is("object") && local.range().end.index <= member.range().start.index && !folding.has(name)) {
+        // Leave the local in its own scope and use its fields, but don't
+        // leave opaque layers in its initializer for the Start build to run.
+        folding.add(name);
+        for (const child of namedChildren(local)) fold(child, true, via ?? name);
+        folding.delete(name);
+      } else noteOpaque(member, index, possibleKeys(value), via);
+    } else {
+      const key = optionKey(member);
+      if (nested && key === "__proto__" && member.is("pair") && !member.field("key")?.is("computed_property_name")) return;
+      if (key !== null && !computedOption(member) && !(nested && (key === "__proto__" || spreadMethodUnreadable(member)))) put(key, { node: member, via });
+      else {
+        handledLines.add(line);
+        noteOpaque(member, index, key === null ? null : new Set([key]), via);
+      }
+    }
+  };
+  for (const member of members) fold(member);
+  const unproven = new Set<string>();
+  const flags = opaque.flatMap(({ member, index, keys }) => {
+    const affected = [...(keys ?? new Set([...KEPT, ...Object.keys(DROPPED), "assetPrefix", ...pairs.keys()]))]
+      .filter((key) => (lastKnown.get(key) ?? -1) < index).sort();
+    if (keys && !affected.length) return [];
+    const names = affected.filter((key) => PUBLIC_NEXT_CONFIG_KEYS.has(key) || KEPT.has(key) || Object.hasOwn(DROPPED, key));
+    const kept = names.filter((key) => pairs.has(key));
+    for (const key of kept) unproven.add(key);
+    const value = innerValue(namedChildren(member)[0]);
+    const id = identifierName(value);
+    const callee = value?.is("call_expression") ? identifierName(value.field("function")) : null;
+    // Don't quote source expressions: a conditional, call argument or object value can contain secrets.
+    const label = id && /^[\w$]+$/.test(id) ? `...${id}` : callee && /^[\w$]+$/.test(callee) ? `...${callee}()` : value?.is("ternary_expression")
+      ? "conditional spread" : value?.is("object") ? "object spread with unread members" : "expression at this line";
+    const risks = `${affected.includes("headers") ? " Security headers may be missing or wrong." : ""}${affected.includes("redirects") ? " Login redirects may be missing or wrong." : ""}`;
+    return [{ file: paths?.file ?? "next.config", line: member.range().start.line + 1,
+      why: `${UNREAD_CONFIG_SPREAD}${member.is("spread_element") ? "spread" : "computed key"} (${label}): not evaluated; it may set or replace ${names.join(", ")}${!keys || names.length < affected.length ? `${names.length ? " and " : ""}other settings` : ""}.${kept.length ? ` The visible ${kept.join(", ")} values are unproven.` : ""}${risks} Check before you deploy: build the original Next app, compare headers, redirects, rewrites and basePath in .next/routes-manifest.json with app.config.ts, and update the migrated settings by hand` }];
+  });
+  return { pairs, flags, handledLines: [...handledLines], unproven, importTargets, spreadBindings, lowered: [...lowered.values()] };
 }
 
 function isModuleExports(node: SgNode | null): boolean {
@@ -843,9 +1228,15 @@ export function migrateNextConfig(
   configFile?: string,
   confirmServerOutput = false,
   styledJsx?: ConfigFacts["styledJsx"],
+  configPaths?: ConfigPaths,
 ): MigratedConfig {
-  const text = root.text();
-  const edits: TextEdit[] = jsConfigParameterEdits(root);
+  const spread = readConfigSpreads(root, configObject, configPaths);
+  const unreadSpread = !!spread?.flags.length;
+  // The parser excludes leading whitespace from the program text, but its offsets include it.
+  const text = spread ? " ".repeat(root.range().start.index) + root.text() : root.text();
+  const sourceRange = (node: SgNode) => range(node, !!spread);
+  const edits: TextEdit[] = jsConfigParameterEdits(root, sourceRange);
+  if (spread) edits.push(...spread.lowered);
   const constantsImport = supportImport.replace(/\/request$/, "/constants");
   const facts: ConfigFacts = {
     lingui: false,
@@ -856,27 +1247,58 @@ export function migrateNextConfig(
     unknown: [],
     mdx: readMdx(root),
     contentPlugins: readContentPlugins(root, wrappers, fumadocsVite, relocate ? undefined : configFile),
+    ...(spread ? { configSpreads: { flags: spread.flags, handledLines: spread.handledLines } } : {}),
   };
 
-  const membersByOffset = new Map(root.findAll({
-    rule: { any: ["pair", "method_definition", "shorthand_property_identifier"].map(kind => ({ kind })) },
-  }).map(node => [node.range().start.index, node]));
-  const pairs = new Map<string, SgNode>();
-  for (const { start, end } of members) {
-    const node = membersByOffset.get(start);
-    if (node?.range().end.index === end) pairs.set(keyOf(node), node);
+  const pairs: ConfigShape = spread?.pairs ?? new Map();
+  if (!spread) {
+    const membersByOffset = new Map(root.findAll({
+      rule: { any: ["pair", "method_definition", "shorthand_property_identifier"].map(kind => ({ kind })) },
+    }).map(node => [node.range().start.index, node]));
+    for (const { start, end } of members) {
+      const node = membersByOffset.get(start);
+      if (node?.range().end.index === end) pairs.set(keyOf(node), { node });
+    }
   }
+  const readVia = (key: string, via: string) => `${via}[${JSON.stringify(key)}]`;
+  const whole = (key: string, { node, via }: ConfigMember) => via
+    ? `${/^[A-Z_$][\w$]*$/i.test(key) ? key : JSON.stringify(key)}: ${readVia(key, via)}` : node.text();
   const kept: string[] = [];
+  facts.compression = nextCompression(pairs.get("compress")?.node, wrappers.length > 0 || unreadSpread);
+  if (pairs.has("headers")) facts.hasResponseHeaders = true;
   let partialTurbopack: string | undefined;
-  for (const [key, pair] of pairs) {
+  for (const [key, entry] of pairs) {
+    const { node: pair, via, file } = entry;
+    if (spread && EVALUATED_OPTIONS.has(key) && (pair.is("method_definition") || pair.field("value")?.is("function_expression"))) {
+      const receiver = pair.findAll({ rule: { kind: "this" } }).find((reference) => {
+        const member = reference.parent();
+        const name = member?.field("object")?.equals(reference) ? accessedProperty(member) : null;
+        return name === null || !KEPT.has(name) || !pairs.has(name);
+      });
+      if (receiver && configFile)
+        facts.configSpreads!.flags.push({
+          file: file ?? configFile,
+          line: receiver.range().start.line + 1,
+          why: `${PROJECTED_CONFIG_METHOD}${key}() uses this, which may read options Start leaves out.${key === "headers" ? " Security headers may be missing or wrong." : key === "redirects" ? " Login redirects may be missing or wrong." : ""} Compare this method's output before deploying`,
+        });
+    }
+    if (file) {
+      const flags = [
+        ...(key === "rewrites" ? fallbackRewriteFlags(pair, file) : []),
+        ...(key === "headers" ? paramHeaderKeyFlags(pair, file) : []),
+        ...serverPhaseFlags(pair, file),
+      ];
+      if (flags.length) (facts.computedTargets ??= []).push(...flags);
+    }
     if (key.startsWith("outputFileTracing")) facts.runtimeFiles = true;
     if (key === "output" && couldExport(pair.field("value"))) {
       const line = pair.range().start.line + 1;
       if (configFile && optionalStaticExport(pair.field("value"), confirmServerOutput)) {
-        facts.conditionalExport = { line, file: configFile };
-        kept.push(pair.text());
+        facts.conditionalExport = { line, file: file ?? configFile };
+        kept.push(whole(key, entry));
       } else {
         facts.staticExportLine = line;
+        if (file) facts.staticExportFile = file;
         facts.dropped.push({ key, why: STATIC_EXPORT_GAP });
       }
       continue;
@@ -893,9 +1315,11 @@ export function migrateNextConfig(
       facts.svgr = true;
     const alias = key === "turbopack" ? turbopackAliasOption(pair) : null;
     if (alias) {
-      partialTurbopack = alias.text;
+      partialTurbopack = via
+        ? alias.unknownOption ? whole(key, entry) : `turbopack: { resolveAlias: ${readVia(key, via)}.resolveAlias }`
+        : alias.text;
       kept.push(partialTurbopack);
-      facts.aliasFlags = alias.flags;
+      facts.aliasFlags = file ? alias.flags.map((flag) => ({ file, ...flag })) : alias.flags;
     }
     if (alias?.onlyAlias) continue;
     if (key === "compiler" && styledJsx && pair.field("value")?.is("object")) {
@@ -903,9 +1327,9 @@ export function migrateNextConfig(
       const known = members.filter(member => member.is("pair") && decodedKey(member) === "styledJsx");
       // Copy just the independently read literal. Other compiler settings
       // retain their original diagnostic and must not piggyback on this one.
-      if (known.length) kept.push(`compiler: { ${known.at(-1)!.text()} }`);
+      if (known.length) kept.push(`compiler: { ${via ? `styledJsx: ${readVia(key, via)}.styledJsx` : known.at(-1)!.text()} }`);
       if (known.length !== members.length) facts.unknown.push(key);
-    } else if (KEPT.has(key)) kept.push(pair.text());
+    } else if (KEPT.has(key)) kept.push(whole(key, entry));
     else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
@@ -923,7 +1347,7 @@ export function migrateNextConfig(
       const partial = kept.findIndex(entry => entry.startsWith("compiler: {"));
       if (partial >= 0) kept.splice(partial, 1);
     }
-    kept.push(pair.text());
+    kept.push(whole(key, pair));
     facts.dropped = facts.dropped.filter((entry) => entry.key !== key);
     facts.unknown = facts.unknown.filter((entry) => entry !== key);
     facts.keptForUse = [...(facts.keptForUse ?? []), key];
@@ -971,8 +1395,10 @@ export function migrateNextConfig(
     }
   }
   const objectEdit = {
-    ...range(configObject),
-    text: kept.length ? `{\n  ${kept.join(",\n  ")},\n}` : "{}",
+    ...sourceRange(configObject),
+    text: kept.length || unreadSpread
+      ? `{\n${unreadSpread ? `  // Unread next.config spread or key: ${spread?.unproven.size ? "the settings below may have been replaced. " : ""}Check the migration report before deploying.\n` : ""}${kept.length ? `  ${kept.join(",\n  ")},\n` : ""}}`
+      : "{}",
   };
   edits.push(objectEdit);
 
@@ -1058,7 +1484,7 @@ export function migrateNextConfig(
       child.children().some((c) => c.kind() === "default")
     ) {
       exported = child.field("value") ?? child.field("declaration");
-      if (exported) exportEdit = { start: range(child).start, end: range(exported).start, text: "" };
+      if (exported) exportEdit = { start: sourceRange(child).start, end: sourceRange(exported).start, text: "" };
     } else {
       const assignment =
         child.kind() === "expression_statement" ? child.child(0) : null;
@@ -1068,10 +1494,10 @@ export function migrateNextConfig(
       )
         continue;
       exported = assignment.field("right");
-      const left = range(assignment.field("left")!);
+      const left = sourceRange(assignment.field("left")!);
       exportEdit = {
         start: left.start,
-        end: range(exported!).start,
+        end: sourceRange(exported!).start,
         text: "export default ",
       };
       edits.push(exportEdit);
@@ -1088,10 +1514,10 @@ export function migrateNextConfig(
       if (!edits.includes(exportEdit)) edits.push(exportEdit);
       // As an expression it needs its statement ended (a function declaration had none).
       if (!child.text().trimEnd().endsWith(";"))
-        edits.push({ start: range(child).end, end: range(child).end, text: ";" });
+        edits.push({ start: sourceRange(child).end, end: sourceRange(child).end, text: ";" });
     }
     if (value && exported && value.text() !== exported.text()) {
-      const at = range(value);
+      const at = sourceRange(value);
       let inner = value.text();
       if (objectEdit.start >= at.start && objectEdit.end <= at.end) {
         inner =
@@ -1101,7 +1527,7 @@ export function migrateNextConfig(
         edits.splice(edits.indexOf(objectEdit), 1);
       }
       edits.push({
-        ...range(exported),
+        ...sourceRange(exported),
         text: keptPlugins.reduceRight(
           (wrapped, plugin) => `${plugin}(${wrapped})`,
           inner,
@@ -1143,8 +1569,8 @@ export function migrateNextConfig(
         withComment ? `${withComment.text()}\n${child.text()}` : child.text(),
       );
       edits.push({
-        start: range(withComment ?? child).start,
-        end: range(child).end,
+        start: sourceRange(withComment ?? child).start,
+        end: sourceRange(child).end,
         text: "",
       });
     }
@@ -1155,19 +1581,29 @@ export function migrateNextConfig(
   })) {
     const sourceNode = statement.field("source");
     const source = stringValue(sourceNode);
-    if (relocate && sourceNode && source && (source.startsWith("./") || source.startsWith("../"))) {
+    const provedTarget = sourceNode && spread?.importTargets.get(sourceNode.range().start.index);
+    if (provedTarget && sourceNode && configPaths) {
+      if (relocate || !source || !/^\.\.?\//.test(source)) {
+        const from = relocate?.to ?? configPaths.file;
+        const exact = relativePath(from, provedTarget);
+        const extensionless = exact.replace(/\.ts$/, "");
+        // Don't introduce an import that now requires allowImportingTsExtensions.
+        const request = configSpreadTarget(from, extensionless) === provedTarget ? extensionless : exact;
+        edits.push({ ...sourceRange(sourceNode), text: JSON.stringify(request) });
+      }
+    } else if (relocate && sourceNode && source && (source.startsWith("./") || source.startsWith("../"))) {
       const origin = relocate.from.split("/").slice(0, -1).join("/");
       const target = normalizePath(`${origin}/${source}`);
-      edits.push({ ...range(sourceNode), text: JSON.stringify(relativePath(relocate.to, target)) });
+      edits.push({ ...sourceRange(sourceNode), text: JSON.stringify(relativePath(relocate.to, target)) });
     }
     if (source === "next")
       edits.push({
-        ...range(statement),
+        ...sourceRange(statement),
         text: `import type { NextConfig } from ${JSON.stringify(supportImport)};`,
       });
     if (source === "next/constants") {
       edits.push({
-        ...range(statement.field("source")!),
+        ...sourceRange(statement.field("source")!),
         text: JSON.stringify(constantsImport),
       });
       continue;
@@ -1177,18 +1613,19 @@ export function migrateNextConfig(
       source?.startsWith("next/") ||
       wrappers.some((w) => statement.text().includes(w))
     ) {
-      if (source !== "next") edits.push({ ...range(statement), text: "" });
+      if (source !== "next") edits.push({ ...sourceRange(statement), text: "" });
     }
   }
 
-  edits.push(...requiresAsImports(required, constantsImport, wrappers));
+  edits.push(...requiresAsImports(required, constantsImport, wrappers, sourceRange));
 
   let appConfig = applyText(text, edits);
+  if (spread) appConfig = appConfig.trimStart();
   const buildImports = importsUsedBy(root, buildStatements.join("\n"));
   const droppedWrappers = wrappers.filter((name) =>
     /^[\w$]+$/.test(name) && !keptPlugins.includes(name),
   );
-  appConfig = dropUnused(appConfig, droppedWrappers);
+  appConfig = dropUnused(appConfig, droppedWrappers, spread?.spreadBindings);
   // Semicolon-free CommonJS config can leave a removed plugin's declaration
   // behind, still evaluating its require() in Vite's ESM config loader.
   const migratedRoot = parse({ text: appConfig, path: "app.config.ts" }).root();
@@ -1200,7 +1637,7 @@ export function migrateNextConfig(
     return !!name && droppedWrappers.includes(name) &&
       migratedRoot.findAll({ rule: { kind: "identifier", regex: `^${name.replace(/\$/g, "\\$")}$` } }).length === 1;
   });
-  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))), droppedWrappers);
+  appConfig = dropUnused(migratedRoot.commitEdits(unusedWrappers.map((statement) => remove(statement))), droppedWrappers, spread?.spreadBindings);
   if (!keepBuildWrappers) {
     // Count identifiers, not occurrences in strings: e.g. `intl` also appears
     // in the import source "next-intl/plugin".
@@ -1478,7 +1915,7 @@ const CONFIG_FUNCTION_KINDS = [
 ];
 
 /** A JS helper whose parameter is the key of process.env has a string contract. */
-function jsConfigParameterEdits(root: SgNode): TextEdit[] {
+function jsConfigParameterEdits(root: SgNode, sourceRange = range): TextEdit[] {
   if (!/\.[cm]?js$/.test(root.getRoot().filename()) || !/\bprocess\s*\.\s*env\s*\[/.test(root.text())) return [];
   if (boundNames(root).has("process")) return [];
   const edits: TextEdit[] = [];
@@ -1499,7 +1936,7 @@ function jsConfigParameterEdits(root: SgNode): TextEdit[] {
           node.parent()?.kind() === "subscript_expression" &&
           node.parent()?.field("index")?.equals(node) &&
           node.parent()?.field("object")?.text().replace(/\s/g, "") === "process.env")) continue;
-        edits.push({ ...range(param), text: single ? `(${param.text()}: string)` : `${param.text()}: string` });
+        edits.push({ ...sourceRange(param), text: single ? `(${param.text()}: string)` : `${param.text()}: string` });
       }
     }
   }
@@ -1560,11 +1997,12 @@ function requiresAsImports(
   required: ReturnType<typeof topLevelRequires>,
   constantsImport: string,
   wrappers: readonly string[],
+  sourceRange = range,
 ): TextEdit[] {
   const edits: TextEdit[] = [];
   for (const { statement, name, source } of required) {
     if (KEPT_PLUGINS.has(source) && name.kind() === "identifier") {
-      edits.push({ ...range(statement), text: `import ${name.text()} from ${JSON.stringify(source)};` });
+      edits.push({ ...sourceRange(statement), text: `import ${name.text()} from ${JSON.stringify(source)};` });
       continue;
     }
     if (
@@ -1573,7 +2011,7 @@ function requiresAsImports(
         source.startsWith("next/") ||
         wrappers.includes(name.text()))
     ) {
-      edits.push({ ...range(statement), text: "" });
+      edits.push({ ...sourceRange(statement), text: "" });
       continue;
     }
     let clause: string | null = null;
@@ -1597,7 +2035,7 @@ function requiresAsImports(
     }
     if (!clause || source !== "next/constants") continue;
     edits.push({
-      ...range(statement),
+      ...sourceRange(statement),
       text: `import ${clause} from ${JSON.stringify(constantsImport)};`,
     });
   }
@@ -1697,7 +2135,7 @@ function sideEffectFree(node: SgNode | null | undefined, pure: (callee: string) 
  * comments, property names and object keys don't count. A `const` whose initializer may have side effects
  * stays, used or not, unless it is (or calls) a Next.js config plugin the migration drops (`droppedWrappers`).
  */
-function dropUnused(text: string, droppedWrappers: readonly string[] = []): string {
+function dropUnused(text: string, droppedWrappers: readonly string[] = [], spreadBindings?: ReadonlySet<string>): string {
   // The Next.js config plugins the migration drops: building or calling one is gone with it by design.
   const dropped = new Set(droppedWrappers);
   for (let pass = 0; pass < 10; pass++) {
@@ -1741,7 +2179,7 @@ function dropUnused(text: string, droppedWrappers: readonly string[] = []): stri
       const declarators = statement.children().filter((c) => c.kind() === "variable_declarator");
       const name = declarators.length === 1 ? declarators[0]!.field("name") : null;
       if (name?.kind() !== "identifier" || KEPT_CONFIG_NAMES.has(name.text()) || used(name.text())) continue;
-      if (!dropped.has(name.text()) && !sideEffectFree(declarators[0]!.field("value"), pure)) continue;
+      if (!dropped.has(name.text()) && !spreadBindings?.has(name.text()) && !sideEffectFree(declarators[0]!.field("value"), pure)) continue;
       edits.push(remove(statement));
     }
     if (!edits.length) break;

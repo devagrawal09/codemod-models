@@ -5,6 +5,111 @@ import { app, inStep } from "./harness.ts";
 
 const withConfig = (text: string, file = "next.config.ts") => app({ [file]: text, "app/page.tsx": "" });
 
+const mappedRules = "const rules = sections.map(section => ({ source: `/s/${section}`, destination: `/docs/${section}`, permanent: true }));";
+const mappedHeaders = "const rules = sections.map(section => ({ key: `X-${section}`, value: `${section}` }));";
+const sectionNames = `const sections = ["paper", "ink"] as const;`;
+const ruleMethod = `async redirects() { return [{ source: "/old", destination: "/new", permanent: false }, ...rules]; }`;
+const nestedRuleMethod = `async headers() { return [{ source: "/assets", headers: [...rules] }]; }`;
+const timestamp = `env: { BUILD_TIMESTAMP: new Date().toISOString() }`;
+const configWithOptions = (options = "") => `
+import type { NextConfig } from "next";
+const config: NextConfig = { pageExtensions: ["route.ts"], ${options} };
+export default config;
+`;
+
+test("isolated mappings and an env timestamp preserve the literal convention extensions", async () => {
+  for (const [locals, options] of [
+    [`${sectionNames}\n${mappedRules}`, ""],
+    ["", timestamp],
+    [`${sectionNames}\n${mappedRules}`, `${timestamp}, ${ruleMethod}`],
+    [`${sectionNames.replace(" as const", "")}\n${mappedRules.replace("section =>", "(section: string) =>")}`, ruleMethod],
+    [`${sectionNames}\n${mappedHeaders}`, nestedRuleMethod],
+  ] as const) {
+    const target = {
+      ...withConfig(`${locals}\n${configWithOptions(options)}`),
+      "proxy.route.ts": "",
+      "proxy.ts": "",
+    };
+    const result = await inStep(() => {
+      const n = next();
+      const app = n.getAppRouterApp();
+      const spreads = n.getNextConfig(app)?.unknownOptions ?? [];
+      return {
+        extensions: n.appOf("package.json").pageExtensions,
+        unknown: app.pageExtensionsUnknown,
+        proxy: n.getProxyFile(app),
+        spreads: spreads.map(({ option, dataOnly }) => [option ?? null, dataOnly ?? null]),
+      };
+    }, target);
+    assert.equal(result.unknown, null);
+    assert.deepEqual(result.extensions, ["route.ts"]);
+    assert.equal(result.proxy, "proxy.route.ts");
+    assert.deepEqual(result.spreads, options.includes(ruleMethod) ? [["redirects", true]]
+      : options.includes(nestedRuleMethod) ? [["headers", true]] : []);
+  }
+});
+
+test("object mappings do not prove callbacks, custom iteration, or arbitrary spreads", async () => {
+  const unknown = (text: string) => inStep(() => next().getAppRouterApp().pageExtensionsUnknown, withConfig(text));
+  const config = configWithOptions(ruleMethod);
+  for (const [locals, options] of [
+    [`const sections = ["ink", , "paper"]; ${mappedRules}`, config],
+    [`const sections = ["ink", external]; ${mappedRules}`, config],
+    [`const sections = ["ink", true]; ${mappedRules}`, config],
+    [`let sections = ["ink"]; ${mappedRules}`, config],
+    [`const other = ["ink"]; const sections = [...other]; ${mappedRules}`, config],
+    [`${sectionNames} sections.map = () => []; ${mappedRules}`, config],
+    [`${sectionNames} Array.prototype.map = () => []; ${mappedRules}`, config],
+    [`${sectionNames} ${mappedRules.replace(".map", "?.map")}`, config],
+    [`${sectionNames} ${mappedRules.replace(".map(", ".map?.(")}`, config],
+    [`${sectionNames} ${mappedRules} const alias = rules; alias.push({});`, config],
+    [`${sectionNames} ${mappedRules} const alias = rules;`, configWithOptions(ruleMethod.replace("...rules", "...alias"))],
+    [`${sectionNames} ${mappedRules}`, configWithOptions(ruleMethod.replace("...rules", "...other"))],
+    [`${sectionNames} ${mappedRules}`, configWithOptions(ruleMethod.replace("...rules", "...loadRules()"))],
+    [`${sectionNames} ${mappedRules}`, configWithOptions(ruleMethod.replace("...rules", "{...rules}"))],
+    [`${sectionNames} ${mappedRules}`, configWithOptions(`redirects: [...rules]`)],
+    [`${sectionNames} ${mappedRules}`, `${config} config.pageExtensions.push("other.ts");`],
+    [`${sectionNames} ${mappedRules}`, config.replace("export default config", "export default wrap(config)")],
+    ...[
+      "(section = load()) => ({ source: `/s/${section}` })",
+      "(section, index) => ({ source: `/s/${section}` })",
+      "(...section) => ({ source: `/s/${section}` })",
+      "async section => ({ source: `/s/${section}` })",
+      "sections => ({ source: `/s/${sections}` })",
+      "function (section) { return { source: `/s/${section}` }; }",
+      "section => ({ get source() { return `/s/${section}`; } })",
+      "section => ({ [section]: true })",
+      "section => ({ __proto__: false })",
+      "section => ({ source: `/s/${section.trim()}` })",
+      "section => ({ source: `/s/${rules}` })",
+      "section => (sections.push(section), { permanent: true })",
+      "section => { sections.push(section); return { permanent: true }; }",
+    ].map(callback => [`${sectionNames} const rules = sections.map(${callback});`, config] as const),
+  ] as const) {
+    const text = `${locals}\n${options}`;
+    assert.ok(await unknown(text), text);
+  }
+});
+
+test("the env timestamp requires the ambient no-arg Date and a direct env value", async () => {
+  const unknown = (text: string) => inStep(() => next().getAppRouterApp().pageExtensionsUnknown, withConfig(text));
+  for (const text of [
+    `const Date = () => ({}); ${configWithOptions(timestamp)}`,
+    `${configWithOptions(timestamp)} const Date = () => ({});`,
+    `const clock = (Date: unknown) => "local"; ${configWithOptions(timestamp)}`,
+    `Date.prototype.toISOString = () => "changed"; ${configWithOptions(timestamp)}`,
+    configWithOptions(timestamp.replace("Date()", "Date(0)")),
+    configWithOptions(timestamp.replace("toISOString()", "toISOString(0)")),
+    configWithOptions(timestamp.replace(".toISOString", '["toISOString"]')),
+    configWithOptions(timestamp.replace(".toISOString", "?.toISOString")),
+    configWithOptions(timestamp.replace("toISOString()", "toISOString?.()")),
+    configWithOptions(timestamp.replace("new Date()", "new globalThis.Date()")),
+    configWithOptions(`redirects() { return new Date().toISOString(); }`),
+  ]) {
+    assert.ok(await unknown(text), text);
+  }
+});
+
 test("Turbopack alias facts distinguish patterns, lists, and conditional targets from opaque syntax", async () => {
   const fact = await inStep(() => {
     const root = parseFile("next.config.ts").root();
@@ -381,7 +486,7 @@ test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's
     "next.config.mjs": `import createNextIntlPlugin from "not-installed-plugin";\nconst withNextIntl = createNextIntlPlugin();\nexport default withNextIntl({});`,
   }));
   assert.deepEqual(missing, { proxy: "middleware.ts", unknown: null, assumed: "withNextIntl (from not-installed-plugin, not installed, or a symlink the migration doesn't follow) wasn't read" });
-  // The spread case: withPlugin({ ...imported }) with an empty imported object, and a plugin that sets them.
+  // Spread under a plugin: withPlugin({ ...imported }) with an empty imported object, and a plugin that sets them.
   const spreadInPlugin = await inStep(probe, app({
     ...boundary,
     ...pkg("page-plugin", "index.js", { "index.js": `export default (config) => ({ ...config, pageExtensions: ["page.ts"] });\n` }),
