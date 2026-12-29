@@ -645,8 +645,9 @@ test("Next peers run through Vite in Nitro's dev worker without changing build r
   assert.deepEqual(config("nitro"), { resolve: { noExternal: ["a-next-peer"] } });
 });
 
-// The next-intl entry re-exports shared/NextIntlClientProvider.js's default as NextIntlClientProvider.
-// In Vite dev the provider and useTranslations must use the same module instance.
+// the fixture (next-intl): the RSC's client reference shared/NextIntlClientProvider.js exports default, which the
+// package entry re-exports as NextIntlClientProvider; the browser loaded the raw module beside the pre-bundled
+// entry, so useTranslations found no provider under vite dev.
 test("vite dev: a package's client reference comes from its entry under the name the entry re-exports it as", async () => {
   const { parseAst } = await import("rolldown/parseAst");
   const root = mkdtempSync(join(tmpdir(), "client-ref-"));
@@ -680,8 +681,9 @@ test("vite dev: a package's client reference comes from its entry under the name
   }
 });
 
-// A workspace package can reach a server external (such as twoslash) that pnpm doesn't link near
-// the app. Its CommonJS require must run in Node, not in Vite's module runner.
+// the fixture: serverExternalPackages ['twoslash'], which only packages/rehype-shiki reaches (through
+// @shikijs/twoslash), so pnpm links it nowhere near the app; vite dev ran it in the module runner and
+// @typescript/vfs's ESM build threw "require is not defined" on every page.
 test("vite dev keeps a server external the app's dependency graph installs only under a workspace package with Node", async () => {
   const { symlinkSync } = await import("node:fs");
   const root = mkdtempSync(join(tmpdir(), "dev-externals-"));
@@ -708,7 +710,8 @@ test("vite dev keeps a server external the app's dependency graph installs only 
   }
 });
 
-// A public-file proxy must protect URL requests without denying a server module’s import of public JSON.
+// the fixture's next.json.mjs imports ./public/blog-data.json; with its proxy wired, the public-file guard's
+// fs.deny made vite dev refuse to load that module ("Failed to load url /public/blog-data.json").
 test("vite dev with a proxy: server code can import a module from public/, while the browser's URLs stay guarded", async () => {
   const { staticProxyDev } = await import("../stand-ins/static-proxy-dev.ts");
   const root = mkdtempSync(join(tmpdir(), "public-import-"));
@@ -831,7 +834,8 @@ test("the build config and server startup expand .env like Next 16.2.0 without c
   }
 });
 
-// Startup code can gate secret initialization on process.env.NEXT_RUNTIME === "nodejs".
+// the fixture generates its Auth.js secret only `if (process.env.NEXT_RUNTIME === "nodejs")`; on the built
+// server that read undefined, so every auth call failed with MissingSecret.
 test("the server-start loader makes NEXT_RUNTIME nodejs, as Next.js's server code sees it, before app modules load", async () => {
   const { execFileSync } = await import("node:child_process");
   const loader = new URL("../stand-ins/runtime-env-bootstrap.mjs", import.meta.url).href;
@@ -853,8 +857,9 @@ test("an icons list in metadata becomes link tags with their own rel", () => {
   ]);
 });
 
-// This covers hreflang links from alternates.languages with a pathless metadataBase and plain /x URLs.
-// A base with a path and ./ URLs needs Next’s distinct URL resolution.
+// the fixture lost all 16 hreflang links: alternates.languages wasn't rendered. This covers a path-less
+// metadataBase and plain /x URLs only; a base with a path and ./ URLs (Next resolves them differently) are
+// a full reproduction of Next's URL resolution.
 test("alternates.languages, media and types become rel=alternate links after the canonical, as Next.js renders them", () => {
   const { links } = metadataToHead({
     metadataBase: new URL("https://example.com"),
@@ -928,7 +933,7 @@ test("a cookie the proxy sets reaches the route's request and the response", asy
 
 // The pipeline's internal request headers (stand-ins/next/internal-headers.ts) exist downstream only as the pipeline
 // set them: a client's are removed where every request enters. A forged x-next-path-prefix made the router render
-// /admin/users for GET /users after proxy.ts had checked /users.
+// /admin/users for GET /users after proxy.ts had checked /users (measured on a built app before this).
 test("a client's internal request headers never reach proxy.ts, the router or a handler; the pipeline's own still do", async () => {
   const forwarded = {
     "x-forwarded-for": "192.0.2.10",
@@ -1909,7 +1914,7 @@ test("the build's map of which pages include each server action reads parsed imp
       // An export with a type annotation: still an action (a regex missed it, and it ran everywhere).
       "export const typed: (from: string) => Promise<string> = serverAction(typed$fn, 1, typed$action);\n",
     "app/app/layout-actions.ts": action("save"),
-    // A "use server" module that also exports types, imported elsewhere without `type`
+    // the fixture's shape: a "use server" module that also exports types, imported elsewhere without `type`
     // (TypeScript erases those imports): a type alias, an interface, a declare, `export { type X }`, a type
     // re-export; plus an enum and a const, which are values, not actions.
     "app/app/flags.ts": action("getFlags") +
@@ -2044,8 +2049,9 @@ export function Forms() { return null; }
   });
   assert.match(warnings.join("\n"), /server action app\/orphan\.ts#unused\$fn isn't part of any page/);
   assert.deepEqual(pages.helpers, { "src/routes/-unused/helper.ts": [], "src/routes/helped/-data.ts": ["src/routes/helped/index.tsx"] });
-  // The hand-over survives the app's formatter (no semicolons or different spacing). A
+  // The hand-over survives the app's formatter (the fixture's prettier: no semicolons; another spacing). A
   // placeholder the build can't find, or a server build that never loads the hand-over, stops the build:
+  // before, the server ran without the map and refused every action (\`Server action not found\` on sign-up).
   {
     const runtime = "app/src/start/server-function-pages-runtime.ts";
     const handOver = async (text: string | null) => {
@@ -2217,8 +2223,8 @@ test("a required external stays a require() that runs when the code does, and no
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { lazyRequireExternals } = await import("../stand-ins/server-externals.ts");
-  // Test the ssh2-style optional native require inside try/catch, and a dependency
-  // that needs an environment variable when loaded.
+  // the fixture: ssh2 requires cpu-features inside try/catch; Nitro hoists that require to a static import,
+  // so an unbuilt addon failed every page. The reviewer's second case: a package that needs an env var at load.
   const app = mkdtempSync(join(tmpdir(), "server-externals-"));
   const dep = (name: string, main: string) => {
     mkdirSync(join(app, "node_modules", name), { recursive: true });
@@ -2343,7 +2349,7 @@ test("in vite dev's dependency optimizer, only a package's optionalDependencies 
 });
 
 test("next/image's getImageProps gives the <img> attributes <Image> renders, with no srcSet since there's no optimizer", async () => {
-  // A caller can build <picture> sources from getImageProps().props.
+  // the fixture's apps/website builds <picture> sources from getImageProps().props.
   const { getImageProps } = await import("../stand-ins/next/image-props.ts");
   const { props } = getImageProps({ src: "/light.png", alt: "Feature", width: 900, height: 780, sizes: "50vw", quality: 80, loading: "lazy", className: "rounded", decoding: "async" });
   // No fetchPriority key when it isn't "high" (Next.js sets it to undefined; React renders both the same).
@@ -2356,7 +2362,7 @@ const exitPlugin = new URL("../stand-ins/exit-on-signal.ts", import.meta.url).pa
 
 /**
  * Nitro's Node server as it runs in .output: srvx closes the HTTP server on the signal (in-flight
- * requests finish first), then Nitro calls the `close` hooks. The fixture also keeps
+ * requests finish first), then Nitro calls the `close` hooks; plus what kept the fixture's server alive,
  * a client retrying a connection on a timer. `/slow` answers after 850 ms and leaves 400 ms of after() work.
  */
 const NITRO_LIKE_SERVER = (timeoutSeconds: number, closeHooks = true) => `
@@ -2824,7 +2830,7 @@ test("next.config's functions are called on the config, and their rules are chec
   assert.equal(resolveId.call(context("server", "ssr"), "other", undefined, {}), undefined);
 });
 
-// The root layout computes <html lang dir>, so the root route's beforeLoad calls its
+// the fixture shape: the root layout computes <html lang dir>, so the root route's beforeLoad calls its
 // loadDocumentAttributes server function on every client navigation. A client navigation to a URL no page matches
 // renders the root layout around the 404 (as Next.js does), so that call must run; a nested layout's functions,
 // which don't render there, stay refused.
@@ -2870,7 +2876,7 @@ test("a client navigation to a URL no page matches runs the root route's functio
   (globalThis as { __nextToStartServerFunctionPages?: unknown }).__nextToStartServerFunctionPages = undefined;
 });
 
-// The root route's beforeLoad calls loadDocumentAttributes() (no params) on every client navigation, and
+// The fixture: the root route's beforeLoad calls loadDocumentAttributes() (no params) on every client navigation, and
 // a layout's function gets its own params; the hint is the page being loaded, whose match has more params. A route
 // function is the page's when the page's match includes its route and the params ITS route declares agree; the
 // page's other params aren't the function's to disagree about.

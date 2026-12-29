@@ -107,8 +107,8 @@ export function staticProxyDev(base: string): Plugin {
       };
       return undefined;
     },
-    // The deny above is for URLs. Server code may import a module from public/
-    // (for example, `./public/blog-data.json`), as it can on Next.js: Vite's fs check would refuse
+    // The deny above is for URLs. Server code may import a module from public/ (the fixture's
+    // next.json.mjs imports ./public/blog-data.json), as it can on Next.js: Vite's fs check would refuse
     // to load it, so server environments read it here. Browser requests still go through the middleware.
     load(id) {
       if (id.startsWith(PUBLIC_IMAGE)) return `export default ${JSON.stringify(id.slice(PUBLIC_IMAGE.length))};`;

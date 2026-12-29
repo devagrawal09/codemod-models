@@ -223,7 +223,7 @@ test("app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link
   assert.ok(flagged.some((f) => f.file === "app/%5Fsecret/page.tsx" && /"_secret"/.test(f.why)));
 });
 
-// A migration must never build an app that silently lacks the proxy Next.js runs.
+// The proxy boundary: a migration must never build an app that silently lacks the proxy Next.js runs.
 // With both proxy.ts and middleware.ts Next.js refuses to build; the migration used to flag it and wire neither, so
 // the migrated app built and served every route ungated. Now it stops before anything is written.
 test("both proxy.ts and middleware.ts (Next.js refuses to build) stop the migration before anything is written, naming both", async () => {
@@ -331,7 +331,7 @@ test("a Next config outside the migration target stops before install", async ()
   }
 });
 
-// This regression fixture (a monorepo, src/app, robots.ts reading
+// The fixture: /robots.txt was a 404. This shape (a monorepo, src/app, robots.ts reading
 // env through the ~ alias beside route handler folders) builds and serves /robots.txt with a 200 now.
 test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route beside the route handler folders", async () => {
   const handler = `export function GET() {\n  return new Response("x");\n}\n`;
@@ -456,7 +456,7 @@ test("spread and computed next.config options are flagged with their line", asyn
   );
 });
 
-// A config using `{ ...nextConfig, ...platformConfig }` with `export default {}` behind it skipped middleware.ts, so `/` lost its locale redirect.
+// the fixture: `{ ...nextConfig, ...platformConfig }` with `export default {}` behind it skipped middleware.ts, so `/` lost its locale redirect.
 test("a spread of an imported config that is empty sets nothing: middleware.ts is wired and the spread isn't flagged", async () => {
   const files = {
     "extra.config.mjs": "/** @type {import('next').NextConfig} */\nexport default {};\n",
@@ -478,7 +478,7 @@ test("a config wrapped in a plugin whose code sets pageExtensions still wires mi
     "next.config.mjs": `import createMDX from "mdx-plugin";\nconst withMDX = createMDX();\nexport default withMDX({});\n`,
     "middleware.ts": middleware,
   };
-  // Running a proxy Next.js might not have run fails closed; leaving it out failed open.
+  // Running a proxy Next.js might not have run fails closed; leaving it out failed open (the omitted proxy case).
   assert.match((await migrate(sets))["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware\.ts";/);
   assert.ok((await outputOf(sets)).flagged.some((f) => /^withMDX \(from mdx-plugin\) may set pageExtensions: middleware\.ts is moved as the request boundary anyway/.test(f.why)));
   const missing = {
@@ -501,7 +501,7 @@ test("a single middleware under unknown pageExtensions is wired and flagged, wit
   assert.doesNotMatch(flag.why, /delete the other/);
 });
 
-// For the request boundary and instrumentation: with pageExtensions uncertain,
+// The rule, for the request boundary and instrumentation alike: with pageExtensions uncertain,
 // a file with a default extension is moved and flagged; one with only another ending (proxy.page.ts, which Next.js runs
 // only if the plugin sets that extension) stops the migration before anything is written. Readable pageExtensions
 // that include the ending wire it as before.

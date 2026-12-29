@@ -295,8 +295,8 @@ export function manifestPlan(
         file: app.manifest,
         why: `script ${name} still references Next.js build output or patches Next.js; review it for the Start deployment`,
       });
-    // A `node server.js` start script with no source server.js launches the standalone build,
-    // for example inside a container.
+    // `node server.js` with no server.js in the app is the server Next.js's standalone build writes
+    // (the fixture's start script, run inside its Docker image).
     else if (
       /(?:^|[\s;&|(])node\s+(?:\.\/)?server\.js\b/.test(migrated) &&
       !files.exists(app.dir === "." ? "server.js" : `${app.dir}/server.js`)
@@ -656,8 +656,8 @@ function startDependencies(
         : null;
     if (section) add(section, { [name]: version });
   }
-  // The stand-ins import react-dom/client and react-dom/server, so a TypeScript app that
-  // only lists @types/react also needs the React DOM declarations.
+  // The stand-ins import react-dom/client and react-dom/server, which a Next.js app never needed types for
+  // (the fixture lists @types/react only): without them its typecheck fails in src/start/.
   const listed = (name: string) => Boolean(out.dependencies?.[name] ?? out.devDependencies?.[name]);
   if (listed("typescript") && listed("@types/react") && !listed("@types/react-dom"))
     add("devDependencies", { "@types/react-dom": VERSIONS.reactTypes["@types/react-dom"] });

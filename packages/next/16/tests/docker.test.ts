@@ -82,7 +82,7 @@ CMD node apps/web/server.js
   assert.deepEqual(recipe("COPY --from=build /repo/otherapps/web/.next/static ./x"), [], "another app's static files");
 });
 
-// A combined cache-directory creation and ownership RUN stays and is flagged.
+// the fixture's Dockerfile made the cache directory and chowned it in one RUN; it stayed and was flagged.
 test("the image cache directory made and chowned in one RUN is a standalone extra; one that does more is not", () => {
   const recipe = getNextImage("Dockerfile", d.read(`FROM node:22
 WORKDIR /app

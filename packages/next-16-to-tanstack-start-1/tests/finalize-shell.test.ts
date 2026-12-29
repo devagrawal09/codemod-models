@@ -196,7 +196,8 @@ test("an unpinned Yarn repo whose lockfile is Yarn 2+'s installs with --mode=ski
   }
 });
 
-// Finalizing must distinguish the write step's planned catalog edits from an install changing pnpm's config.
+// The fixture: the write step raised catalog entries in pnpm-workspace.yaml, which is also
+// pnpm's config, and finalizing stopped on "an earlier install changed the package manager's config".
 test("a catalog entry the migration raises in pnpm-workspace.yaml isn't taken for a config change an install made", async () => {
   const tools = fakeTools();
   const target = onDisk({
@@ -523,6 +524,7 @@ test("a TanStack Start app the workflow didn't write isn't taken for a migrated 
   }
 });
 
+// The target selection case: -t src, a folder inside the app.
 test("run on a folder inside the app, it says to point -t at the directory with the app's package.json, and installs and writes nothing", async () => {
   const tools = fakeTools();
   const target = onDisk(workspace(), tools.oxfmt);

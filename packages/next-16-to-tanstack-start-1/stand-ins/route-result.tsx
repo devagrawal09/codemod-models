@@ -1,6 +1,7 @@
 import { redirect, useRouter } from "@tanstack/react-router";
 import { useMemo, type ReactNode } from "react";
 import { NavigationError } from "./client-navigation";
+import DefaultNotFound from "./default-not-found";
 import type { RouteTerminal } from "./route-work";
 
 export const ROUTE_FAILURE_MESSAGE = "Something went wrong";
@@ -23,7 +24,7 @@ export function DeferredRouteResult({
   missing?: ReactNode;
 }) {
   if (failure.kind === "redirect") return <DeferredRedirect {...failure} />;
-  if (failure.kind === "not-found") return <><meta name="robots" content="noindex" />{missing ?? <p>Not Found</p>}</>;
+  if (failure.kind === "not-found") return <><meta name="robots" content="noindex" />{missing ?? <DefaultNotFound />}</>;
   return error(failure.digest);
 }
 

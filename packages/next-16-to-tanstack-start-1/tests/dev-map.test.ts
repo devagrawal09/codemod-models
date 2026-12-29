@@ -131,7 +131,7 @@ test("the dev map kept as modules arrive, change and go is the map computed from
 
 test("a cold dev session's map costs CPU in proportion to the app: 4× the modules, well under 16× the time", async () => {
   // Before, every write walked every page over the whole graph: 4× the modules (and pages) took ~40× the CPU
-  // (0.38 s to 12.7 s, 495 to 1,964 modules) in the scaling fixture.
+  // (0.38 s to 12.7 s, 495 to 1,964 modules).
   const small = await coldDev(scalingApp(4));
   const large = await coldDev(scalingApp(16));
   assert.ok(large.modules >= 3.5 * small.modules, `${small.modules} -> ${large.modules} modules`);

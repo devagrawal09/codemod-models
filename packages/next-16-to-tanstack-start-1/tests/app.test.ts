@@ -263,6 +263,7 @@ test("React 18 and its types go to React 19", async () => {
   assert.deepEqual([pkg.dependencies.react, pkg.dependencies["react-dom"], pkg.devDependencies["@types/react"], pkg.devDependencies["@types/react-dom"]], ["19.2.7", "19.2.7", "^19.2.0", "^19.2.0"]);
 });
 
+// the fixture lists typescript and @types/react only; src/start/client.tsx and html-navigation.ts import react-dom/*.
 test("an app with TypeScript and @types/react but no @types/react-dom gets React DOM's types for the stand-ins; one without @types/react doesn't", async () => {
   const typed = JSON.parse((await migrate({
     "package.json": manifest({ devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0" } }),
@@ -451,7 +452,7 @@ test("a route param whose name isn't an identifier is quoted in the page's param
 });
 
 test("a root layout without <html> takes its document from the one layout below that renders it, which stays a layout route", async () => {
-  // The top-level app/layout.tsx returns its children; (landing)/layout.tsx renders the document.
+  // the fixture's apps/website: app/layout.tsx returns its children; (landing)/layout.tsx renders the document.
   const out = await migrate({
     "app/layout.tsx": `import "./globals.css";
 
@@ -591,7 +592,7 @@ test("a root layout under [locale] stays a layout route, and the root renders th
   assert.doesNotMatch(out["app/[locale]/layout.tsx"]!, /<html/);
 });
 
-// Next.js serves /en/blog from [locale]/[...path] with path ["blog"].
+// the fixture: /en/blog is in the sitemap; Next.js serves it from [locale]/[...path] with path ["blog"].
 test("a catch-all's parent URL no page serves goes to the page Next.js matches it with, its params fixed", async () => {
   const out = await migrate({
     "app/[locale]/[...path]/page.tsx": `export default async function Outer({ params }: { params: Promise<{ locale: string; path: string[] }> }) {\n  const { path } = await params;\n  return <h1>{path.join("/")}</h1>;\n}\n`,
@@ -614,7 +615,7 @@ test("a catch-all's parent URL no page serves goes to the page Next.js matches i
   assert.doesNotMatch(out["src/routes/docs/guide/index.tsx"] ?? "", /\[slug\]/);
 });
 
-// A Client Component effect can redirect without logging the caught response to the console.
+// the fixture's VersionDropdown: redirect() in a Client Component's effect logged `Response` to the console; Next.js logs nothing.
 test("Start's client entry is Start's default hydrateRoot, without the console error React logs for a caught redirect() or notFound()", async () => {
   const out = await migrate({});
   assert.match(out["vite.config.ts"]!, /start: \{ entry: "start\/next-page-request" \}, client: \{ entry: "start\/client" \}/);
@@ -766,8 +767,8 @@ export const helpers = [getRouteMatcher, getRouteRegex];
 });
 
 test("a name a dependency doesn't export is shimmed in vite dev's dependency optimizer as in the build", async () => {
-  // A version mismatch such as newer @lexical/utils against older lexical can create missing
-  // exports; the dev optimizer and production build use the same shim.
+  // the fixture: @lexical/utils 0.44 imports names lexical 0.41 (pinned by an override) lacks; the
+  // build shimmed them, and vite dev's optimizer failed and stopped the server.
   const out = await migrate({});
   const config = out["vite.config.ts"]!;
   assert.match(config, /\n {2}build: \{ rolldownOptions: \{ shimMissingExports: true \} \},/);
@@ -776,6 +777,7 @@ test("a name a dependency doesn't export is shimmed in vite dev's dependency opt
 });
 
 test("the code it writes has no non-null assertions, which apps' lint configs (no-non-null-assertion) reject", async () => {
+  // the fixture lints with oxlint's no-non-null-assertion; vite.config's jsxInJs plugin had id.split("?")[0]!.
   const ts = (await import("typescript")).default;
   const out = await migrate({
     "app/page.tsx": `import Widget from "./widget.js";\nexport default function Home() {\n  return <Widget />;\n}\n`,
@@ -878,7 +880,7 @@ test("an error page that takes only reset still gets the error, without a type e
   assert.match(route, /import \{[^}]*\bcreateElement\b[^}]*\} from "react";/);
 });
 
-test("a boundary with an async JSX descendant uses Start's default boundary and reports why", async () => {
+test("a boundary with an async JSX descendant falls back to a safe default and reports why", async () => {
   const app = {
     "app/not-found.tsx": `import { Outer } from "../components/outer";\nexport default function Missing() { return <Outer />; }\n`,
     "app/news/not-found.tsx": `export { default } from "../not-found";\n`,
@@ -887,12 +889,13 @@ test("a boundary with an async JSX descendant uses Start's default boundary and 
     "components/inner.tsx": `export async function Inner() { return <h1>Missing</h1>; }\n`,
   };
   const out = await migrate(app);
-  assert.doesNotMatch(out["src/routes/__root.tsx"]!, /import NotFound|notFoundComponent/);
+  assert.match(out["src/routes/__root.tsx"]!, /import NotFound from "\.\.\/start\/default-not-found"/);
   assert.doesNotMatch(out["src/routes/news/index.tsx"]!, /import NotFound|notFoundComponent/);
   const result = await outputOf(app);
   for (const file of ["app/not-found.tsx", "app/news/not-found.tsx"]) {
     assert.ok(result.flagged.some(flag => flag.file === file && /renders async component Inner/.test(flag.why)));
   }
+  assert.ok(result.flagged.some(flag => flag.file === "app/not-found.tsx" && /default 404 page is used instead/.test(flag.why)));
 });
 
 test("a synchronous boundary that reaches a server-only import names the affected route and falls back", async () => {
@@ -932,7 +935,7 @@ test("tsconfig's ES5 target becomes ES2017, which the support modules' syntax ne
 });
 
 test("a next.config const read only through a spread stays in app.config, and one read nowhere goes", async () => {
-  // Both arrays are read through spreads in the redirects function.
+  // the fixture's apps/website: redirects: async () => [...appProductRedirects, ...staticContentRedirects].
   const out = await migrate({
     "next.config.ts": `const productRedirects = [{ source: "/old", destination: "/new", permanent: true }];
 const frameAncestors = process.env.PREVIEW_URL ? [process.env.PREVIEW_URL] : [];
@@ -994,7 +997,8 @@ export default config;
 });
 
 test("app.config pruning drops a root path that only a dropped option used: fileURLToPath(new URL(...)) runs nothing", async () => {
-  // A path referenced only by the removed turbopack.root option must not become an unused const.
+  // the fixture: `const monorepoRoot = fileURLToPath(new URL("../..", import.meta.url))` fed turbopack.root, which
+  // the migration drops; the const stayed and the app's lint (no-unused-vars) failed.
   const out = await migrate({
     "next.config.ts": `import { fileURLToPath } from "node:url";
 const monorepoRoot = fileURLToPath(new URL("../..", import.meta.url));
@@ -1491,7 +1495,7 @@ test("an <html> attribute that reads a value the root layout computes as it rend
   assert.doesNotMatch(root, /Not carried over/);
 });
 
-// A computed locale: `const locale = await getLocale(); const { langDir, hrefLang } = …;` then `<html dir={langDir} lang={hrefLang}>`.
+// the fixture: `const locale = await getLocale(); const { langDir, hrefLang } = …;` then `<html dir={langDir} lang={hrefLang}>`.
 test("a root layout under [locale] that computes <html lang dir> as it renders: its layout route's beforeLoad computes them for the document", async () => {
   const files = {
     "app/layout.tsx": null as never,
@@ -1526,6 +1530,7 @@ export default RootLayout;
   assert.ok(!flagged.some((flag) => /isn't carried to the document/.test(flag.why)));
 });
 
+// The fixture: `<html lang={await getLocale()}>` went into the synchronous RootDocument, and vite build failed to parse it.
 test("<html lang={await getLocale()}> on the root layout: the await stays in the layout's attributes function, not in RootDocument", async () => {
   const out = await migrate({
     "locale.ts": `export async function getLocale() {\n  return "fr";\n}\n`,
@@ -1883,6 +1888,7 @@ test("a next.config plugin the migration drops is reported, with what replaces i
   assert.match(dropped.find((d) => d.key === "withContentlayer")!.why, /contentlayer build/);
 });
 
+// the fixture: typedRoutes came back under `unknown`, with nothing saying what to do about it.
 test("typedRoutes is dropped with what types links now, not reported as unknown", async () => {
   const out = (await outputOf({ "next.config.ts": `const nextConfig = { typedRoutes: true };\nexport default nextConfig;\n` })) as unknown as { dropped: { key: string; why: string }[]; unknown: string[] };
   assert.match(out.dropped.find((d) => d.key === "typedRoutes")?.why ?? "", /TanStack Router types links/);

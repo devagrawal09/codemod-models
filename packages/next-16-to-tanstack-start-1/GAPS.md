@@ -16,7 +16,7 @@
 - **pnpm catalogs.** On an app's directory, `next: "catalog:"` points at a pnpm-workspace.yaml outside the target, so the version reads as unknown; `next().getAppRouterApp()` accepts 16 or unknown.
 - **No dependency on an unpublished package.** Until the models are on npm, a workflow in another repo links this package with `"file:"` in its package.json and an `npm install`.
 - **No whole-file replace.** A Dockerfile has no parser, so its new text can't be an edit; `docker().rewrite()` returns `deleteFile` + `createFile` of the same path, which `createFile`'s docs allow in one commit but CLI 2.2.1 refuses ("is created and also created, moved or deleted in the same commit"; fixed in 2.3.0). The workflow parses the Dockerfile with a lenient grammar (YAML), widens the root's edit to every byte, and replaces it in the write step.
-- **Published CLI 2.2 lacks engine-branch APIs.** `packageFiles` (codemod/files), `languageServer` (codemod/semantic), `dependencies().install()` and a package's `scripts`/`setScript` aren't in 2.1.2, 2.2.0 or 2.2.1, with or without `engine: "2.2"`: the stand-ins are embedded, installs and the formatter run through `shell()`, and package.json is written as one edit.
+- **Published CLI 2.2 lacks these APIs.** `packageFiles` (codemod/files), `languageServer` (codemod/semantic), `dependencies().install()` and a package's `scripts`/`setScript` aren't in 2.1.2, 2.2.0 or 2.2.1, with or without `engine: "2.2"`: the stand-ins are embedded, installs and the formatter run through `shell()`, and package.json is written as one edit.
 - **File discovery and Git ignores.** CLI 2.2.1's `files.list` walks ignored paths; CLI 2.3.0 skips them unless `includeIgnored` is set. Exact `files.exists` and `files.read` still see ignored files on both. The migration reads `tsconfig.json` and `next.config.*` by exact paths. It does not use `.env.example` as configuration or copy it into the runtime asset bundle.
 - **Dependency inventory still has an engine ignore boundary.** Both CLIs omit Git-ignored root lockfiles from `dependencies()` and `dependencyGraph()`, even with an explicit `lockfiles` glob. The boundary scan reads npm lockfiles directly. If neither the lockfile scan nor the installed dependencies can settle a browser boundary's imports, the migration keeps Start's default boundary and flags the missing or unreadable input. The migration also flags omitted lockfiles for installed Next version and peer discovery, even without a browser-boundary import. `dependencies().packages()` also omits ignored root/workspace manifests. The migration stops before writing if the root or explicitly selected app manifest is omitted, and flags other omitted package manifests; keep them engine-visible for workspace resolution and catalog edits. Ignoring `pnpm-workspace.yaml` itself did not affect enumeration or catalog ranges with visible manifests.
 - **No Dockerfile parser.** The Dockerfile step works on lines, with backslash continuations joined.
@@ -28,6 +28,24 @@
 - **The clean-tree check is the CLI's, before the workflow starts.** Its message is `You have uncommitted changes in <path>. Use --allow-dirty to proceed anyway.` (`crates/cli/src/dirty_git_check.rs`), which reads as "pass a flag". Wanted in the engine: `<path> has uncommitted changes. Commit or stash them first, so the migration's changes are the only ones in git diff (or pass --allow-dirty to run anyway).` and, for an untracked target, `<path> isn't in a git repository. Run it in one (git init && git add -A && git commit), so you can review and undo the changes (or pass --allow-dirty).` A workflow can't change it: the check runs before `workflow.ts`.
 - **`choose()` in an unattended run takes the first option.** With several Next.js apps, `--no-interactive` (CI) migrates the first one sorted, not an error; the output's `app` says which. Wanted: a way to make `choose()` fail unattended when there is no `default` (or a `ctx.interactive` to check), so the workflow can say "pass --param app=<dir>" instead.
 - **`codemod/ast-edit`'s `ensureImport` can't take over a name being removed.** It sees the file as it was, where `Link` is still bound to `next/link`, and hands back a fresh name; the workflow writes the `@tanstack/react-router` import as text.
+
+### Vitest configuration
+
+An app that declares Vitest and relies on its defaults gets a separate
+`vitest.config.mts` with the migrated aliases, so Vitest won't load the
+application's Start and Nitro plugins. An explicit config/root/workspace
+switch or a local project list prevents this default. A discovered parent
+config is flagged rather than replaced with defaults: preserve its test
+setup, coverage include patterns, and thresholds when wiring the aliases.
+
+### Default and global 404 pages
+
+Without a usable authored boundary, the root uses the Next-style 404 page inside
+the existing document shell. An authored title in the router's head wins over
+the fallback title. This only changes the fallback UI: status, request checks,
+and the existing streaming-status limitations are unchanged. Experimental
+`global-not-found` files at the selected App Router root are flagged, not
+converted into a separate document.
 
 ### Multiple documents: fixture boundary and implementation contract
 

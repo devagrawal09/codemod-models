@@ -52,6 +52,7 @@ export const infrastructure = {
   "request-cache.ts": ["rsc", "cache"],
   "route-result.tsx": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError BlockedMetadata DeferredRouteResult"],
   "route-work.ts": ["rsc", "ROUTE_FAILURE_MESSAGE publicRouteError headForNotFound blockingRouteWork documentAttributesWork finishBlockingFlight recoverRouteWork readRouteMetadata metadataOutletFallback"],
+  "default-not-found.tsx": ["rsc", "default"],
   "no-page.ts": ["rsc", "noPageNotFound"],
   "runtime-env.ts": ["nitro", "default"],
   "runtime-env-build.ts": ["config", "runtimeEnvBuild"],

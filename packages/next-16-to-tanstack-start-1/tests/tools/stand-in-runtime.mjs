@@ -425,7 +425,7 @@ function writeRouteIdShapes(writer) {
 
 /**
  * A "use server" module whose actions return what Start's serializability check rejects and Next.js doesn't
- * check: a value with an unknown in it (for example, AI SDK UIMessage metadata), and a
+ * check: a value with an unknown in it (the fixture's AI SDK UIMessage, whose metadata is unknown), and a
  * Promise of one. The migrated module (its server function wrappers) must typecheck.
  */
 const actionTypesModule = "action-types/actions.ts";
@@ -933,10 +933,10 @@ try {
   renameSync(negative, parked);
   run(dir, process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
   // Every stand-in and the generated config, server and router, with React, TanStack and Nitro's own types,
-  // under both strict compiler profiles (the build wrote the route tree the router imports).
+  // under the strictest flags and the fixture's (the build wrote the route tree the router imports).
   const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? walk(join(at, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(at, entry.name)] : []);
-  // src/router.tsx registers the app's router (its generated route tree), as the project's tsc sees it: a
+  // src/router.tsx registers the app's router (its generated route tree), as a real app's tsc sees it: a
   // route id is then the tree's union, not string. The probe proves that: assigning an id the tree doesn't
   // have must be an error. (Stand-ins assigned a plain string to NotFoundError.routeId, which only a
   // registered router rejects.)
@@ -959,7 +959,7 @@ try {
   // No error is tolerated: every one is an error an app owner's tsc reports after the migration.
   const strict = strictReport(typed);
   assert.equal(strict, "", `the migration's own files typecheck under strict flags, with the app's router registered:\n${strict}`);
-  console.log("stand-ins, route files, vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under both strict compiler profiles, with the app's router registered");
+  console.log("stand-ins, route files, vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under the strictest flags and the fixture's, with the app's router registered");
 
   const failures = [];
   const check = (label, fn) => {

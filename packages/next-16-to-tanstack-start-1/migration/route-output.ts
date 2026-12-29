@@ -37,7 +37,7 @@ import {
   relativePath,
 } from "./shared.ts";
 import type { FromStep, Written } from "./shared.ts";
-import { ROOT_ROUTE_FILE, ROUTES_DIR } from "@codemod-models/tanstack-router-1";
+import { ROOT_ROUTE_FILE, ROOT_ROUTE_ID, ROUTES_DIR } from "@codemod-models/tanstack-router-1";
 import type { RouteOption } from "@codemod-models/tanstack-router-1";
 import { createFile, files } from "codemod/files";
 import { parse } from "codemod/ast-grep";
@@ -533,6 +533,8 @@ export function fileRoutes(
   const written: string[] = [];
   const skipped = [...plan.skipped, ...slotSkips];
   const flags = [...(plan.slotFlags ?? []), ...slotStops, ...plan.interceptions, ...(plan.fallbackFlags ?? []), ...pagesApiFlags(pagesApi)];
+  for (const file of next().getGlobalNotFoundFiles(app))
+    flags.push({ file, line: 1, why: "global-not-found isn't migrated: an unmatched URL shows the root not-found file or Next.js's default 404 page inside the root layout. If you enabled the global page, move its content to a root not-found file; it won't replace the document shell" });
   let appRouteFiles = 0;
   let rootLayout: string | null = null;
   let documentLayout: string | null = null;
@@ -549,10 +551,11 @@ export function fileRoutes(
     const reason = boundaryReason(file);
     if (!reason) return file;
     const incomplete = facts(file).component.serverOnlyImport?.incomplete;
+    const rootNotFound = kind === "not-found boundary" && routeId === ROOT_ROUTE_ID;
     const gap = unsupportedBoundaries.get(file) ?? {
       why: incomplete
-        ? `kept Start's default ${kind} because ${incomplete}; make the lockfile readable and visible to the migration (or install dependencies), then rerun to keep ${file}`
-        : `${kind} ${reason}; Start uses its default boundary instead. Use a synchronous client-safe component to keep this UI`,
+        ? `kept ${rootNotFound ? "Next.js's default 404 page" : `Start's default ${kind}`} because ${incomplete}; make the lockfile readable and visible to the migration (or install dependencies), then rerun to keep ${file}`
+        : `${kind} ${reason}; ${rootNotFound ? "Next.js's default 404 page" : kind === "not-found boundary" ? "the inherited not-found boundary" : `Start's default ${kind}`} is used instead. Use a synchronous client-safe component to keep this UI`,
       routes: new Set<string>(),
     };
     gap.routes.add(routeId);
@@ -628,13 +631,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts, useMatches } from "${ROUTER_PACKAGE}";
 import { documentForMatch } from ${JSON.stringify(relativeImport(rootFile, ownershipFile))};
 import { DEFAULT_VIEWPORT } from ${JSON.stringify(standIn(rootFile, "metadata"))};
-import NextError from ${JSON.stringify(standIn(rootFile, "next/error"))};
+import DefaultNotFound from ${JSON.stringify(standIn(rootFile, "default-not-found"))};
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: ({ matches }) => ({ meta: [{ charSet: "utf-8" }, DEFAULT_VIEWPORT, ...(matches.some(match => match.status === "notFound" || match._notFound) ? [{ name: "robots", content: "noindex" }] : [])] }),
   component: Outlet,
   shellComponent: DocumentShell,
-  notFoundComponent: () => <><title>404: This page could not be found.</title><NextError statusCode={404} /></>,
+  notFoundComponent: DefaultNotFound,
 });
 function DocumentShell({ children }: { children: ReactNode }) {
   const documentId = useMatches({ select: matches => matches.map(match => documentForMatch(match.routeId)).find(id => id !== undefined) });
@@ -1318,7 +1321,8 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   // server and thrown from the loader as a 404 (a streaming route's is DeferredRouteResult's).
   const serverNotFound = streamBoundary ? null : ctx.serverNotFound;
   if (serverNotFound) {
-    imports.add(ROUTER_PACKAGE, "isNotFound", "notFound", "DefaultGlobalNotFound");
+    imports.add(ROUTER_PACKAGE, "isNotFound", "notFound");
+    imports.addDefault("DefaultNotFound", ctx.support(route.routeFile, "default-not-found"));
     imports.add("react", "type ReactNode");
     imports.addDefault("Missing", relativeImport(route.routeFile, serverNotFound));
     if (head.onNotFound) imports.add(ctx.support(route.routeFile, "route-work"), "headForNotFound");
@@ -1332,7 +1336,7 @@ function emitServerPage(route: PlannedRoute, ctx: EmitContext): string {
   `;
     options.push({
       name: "notFoundComponent",
-      value: "({ data }) => (data as { missingView?: ReactNode } | undefined)?.missingView ?? <DefaultGlobalNotFound />",
+      value: "({ data }) => (data as { missingView?: ReactNode } | undefined)?.missingView ?? <DefaultNotFound />",
     });
   }
   const deferred = streamBoundary && !head.option;
@@ -2065,7 +2069,8 @@ function migrateRoot(
   const notFoundTitle = literalRootNotFoundTitle(route);
   const notFound = route.notFound
     ? `import NotFound from ${JSON.stringify(relativeImport(route.routeFile, route.notFound))};\n`
-    : "";
+    // Next.js's own page, in the root layout, for an app without a root not-found file.
+    : `import NotFound from ${JSON.stringify(support(route.routeFile, "default-not-found"))};\n`;
   const routeText = `import type { ${slice ? "ComponentProps, " : ""}ReactNode } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts${slice ? ", useMatches" : ""} } from "${ROUTER_PACKAGE}";
@@ -2108,7 +2113,8 @@ ${ownSlice ? "  beforeLoad: async () => ({ documentAttributes: await loadDocumen
   shellComponent: RootDocument,
   component: RootComponent,
   errorComponent: typeof document === "undefined" ? undefined : NavigationError,
-${route.notFound ? "  notFoundComponent: NotFound,\n" : ""}});
+  notFoundComponent: NotFound,
+});
 
 ${slice ? DOCUMENT_ATTRIBUTES_READER : droppedNote(html, body)}function RootDocument({ children }: { children: ReactNode }) {
 ${slice ? "  const documentAttributes = useMatches({ select: documentAttributesOf });\n" : ""}  return (

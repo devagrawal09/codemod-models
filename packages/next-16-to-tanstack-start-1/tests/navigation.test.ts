@@ -510,7 +510,8 @@ test("a caller in another file at the same byte offset as the component's declar
 });
 
 test("the prop's callers come from symbols' references, not a call graph of the whole repository", async () => {
-  // Symbol references find the same call sites without building a graph of every workspace package.
+  // A callGraph() query can build a graph of every package in a monorepo.
+  // References give the same call sites without building the whole graph.
   const { readFileSync } = await import("node:fs");
   const navigation = readFileSync(new URL("../migration/navigation.ts", import.meta.url), "utf8");
   assert.doesNotMatch(navigation, /\bcallGraph\(/);

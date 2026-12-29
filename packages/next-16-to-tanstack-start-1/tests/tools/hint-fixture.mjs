@@ -1,7 +1,8 @@
 // The page-hint fixture: a Next.js 16 app with a public page, a page behind a proxy.ts path rule
 // (/admin), one behind its layout's guard (/guarded), one behind its own guard (/self), a public catch-all
 // (/docs/[...slug]), a server action module both /public and /admin import, and inline actions. Every
-// action appends to effects.log, so a test can tell whether it ran. Used by tests/built-apps.test.ts.
+// action appends to effects.log, so a test can tell whether it ran. Used by tests/built-apps.test.ts and
+// by the battle harness that compares it with Next.js.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -12,7 +13,7 @@ export const HINT_FIXTURE = {
     dependencies: { next: "16.2.0", react: "19.2.7", "react-dom": "19.2.7" },
     devDependencies: { typescript: "^5.9.3", "@types/react": "^19.2.0", "@types/node": "^22.0.0", prettier: "^3.6.2" },
   }, null, 2),
-  // The app's formatter writes no semicolons, and the migration formats its
+  // In this fixture: the app's formatter writes no semicolons, and the migration formats its
   // stand-ins with it; every import below that starts with @/ goes through tsconfig paths.
   ".prettierrc": JSON.stringify({ semi: false, singleQuote: true }),
   "next.config.ts": `export default {};\n`,
@@ -86,7 +87,7 @@ export default function Home() {
   return <p id="login">Login page, redirect={redirect ?? ""}</p>;
 }
 `,
-  // Sign-up: a Server Component page -> a Client Component form -> the action, called
+  // The fixture's two flows. Sign-up: a Server Component page -> a Client Component form -> the action, called
   // from an event handler with a plain object. Feedback: the root layout -> a Client Component header ->
   // a Client Component modal -> the action, from any page.
   "app/signup/page.tsx": `import { SignUpForm } from "@/components/sign-up-form";

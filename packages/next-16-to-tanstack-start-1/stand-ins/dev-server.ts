@@ -88,9 +88,10 @@ export function devServer({ appDir, replacedModules, nextPeers = [], serverExter
 
 // Next.js loads serverExternalPackages with Node, wherever they're installed. vite.config keeps one
 // external only if it resolves from the app's directory, since a built server imports it by name from
-// there; an external only reachable through a workspace package's dependency chain is bundled instead.
-// The dev server's module runner resolves an external from the module that imports it, so each one the
-// app's dependency graph installs stays with Node, as on Next.js: run through Vite's runner (RSC and SSR don't
+// there; one only a workspace package reaches (the fixture: packages/rehype-shiki -> @shikijs/twoslash ->
+// twoslash, which pnpm links nowhere near the app) is bundled instead, which works. The dev server's
+// module runner resolves an external from the module that imports it, so there every one the app's
+// dependency graph installs stays with Node, as on Next.js: run through Vite's runner (RSC and SSR don't
 // pre-bundle what their scan misses), twoslash's @typescript/vfs reads its ESM build, which calls require.
 function devServerExternals(appDir: string, serverExternals: readonly string[]): Plugin {
   let external: string[] | undefined;

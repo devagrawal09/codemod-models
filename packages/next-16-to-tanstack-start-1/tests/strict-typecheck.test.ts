@@ -1,5 +1,5 @@
 // Every stand-in, and the vite.config.ts, app.config.ts, src/server.ts and src/router.tsx the migration
-// writes, typecheck under both strict compiler profiles, including noUncheckedIndexedAccess.
+// writes, typecheck under two sets of strict compiler flags, including noUncheckedIndexedAccess.
 // Types come from what this repository installs (vite, srvx, rolldown, Node). The
 // packages it doesn't install (TanStack, React, nitro...) are stubbed: each name a module imports is an
 // untyped value and type, except the type guards our code narrows with (isRedirect, isNotFound,
@@ -63,7 +63,7 @@ const GUARDS: Record<string, string> = {
   isNotFound: "export declare function isNotFound(value: unknown): value is { routeId?: string; data?: unknown };",
   isValidElement: "export declare function isValidElement(value: unknown): value is { type: any; props: any; key: string | null };",
   // An app's registered router types routesById as its generated route tree: an object type with no index
-  // signature (`FileRoutesById`). The rest stays untyped; a stand-in that reads another member adds it here.
+  // signature (the fixture's FileRoutesById). The rest stays untyped; a stand-in that reads another member adds it here.
   // An interface, as the generated tree's is: an object literal type would get an implicit index signature.
   useRouter: `interface StubRoutesById { readonly __root__: { options: { staticData?: {} } } }\nexport declare function useRouter(options?: any): { routesById: StubRoutesById; ${
     ["navigate", "resolveRedirect", "history", "buildLocation", "subscribe", "preloadRoute", "load", "isServer", "invalidate", "getMatchedRoutes", "basepath", "options", "state", "serverSsr", "latestLocation", "looseRoutesById", "routeTree"]
@@ -144,7 +144,7 @@ function stubModules(files: string[], read: (path: string) => string, startCore?
   return `${out.join("\n")}\n`;
 }
 
-test("every stand-in and the generated vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under both strict compiler profiles", async () => {
+test("every stand-in and the generated vite.config.ts, app.config.ts, src/server.ts and src/router.tsx typecheck under the strictest flags and the fixture's", async () => {
   const out = await migrate(FIXTURE);
   // In the OS temp directory, never inside the package (a folder in a git worktree changes runtime-file
   // inference, and one left behind gets committed), with node_modules linked to the repository's so modules
@@ -220,9 +220,10 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
   }
 });
 
-// If Prettier wraps the import onto several lines, @ts-ignore no longer covers the specifier,
-// causing TS5097 in projects without allowImportingTsExtensions. The migration formats stand-ins
-// with the app's formatter, which this suite doesn't run, so it checks what
+// the fixture formats with prettier at its default 80 columns, which wrapped static-proxy.ts's
+// `import { … } from "./static-proxy-path.ts"` over four lines: the @ts-ignore above it covered `import {` only,
+// and its typecheck failed with TS5097 on the specifier (an app without allowImportingTsExtensions). The
+// migration formats stand-ins with the app's formatter, which this suite doesn't run, so it checks what
 // makes the comment safe under any formatter: the statement it covers is one line within 80 columns.
 test("every @ts-ignore or @ts-expect-error in a stand-in covers one statement on one line within 80 columns", () => {
   const unsafe: string[] = [];
@@ -239,9 +240,9 @@ test("every @ts-ignore or @ts-expect-error in a stand-in covers one statement on
   assert.deepEqual(unsafe, []);
 });
 
-// The React DOM imports in src/start/html-navigation.ts and src/start/client.tsx need @types/react-dom.
-// The test above stubs React, so it can't see a missing types package. Here every package
-// without its own types that a written file imports has its @types
+// the fixture lists typescript and @types/react, not @types/react-dom: src/start/html-navigation.ts (react-dom/server)
+// and src/start/client.tsx (react-dom/client) failed its typecheck. The test above stubs React, so it can't see a
+// missing types package. Here every package without its own types that a written file imports has its @types
 // package in the migrated package.json, so the app's own typecheck finds it.
 test("an app with TypeScript and @types/react but no @types/react-dom: every untyped package the written files import has its types listed", async () => {
   const { manifest } = await import("./harness.ts");

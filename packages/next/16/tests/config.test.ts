@@ -265,7 +265,7 @@ test("an imported config object with static keys: empty under every condition se
     const a = n.getAppRouterApp();
     return { proxy: n.getProxyFile(a), unknown: n.getNextConfig(a)?.unknownOptions, flag: a.pageExtensionsUnknown };
   };
-  // An empty config spread has no effect; a conditional package import needs proof for every branch.
+  // the fixture: a #platform/* import whose default condition is `export default {}`.
   const empty = await inStep(probe, app({
     "app/page.tsx": "",
     "middleware.ts": "export function middleware() {}",
@@ -349,9 +349,11 @@ test("a config wrapped in a plugin: pageExtensions are unknown when the plugin's
   assert.equal(spreadInPlugin.unknown, "withPlugin (from page-plugin) may set pageExtensions");
 });
 
-// Read require("x"), require("x").default and calls of either as imports of "x".
-// A conditional wrapper around a standalone config still participates in proxy discovery.
-test("a CommonJS config plugin is read as an import through require(), .default and inline calls", async () => {
+// The fixture: `const withBundleAnalyzer = require('@next/bundle-analyzer')({...})` in a CommonJS next.config.js,
+// exported as `cond ? withBundleAnalyzer(nextConfig) : nextConfig`. The wrapper was followed to a call of `require`,
+// which has no declaration or import, so it counted as "may set pageExtensions (its code couldn't be read)", and the
+// proxy wasn't wired. require("x"), require("x").default and calls of them are now read as an import of "x".
+test("a plugin loaded with require() is read as an import: the fixture's bundle analyzer, its .default, and one written inline", async () => {
   const probe = () => {
     const n = next();
     const a = n.getAppRouterApp();
@@ -367,7 +369,7 @@ test("a CommonJS config plugin is read as an import through require(), .default 
   };
   const base = { "src/app/page.tsx": "", "src/proxy.ts": "export function proxy() {}" };
   for (const config of [
-    // Conditionally enable the bundle analyzer around a standalone config.
+    // the fixture's next.config.js, as is.
     `const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: process.env.ANALYZE === 'true' })\n\n/** @type {import('next').NextConfig} */\nconst nextConfig = { output: 'standalone' }\n\nmodule.exports = process.env.ANALYZE === 'true' ? withBundleAnalyzer(nextConfig) : nextConfig\n`,
     `const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: false })\nmodule.exports = withBundleAnalyzer({})\n`,
     `const createAnalyzer = require('@next/bundle-analyzer')\nconst withBundleAnalyzer = createAnalyzer({ enabled: false })\nmodule.exports = withBundleAnalyzer({})\n`,

@@ -93,6 +93,13 @@ export function getAppRouterFiles(app: AppRouterApp): AppRouterFile[] {
     .map(({ node: _node, app: _app, ...route }: { node?: unknown; app: string } & AppRouterFile) => route);
 }
 
+/** Experimental global 404 convention candidates, regardless of whether the option enables them. */
+export function getGlobalNotFoundFiles(app: AppRouterApp): string[] {
+  const { pageExtensions, pageExtensionsUnknown, pageExtensionsAssumed } = appOf(app.manifest, { checkVersion: false });
+  const extensions = pageExtensionsUnknown || pageExtensionsAssumed ? DEFAULT_PAGE_EXTENSIONS : pageExtensions;
+  return extensions.map(ext => `${app.appDir}/global-not-found.${ext}`).filter(file => files.exists(file));
+}
+
 /** Layout modules containing an actual JSX `<html>` element, not a comment or string. */
 export function getDocumentLayouts(app: AppRouterApp): string[] {
   return getAppRouterFiles(app)

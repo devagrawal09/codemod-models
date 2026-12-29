@@ -1,5 +1,5 @@
 // The files a migration owns (every stand-in, vite.config.ts, app.config.ts, src/server.ts, src/router.tsx),
-// typechecked under two compiler profiles, including noUncheckedIndexedAccess.
+// typechecked under strict compiler flags, including noUncheckedIndexedAccess.
 // tests/strict-typecheck.test.ts runs this in the fast suite (packages
 // this repository doesn't install are stubbed); tests/tools/stand-in-runtime.mjs on a migrated app with every
 // package installed.
@@ -22,8 +22,8 @@ export const STRICTEST = {
   useUnknownInCatchVariables: true,
 };
 
-/** A strict project profile with per-file module syntax checks. */
-export const STRICT_MODULE_SYNTAX = {
+/** An additional strict compiler option set. */
+export const STRICT_JS = {
   strict: true,
   noUncheckedIndexedAccess: true,
   isolatedModules: true,
@@ -56,7 +56,7 @@ const COMMON = {
  * os.tmpdir(), /var -> /private/var) no reported line matched `files` and every check passed. So paths are
  * real here, and a probe file with a deliberate error must be reported under every set, or this throws.
  */
-export function strictTypecheck(at, given, { extra = [], sets = { strictest: STRICTEST, "strict-module-syntax": STRICT_MODULE_SYNTAX } } = {}) {
+export function strictTypecheck(at, given, { extra = [], sets = { strictest: STRICTEST, "strict-js": STRICT_JS } } = {}) {
   const dir = realpathSync(at);
   const real = (file) => realpathSync(file);
   const probe = join(dir, "strict-typecheck-helper-probe.ts");

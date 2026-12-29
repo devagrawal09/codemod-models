@@ -81,6 +81,7 @@ export function next(options: project.NextOptions = {}) {
     getAppRouterApp: appRouter.getAppRouterApp,
     getAppRouterApps: appRouter.getAppRouterApps,
     getAppRouterFiles: appRouter.getAppRouterFiles,
+    getGlobalNotFoundFiles: appRouter.getGlobalNotFoundFiles,
     getDocumentLayouts: appRouter.getDocumentLayouts,
     getRouteModules: appRouter.getRouteModules,
     getRouteModuleInventory: appRouter.getRouteModuleInventory,

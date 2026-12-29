@@ -107,6 +107,7 @@ test("a script that isn't simple, or whose next command isn't plain text, comes 
   assert.deepEqual(Object.fromEntries(names.map((name) => [name, out[name]])), Object.fromEntries(names.map((name) => [name, cases[name]![1]])));
 });
 
+// the fixture's start script is `node server.js`, Next.js's standalone server inside its Docker image.
 test("a script that runs server.js is flagged when the app has no server.js of its own, and left alone when it has one", async () => {
   const scripts = { start: "node server.js", "start:prod": "NODE_ENV=production node ./server.js --port 3000" };
   const flagsOf = async (extra: Record<string, string>) =>

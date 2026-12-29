@@ -26,6 +26,22 @@ import {
 } from "../jest-setup.ts";
 import { plainJestPlan } from "../jest-plain-plan.ts";
 
+// Vitest's default config search (Vitest 4): nearest directory first; prefer vitest.config to vite.config there.
+const TEST_CONFIG_EXTENSIONS = ["ts", "mts", "cts", "js", "mjs", "cjs"];
+const VITEST_CONFIGS = TEST_CONFIG_EXTENSIONS.map(ext => `vitest.config.${ext}`);
+const VITE_CONFIGS = TEST_CONFIG_EXTENSIONS.map(ext => `vite.config.${ext}`);
+const VITEST_PROJECT_LISTS = ["vitest.workspace", "vitest.projects"]
+  .flatMap(name => [...TEST_CONFIG_EXTENSIONS, "json"].map(ext => `${name}.${ext}`));
+
+function defaultVitestConfig(dir: string): string | null {
+  for (let parent = dir === "." ? [] : dir.split("/").filter(Boolean); ; parent = parent.slice(0, -1)) {
+    const found = [...VITEST_CONFIGS, ...VITE_CONFIGS]
+      .map(name => [...parent, name].join("/")).find(path => files.exists(path));
+    if (found) return found;
+    if (!parent.length) return null;
+  }
+}
+
 export function readAppTsconfig(app: NextApp) {
   const configs = ["tsconfig.json", "jsconfig.json"].map(file => inApp(app, file));
   const file = configs.find(path => files.exists(path));
@@ -96,14 +112,16 @@ export function typeAndTestSetup(
     );
     written.push(tsconfig);
   }
-  const vitestConfig = [
-    "vitest.config.ts",
-    "vitest.config.mts",
-    "vitest.config.js",
-    "vitest.config.mjs",
-  ]
-    .map(at)
-    .find((f) => files.exists(f));
+  const manifest = parseJsonc(files.read(at("package.json"))) as {
+    scripts?: Record<string, string>;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const scripts = manifest.scripts;
+  const testScripts = Object.values(scripts ?? {}).filter(script => /\bvitest\b/.test(script));
+  const explicitSelection = testScripts.some(script => /\bvitest\b[^;&|]*?\s(?:--config|-c|--workspace|--root|-r)(?=[=\s"']|$)/.test(script));
+  const declaresVitest = Boolean(manifest.dependencies?.vitest || manifest.devDependencies?.vitest);
+  const vitestConfig = VITEST_CONFIGS.map(at).find(path => files.exists(path));
   if (vitestConfig) {
     const text = files.read(vitestConfig);
     const migrated = migrateVitestConfig(text, nextAliasLines(aliases), [
@@ -120,8 +138,26 @@ export function typeAndTestSetup(
       );
       written.push(vitestConfig);
     }
+  } else if ((declaresVitest || testScripts.length) && !explicitSelection && !VITEST_PROJECT_LISTS.some(name => files.exists(at(name)))) {
+    const prior = defaultVitestConfig(app.dir);
+    if (prior) {
+      flagged.push({
+        file: prior,
+        line: 1,
+        why: `Vitest used ${prior}, the nearest config for this app; check the generated vite.config doesn't take precedence or change its options. Use a local vitest.config that extends the original with the generated next/* aliases, or explicitly select the original config in the test script`,
+      });
+    } else if (declaresVitest) {
+      // Without this file, Vitest falls back to our application config, which loads Start's and Nitro's plugins.
+      const file = at("vitest.config.mts");
+      const config = migrateVitestConfig(
+        `import { defineConfig } from "vitest/config";\n\n// Keep Vitest on its defaults without loading the app's Vite plugins.\nexport default defineConfig({});\n`,
+        nextAliasLines(aliases), [...packagesImportingNext]);
+      if (config !== null) {
+        changes.push(createFile(file, config));
+        written.push(file);
+      }
+    }
   }
-  const scripts = (parseJsonc(files.read(at("package.json"))) as { scripts?: Record<string, string> }).scripts;
   const scriptedJest = Object.values(scripts ?? {}).some(script => /\bjest(?=\s).*?(?:\s--config(?=[=\s]|$)|\s-c(?=[=\s]|$))/.test(script));
   if (scriptedJest)
     flagged.push({ file: at("package.json"), why: "Jest configs selected through a script (jest --config …) aren't found by the jest.config.* filename scan. The migration left Jest config unchanged; add the generated next/* aliases and check Start/Nitro ESM interoperability manually." });

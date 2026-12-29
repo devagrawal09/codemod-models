@@ -310,6 +310,7 @@ test("a second run on the migrated app ends cleanly, says it looks migrated and 
   }
 });
 
+// the fixture: after apps/nextjs was migrated, a run without --param app moved on to apps/website.
 test("after one app is migrated, a run without --param app names the other app instead of moving on to it", async () => {
   const twoApps = monorepo({
     "apps/admin/package.json": manifest({ name: "admin" }),

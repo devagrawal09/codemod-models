@@ -483,7 +483,7 @@ export function proxy(request: NextRequest) {
       const { host, port } = new URL(origin);
       const supplied = forwarded("192.0.2.11, 192.0.2.12", "edge.test", "9443", "https");
       const proxy = forwarded("192.0.2.20", "front.test", "443", "https");
-      const lan = framework === "dev" ? "public-host.localhost" : "public-host.test";
+      const lan = framework === "dev" ? "labhost.localhost" : "labhost.test";
       const internal = framework === "dev" ? "internal.localhost" : "internal.test";
       // Measured with Next 16.4.6 on loopback HTTP, including a real loopback reverse proxy:
       // request              forwarded-for         host           port           proto
@@ -1337,7 +1337,7 @@ test("next/dynamic in a Server Component renders the loaded component on the ser
 });
 
 test("unauthenticated server function calls on a built app: forged page context, crafted params and client-set headers get no protected content and run no action a page doesn't include", options, async (t) => {
-  // Next.js 16.2 on the same fixture provides the baseline: an action runs from a page that
+  // Match Next.js 16.2 on this fixture: an action runs from a page that
   // includes it and passes proxy.ts (so /public's shared action runs for anyone, on Next.js too), nothing
   // else does; a layout guard doesn't hide its page's own data (Next.js returns /guarded's page payload
   // too), so that one marker is the only one allowed.
@@ -1442,8 +1442,8 @@ test("unauthenticated server function calls on a built app: forged page context,
         assert.deepEqual((await call("app/chain-feat.ts#chainFeat$fn", { hint, data: [] })).ran, [], `nested action directly, from ${hint}`);
       }
       // A Server Component's <form action> (/admin) and a root layout provider's action (every page): the
-      // browser dispatches them through Flight, which carries the page too. Here, check what an
-      // unauthenticated client gets from them.
+      // browser sends them through the Flight dispatch, which carries the page too (the battle harness
+      // checks that with a browser); here, what an unauthenticated client gets from them.
       for (const hint of [undefined, "/admin", "/public", "/self"])
         assert.deepEqual((await call("app/admin-actions.ts#adminFormAction$fn", { hint, data: [] })).ran, [], `admin form action, hint ${hint}`);
       assert.deepEqual((await call("app/root-actions.ts#rootAction$fn", { hint: "/public", data: [] })).ran, ["root"], "the root layout's action from a public page, as on Next.js");
@@ -1490,8 +1490,10 @@ test("unauthenticated server function calls on a built app: forged page context,
         assert.deepEqual((await call(helper, { hint, data: undefined })).markers, [], `helper, hint ${hint}`);
       assert.deepEqual((await call(helper, { hint: "/admin/extra", data: undefined, headers: { cookie: "session=ok" } })).markers, ["SECRET-HELPER"], "signed in, from the page that imports it");
       assert.deepEqual((await call(helper, { hint: "/public", data: undefined, headers: { cookie: "session=ok" } })).markers, [], "signed in, from a page that doesn't");
-      // The action map survives formatting without semicolons. Sign-up is reached from its page
-      // through a client form and @/ aliases; feedback is reached from any page through the root layout.
+      // The fixture: its prettier writes no semicolons, so the build's map never reached the
+      // server and every action answered "Server action not found", sign-up and feedback included. With the
+      // map, sign-up runs from its page (a server page -> client form -> action, all through @/ paths), and
+      // feedback from any page (root layout -> client header -> client modal -> action).
       const signUp = "lib/actions/auth.ts#signUp$fn";
       const feedback = "lib/actions/site-feedback.ts#submitFeedback$fn";
       assert.deepEqual((await call(signUp, { hint: "/signup", data: [{ email: "a@example.com", token: "t1" }] })).ran, ["signup a@example.com"], "sign-up from its page");
@@ -1857,8 +1859,8 @@ export async function GET() { return Response.json(await readdir(join(process.cw
 });
 
 test("builds as generated, as next build does: a read directory already over 256 files, JSX in an .mjs module, a template-string import() of a workspace package", options, async () => {
-  // Exercise an over-limit read directory, a JSX-bearing .mjs module, and a template-literal
-  // workspace import together in the generated production build.
+  // the fixture: next build passes; the migrated build stopped at the per-directory limit (1296 pages), at
+  // the server-function page scan reading lib .mjs as plain JS, and at runtimeReads' import(...) argument.
   const content: Record<string, string> = {};
   for (let i = 0; i < 300; i++) content[`content/p${i}.md`] = `post ${i}`;
   await builtApp({
@@ -3403,7 +3405,7 @@ test("route params reach pages, layouts, generateMetadata, route handlers and us
   }
 });
 
-// The root layout computes <html lang>, so the root route's beforeLoad calls its
+// The fixture: the root layout computes <html lang>, so the root route's beforeLoad calls its
 // loadDocumentAttributes server function on every client navigation. A client <Link> to a URL no page matches renders
 // the root layout around the 404 on Next.js 16.2: the same on the built server and vite dev, in Chromium, with no
 // error screen and no console error, Next beside it on the same fixture. Also measured here (logged, a README line and
@@ -3530,8 +3532,8 @@ export default function Home() { return <nav><Link prefetch={false} href="/nope"
   }
 });
 
-// A root layout that computes <html lang> calls loadDocumentAttributes() without params.
-// Verify a client link to /item/1, to a page under a
+// The fixture: with the root layout computing <html lang>, the root route's beforeLoad calls loadDocumentAttributes()
+// (no params) on every client navigation. A client <Link> to /item/1, to a page under a
 // layout reading its own param (/groups/g1/expenses/e1), and to a catch-all under a layout (/docs/a/b): the page
 // renders, inside the root layout with its computed lang, as on Next.js 16.2; ours as a client navigation, built and
 // in vite dev, with no error screen and no console error.
@@ -3656,7 +3658,7 @@ export default function Home() {
   }
 });
 
-// One built fixture, with Next.js as the baseline: a
+// The combined built fixture, Next beside it: a
 // next.config.js that wraps its config with a CommonJS require()'d plugin, a proxy.ts that redirects anyone without a
 // session away from /secret and /items/*, a root layout that computes <html lang>, and a <Link> to a [id] page.
 // The protected URLs must redirect on every server (the auth gate is wired), and with a session the click must render the page by a
