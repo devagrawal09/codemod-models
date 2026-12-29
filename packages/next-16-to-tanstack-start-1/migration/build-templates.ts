@@ -114,6 +114,7 @@ export function viteConfigText({
     ...extraAliases.flatMap((a) => a.imports),
     'import appConfig from "./app.config";',
     'import { appEnv } from "./src/start/app-env";',
+    ...(facts.styledJsx ? ['import { styledJsx } from "./src/start/styled-jsx";'] : []),
     'import { clientStylesheetNames } from "./src/start/client-stylesheets";',
     'import { actionReferenceEnvironments, basePathDev, devServer, flightControlDigests, forwardedHeadersDev } from "./src/start/dev-server";',
     'import { lazyRequireExternals, optionalRequiresInDeps } from "./src/start/server-externals";',
@@ -128,6 +129,8 @@ export function viteConfigText({
     facts.proxyAssets ? "staticProxyDev(basePath)" : "staticHeadersDev(basePath)",
     "basePathDev(basePath)",
     ...(facts.runtimeFiles ? ["runtimeFileReads()"] : []),
+    // Before jsxInJs and the React plugins, which would compile the tags away.
+    ...(facts.styledJsx ? [`styledJsx(${JSON.stringify(facts.styledJsx)})`] : []),
     ...(facts.jsxInJs ? ["jsxInJs()"] : []),
     ...(facts.tailwind ? ["tailwindcss()"] : []),
     "packageAliases()",

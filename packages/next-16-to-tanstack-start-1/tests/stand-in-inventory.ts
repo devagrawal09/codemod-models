@@ -71,6 +71,8 @@ export const infrastructure = {
   "static-proxy-dev.ts": ["config", "staticProxyDev"],
   "static-proxy-path.ts": ["config/nitro", "devPublicPath devHiddenPublicFileStatus assetIdentity canonicalSpelling canonicalPathOf hiddenPublicPath hiddenPublicFile hiddenPublicFileStatus hiddenPublicFileResponse"],
   "static-proxy.ts": ["nitro", "default"],
+  "styled-jsx-env.d.ts": ["types", ""],
+  "styled-jsx.ts": ["config", "styledJsx"],
   "vite-env.d.ts": ["types", ""],
 } as const;
 

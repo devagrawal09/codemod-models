@@ -1,0 +1,34 @@
+// Diagnostic only: these private Next.js modules are NOT a supported migration API.
+// Compare the installed Next compiler to styled-jsx's documented Babel compiler.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const babel = require('next/dist/compiled/babel/core');
+const swc = require('next/dist/build/swc');
+const plugin = require('styled-jsx/babel');
+
+function animationNames(code) {
+  return [...code.matchAll(/(?:^|[;{])animation:([^ ;]+)/g)].map(match => match[1]);
+}
+
+const results = {next: [], babel: []};
+for (const file of ['Amber.tsx', 'Blue.tsx']) {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'components', file), 'utf8');
+  const next = swc.transformSync(source, {
+    filename: file,
+    jsc: {parser: {syntax: 'typescript', tsx: true}, target: 'es2022'},
+    styledJsx: {},
+  }).code;
+  const transformed = babel.transformSync(source, {
+    filename: file, configFile: false, babelrc: false,
+    parserOpts: {plugins: ['jsx', 'typescript']}, plugins: [plugin],
+  }).code;
+  for (const [kind, code] of [['next', next], ['babel', transformed]]) {
+    const names = animationNames(code);
+    assert.equal(names.length, 1, `${kind}: expected one animation in ${file}`);
+    results[kind].push(names[0]);
+  }
+}
+assert.equal(results.next[0], results.next[1], 'Next uses the same animation name');
+assert.notEqual(results.babel[0], results.babel[1], 'Babel makes separate animation names');
+console.log(JSON.stringify(results, null, 2));

@@ -1,0 +1,30 @@
+{
+  "name": "@codemod-models/styled-jsx-5",
+  "version": "0.1.0",
+  "description": "A styled-jsx 5 model for jssg: which files the styled-jsx compiler changes, in which form (scoped, global, css tags, style registry), and what it can't read.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "codemod",
+    "jssg",
+    "styled-jsx"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "codemod": ">=2.2.0-0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "styled-jsx": "5.1.6"
+  }
+}

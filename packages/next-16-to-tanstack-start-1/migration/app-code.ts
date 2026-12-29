@@ -29,9 +29,11 @@ import type { CommitChange } from "codemod/workflow";
 import { MODULE_MAP } from "./stand-ins.ts";
 import { compatibleTypeImport, movedConfigImport, instrumentationConditionFlags, moduleEdits } from "./module-rewrites.ts";
 import { isKeptOption, keyOf } from "./config.ts";
+import { styledJsxPlan } from "./styled-jsx.ts";
 
 /** What `appCode` found in the modules it rewrote, relative to the app. */
 export interface AppCode {
+  readonly styledJsx: Omit<ReturnType<typeof styledJsxPlan>, "flagged">;
   /** Modules whose server actions became server functions. */
   readonly actionModules: readonly string[];
   /** Repository paths exclusively owned by the action or instrumentation writer. */
@@ -289,7 +291,7 @@ export function appCode(
     ),
   );
   const standInsDir = inApp(app, STAND_INS_DIR);
-  const skipped = new Set(options.except ?? []);
+  const skipped = new Set((options.except ?? []).filter((file): file is string => file !== null));
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
   const routerTests = new Set(options.routerTests ?? []);
   const actionModules: string[] = [];
@@ -344,16 +346,6 @@ export function appCode(
         if (new RegExp(`["']${specifier}["']`).test(text))
           standInsKept.add(specifier);
       continue;
-    }
-
-    for (const tag of root.findAll({ rule: { any: [{kind: "jsx_opening_element"}, {kind: "jsx_self_closing_element"}] } })) {
-      if (tag.field("name")?.text() === "style" && tag.children().some(attribute =>
-        attribute.kind() === "jsx_attribute" && ["jsx", "global"].includes(attribute.child(0)?.text() ?? "")
-      )) flagged.push({
-        file: path,
-        line: tag.range().start.line + 1,
-        why: "styled-jsx style scoping/global styles are not converted; move the rules to a CSS Module or stylesheet before removing jsx/global (React types do not provide these attributes)",
-      });
     }
     for (const literal of specifiers) {
       const specifier = literal.text().slice(1, -1);
@@ -473,16 +465,18 @@ export function appCode(
     written.push(path);
     if (implementation || isInstrumentation) wholeFileWrites.push(path);
   }
+  const { flagged: styleFlags, ...styledJsx } = styledJsxPlan(app, inventory.styleSources ?? inventory.sources, new Set([...skipped, ...wholeFileWrites]));
   return {
     changes,
     written,
     wholeFileWrites,
+    styledJsx,
     actionModules,
     clientReferenceFiles,
     navigation,
     navigationJsxFallback: jsxFallback,
     standInsKept: [...standInsKept].sort(),
-    flagged,
+    flagged: [...flagged, ...styleFlags],
   };
 }
 

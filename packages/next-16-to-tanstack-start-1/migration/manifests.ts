@@ -13,6 +13,7 @@ import { files } from "codemod/files";
 import type { BuildSetup } from "./build-setup.ts";
 import { versionSplitFlag } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
+import { STYLED_JSX_COMPILER, STYLED_JSX_RUNTIME } from "./styled-jsx.ts";
 import { parse } from "codemod/ast-grep";
 import { commitChanges } from "codemod/workflow";
 import type { CommitChange } from "codemod/workflow";
@@ -667,6 +668,21 @@ function startDependencies(
   if (facts.runtimeFiles) add("devDependencies", { ignore: "^7.0.5", picomatch: "^4.0.4", tinyglobby: "^0.2.17" });
   if (facts.mdx?.options) add("devDependencies", VERSIONS.mdx);
   if (facts.webVitals) add("dependencies", VERSIONS.webVitals);
+  if (facts.styledJsx) {
+    // The plugin's WASM ABI has to match @swc/core. The planner rejected a
+    // conflicting explicit dependency; a workspace preference is not proof.
+    for (const [name, version] of Object.entries(STYLED_JSX_RUNTIME)) {
+      delete out.devDependencies[name];
+      out.dependencies[name] = version;
+    }
+    for (const [name, version] of Object.entries(STYLED_JSX_COMPILER)) {
+      const section = out.dependencies[name] ? "dependencies" : "devDependencies";
+      delete out[section === "dependencies" ? "devDependencies" : "dependencies"][name];
+      out[section][name] = version;
+    }
+  } else if (facts.styledJsxRuntime && !Object.keys(STYLED_JSX_RUNTIME).some(name => out.dependencies[name] || out.devDependencies[name])) {
+    add("dependencies", STYLED_JSX_RUNTIME);
+  }
   add("dependencies", VERSIONS.srvx);
   if (facts.proxyAssets || facts.pagesApi) {
     const has = (name: string) =>

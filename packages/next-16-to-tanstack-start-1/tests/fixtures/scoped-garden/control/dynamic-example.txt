@@ -1,0 +1,5 @@
+Minimal dynamic shape illustration; the executable fixture is components/Extra.tsx.
+'use client';
+export function DynamicTile({tone}: {tone: string}) {
+  return <div className="tile">Dynamic<style jsx>{`.tile { color: ${tone}; }`}</style></div>;
+}

@@ -19,6 +19,7 @@ import type { FromStep } from "./shared.ts";
 import { readAppTsconfig } from "./test-config.ts";
 import { couldExport, decodedKey, PLUGIN_SERVED_ROUTES, readContentPlugins, readVersionSplits, UNVERIFIED_FUMADOCS_ENTRY, WORKSPACE_VERSION_SPLIT } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
+import { styledJsxPlan } from "./styled-jsx.ts";
 
 const workflow = "next-16-to-tanstack-start-1";
 interface Details {
@@ -137,13 +138,13 @@ const details = {
     workflowChange: {
       step: "Write vite.config, app.config, server.ts and router.tsx from next.config",
       file: "migration/build-templates.ts",
-      extensionPoint: "viteConfigText; pass proved file scope through migration/build-setup.ts buildSetup and emit any runtime support through migration/stand-ins.ts standInModules",
-      model: "@codemod-models/next-16",
-      fact: "JSX files of getSourceFiles(app) containing the styled-jsx style convention",
-      recognize: "A proved scoped or global styled-jsx form with its own compiler/runtime boundary.",
-      emit: "The documented styled-jsx transform and streaming-safe style registry.",
-      parity: "Compare selector scope and when styles reach the head; flag unknown transform shapes.",
-      fixture: "A streamed page with two identically named classes in different styled-jsx scopes.",
+      extensionPoint: "migration/styled-jsx.ts uses the Next compiler selection and emits the tested SWC pair through viteConfigText",
+      model: "@codemod-models/styled-jsx-5",
+      fact: "Style block, CSS template and registry shapes; Next compiler settings come from the Next model.",
+      recognize: "Whether the remaining site can reach the transform or needs separate compiler or registry support.",
+      emit: "Only lower the diagnostic once this shape has equivalent scoped styles and style timing.",
+      parity: "Compare selector scope and when styles reach the head; keep unproved sites flagged.",
+      fixture: "Two identically named classes in different styled-jsx scopes, plus a site flagged for manual review.",
       gates: ["Build both apps", "Compare head styles before hydration", "Verify browser styles across navigation"],
     },
     bucket: "not-yet-supported", severity: "changes-behavior",
@@ -671,16 +672,16 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
       const sources = next().getSourceFiles(app, { outside: [inApp(app, STAND_INS_DIR)] });
       for (const file of sources) {
         const text = files.read(file);
-        if (!/next\/dist\/|<style\b/.test(text)) continue;
+        if (!text.includes("next/dist/")) continue;
         const root = parse({ text, path: file, language: "tsx" }).root();
         for (const node of root.findAll({ rule: { any: [{ kind: "import_statement" }, { kind: "export_statement" }] } })) {
           if (stringValue(node.field("source"))?.startsWith("next/dist/"))
             add("private-next-import", [{ file, line: node.range().start.line + 1 }]);
         }
-        for (const node of root.findAll({ rule: { any: [{ kind: "jsx_opening_element" }, { kind: "jsx_self_closing_element" }] } }))
-          if (node.field("name")?.text() === "style" && node.children().some(attr => attr.kind() === "jsx_attribute" && attr.children().find(child => child.isNamed())?.text() === "jsx"))
-            add("styled-jsx", [{ file, line: node.range().start.line + 1 }]);
       }
+      const styleSources = full?.styleSources ?? next().getStyleSources(app, [inApp(app, STAND_INS_DIR)]);
+      for (const { file, line } of styledJsxPlan(app, styleSources, new Set(documents ?? [])).flagged)
+        add("styled-jsx", [{ file, line }]);
     }, "source-review", at);
   } else {
     for (const id of ["workspace-root", "output-paths", "request-conventions", "route-inventory", "route-plan", "root-params", "typescript-paths", "source-review"])

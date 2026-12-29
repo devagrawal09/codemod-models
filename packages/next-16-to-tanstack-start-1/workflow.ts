@@ -7,6 +7,7 @@
 //   migration/multiple-documents.ts — Prove independent document ownership and navigable URL shapes.
 //   migration/route-plan.ts — Decide route paths, compatibility and root params without generating files.
 //   migration/fonts.ts — Translate Next font calls into stand-in definitions and CSS.
+//   migration/styled-jsx.ts — Plan the target styled-jsx compiler and its diagnostics.
 //   migration/stand-ins.ts — Map retained Next imports and emit only the support modules they need.
 //   migration/navigation.ts — Prove native link and navigation rewrites; count the cases that stay on stand-ins.
 //   migration/module-rewrites.ts — Rewrite module imports, actions, instrumentation and worker URLs.
@@ -329,6 +330,7 @@ async function migrateNextApp(
   const standIns = await step(
     "Add stand-in modules for the next/* imports the app keeps",
     () => standInModules(app, inventory.fonts, {
+        styledJsx: Boolean(code.styledJsx?.options),
         // Without proxy.ts: static-headers.ts and static-headers-dev.ts give public files next.config's headers().
         without: inventory.proxyFile ? [...unusedStandIns, "static-headers-dev"] : [...unusedStandIns, "static-proxy", "static-proxy-dev"],
         pagesApi: pagesApi.routes.length > 0,
@@ -391,6 +393,7 @@ async function migrateNextApp(
         unusedStandIns,
         inventory.config,
         tsconfig,
+        code.styledJsx,
       ),
   );
 

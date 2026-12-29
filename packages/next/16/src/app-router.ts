@@ -433,16 +433,21 @@ export function getImageFiles(app: AppRouterApp): ImageFile[] {
  * The app's own modules: JS and TS under the app, without
  * installed packages, build output, next.config, and anything under the directories in `outside`.
  */
-export function getSourceFiles(app: AppRouterApp, options: { outside?: readonly string[] } = {}): string[] {
+export function getSourceFiles(app: AppRouterApp, options: { outside?: readonly string[]; mdx?: boolean } = {}): string[] {
   const descendants = dependencies().packages({ all: true })
     .map(pkg => pkg.dir)
     .filter(dir => dir !== app.dir && (app.dir === "." || dir.startsWith(`${app.dir}/`)));
   const skip = [...descendants, ...(options.outside ?? [])].map((dir) => `${dir.replace(/\/$/, "")}/`);
-  return files.list(inApp(app, "**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}")).filter(
+  return files.list(inApp(app, `**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts${options.mdx ? ",mdx" : ""}}`)).filter(
     (path) => !skip.some((dir) => path.startsWith(dir)) &&
       !/(^|\/)(node_modules|\.next|\.output|\.git)\//.test(path) &&
       !/^(?:next\.config\.|(?:dist|build|coverage|public)\/)/.test(fromApp(app, path)),
   );
+}
+
+/** Compiler-visible app and dependency sources, plus MDX whose JSX needs separate treatment. */
+export function getStyleSources(app: AppRouterApp, outside: readonly string[]): string[] {
+  return [...new Set([...getSourceFiles(app, { outside, mdx: true }), ...workspacePackageSources(app.dir, { mdx: true })])];
 }
 
 /** Whether the app's package.json says `"type": "module"`: Node then loads its `.js` and `.ts` files as ES modules. */

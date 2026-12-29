@@ -314,6 +314,8 @@ export function decodedKey(pair: SgNode): string | null {
 
 export interface ConfigFacts {
   aliasFlags?: { line: number; why: string }[];
+  styledJsx?: { useLightningcss: boolean };
+  styledJsxRuntime?: boolean;
   /** Keys app.config keeps though the migration drops them elsewhere, because next.config's code uses them. */
   keptForUse?: string[];
   /** A next.config the model couldn't read: flagged with the keys it shows. */
@@ -839,6 +841,7 @@ export function migrateNextConfig(
   fumadocsVite: FumadocsViteEntry = "unverified",
   configFile?: string,
   confirmServerOutput = false,
+  styledJsx?: ConfigFacts["styledJsx"],
 ): MigratedConfig {
   const text = root.text();
   const edits: TextEdit[] = jsConfigParameterEdits(root);
@@ -893,8 +896,15 @@ export function migrateNextConfig(
       kept.push(partialTurbopack);
       facts.aliasFlags = alias.flags;
     }
-    if (KEPT.has(key)) kept.push(pair.text());
-    else if (alias?.onlyAlias) continue;
+    if (alias?.onlyAlias) continue;
+    if (key === "compiler" && styledJsx && pair.field("value")?.is("object")) {
+      const members = pair.field("value")!.children().filter(member => member.isNamed() && !member.is("comment"));
+      const known = members.filter(member => member.is("pair") && decodedKey(member) === "styledJsx");
+      // Copy just the independently read literal. Other compiler settings
+      // retain their original diagnostic and must not piggyback on this one.
+      if (known.length) kept.push(`compiler: { ${known.at(-1)!.text()} }`);
+      if (known.length !== members.length) facts.unknown.push(key);
+    } else if (KEPT.has(key)) kept.push(pair.text());
     else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
@@ -908,6 +918,10 @@ export function migrateNextConfig(
     keptKeys.add(key);
     if (key === "turbopack" && partialTurbopack !== undefined)
       kept.splice(kept.indexOf(partialTurbopack), 1);
+    if (key === "compiler" && styledJsx) {
+      const partial = kept.findIndex(entry => entry.startsWith("compiler: {"));
+      if (partial >= 0) kept.splice(partial, 1);
+    }
     kept.push(pair.text());
     facts.dropped = facts.dropped.filter((entry) => entry.key !== key);
     facts.unknown = facts.unknown.filter((entry) => entry !== key);

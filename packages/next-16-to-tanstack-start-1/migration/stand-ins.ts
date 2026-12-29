@@ -86,6 +86,7 @@ interface StandInOptions {
   pagesApi?: boolean;
   rootParams?: FromStep<RootParamsPlan> | null;
   multipleDocuments?: boolean;
+  styledJsx?: boolean;
 }
 
 /**
@@ -103,6 +104,10 @@ export function standInModules(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
+  if (!options.styledJsx) {
+    delete all["styled-jsx.ts"];
+    delete all["styled-jsx-env.d.ts"];
+  }
   if (options.multipleDocuments) {
     const link = all["next/link.tsx"]!;
     const lookup = 'import { parseSearch } from "../search";';

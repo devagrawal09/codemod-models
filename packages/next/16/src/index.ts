@@ -9,6 +9,7 @@ import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
 import * as read from "./read.ts";
 import { security } from "./security.ts";
+import { getStyledJsxCompiler } from "./styled-jsx.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
 export type { AppRouterApp, AppRouterFile, ConventionFile, ImageFile, MetadataFile, NextConfigObject } from "./app-router.ts";
@@ -90,6 +91,7 @@ export function next(options: project.NextOptions = {}) {
     getMetadataFiles: appRouter.getMetadataFiles,
     getImageFiles: appRouter.getImageFiles,
     getSourceFiles: appRouter.getSourceFiles,
+    getStyleSources: appRouter.getStyleSources,
     usesEsModules: appRouter.usesEsModules,
     getProxyFile: appRouter.getProxyFile,
     getProxyModule: appRouter.getProxyModule,
@@ -98,6 +100,7 @@ export function next(options: project.NextOptions = {}) {
     getPackagesImportingNext: appRouter.getPackagesImportingNext,
     getPostcssTailwind: appRouter.getPostcssTailwind,
     getFonts: appRouter.getFonts,
+    getStyledJsxCompiler,
     getTracedAssetReads: appRouter.getTracedAssetReads,
     /** The pages router's API routes beside the app router: each file's URL, default export, `config` and uses of what only Next.js's server runs. */
     getPagesApiRoutes,

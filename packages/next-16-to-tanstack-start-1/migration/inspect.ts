@@ -660,6 +660,7 @@ export function inventoryNextApp(app: NextApp, nextPeers: FromStep<ReturnType<ty
   }
   return {
     sources,
+    styleSources: nextjs.getStyleSources(app, writtenDirs(app)),
     jsWithJsx: jsFilesWithJsx(sources),
     // next/web-vitals gets a stand-in on the web-vitals package, which the app then depends on.
     webVitals: sources.some((file) => /["']next\/web-vitals(?:\.js)?["']/.test(files.read(file))),

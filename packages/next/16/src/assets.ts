@@ -57,7 +57,7 @@ const READ_TEXT = /\b(?:readFile(?:Sync)?|readdir(?:Sync)?|createReadStream|open
  * The source modules of the workspace packages the app depends on (directly or through another of
  * them), outside the app's own directory: no installed packages, build output or declaration files.
  */
-export function workspacePackageSources(appDir: string): string[] {
+export function workspacePackageSources(appDir: string, { mdx = false } = {}): string[] {
   const app = appDir === "" ? "." : appDir;
   const dirs = codeDirs(app).dirs.filter((dir) => dir !== app && dir !== ".");
   if (!dirs.length) return [];
@@ -69,7 +69,7 @@ export function workspacePackageSources(appDir: string): string[] {
     .sort((a, b) => b.length - a.length);
   const reached = new Set(dirs);
   return files.list(glob).filter((path) => {
-    if (!SOURCE.test(path) || SKIP.test(path) || /\.d\.[cm]?ts$/.test(path)) return false;
+    if (!(SOURCE.test(path) || mdx && /\.mdx$/i.test(path)) || SKIP.test(path) || /\.d\.[cm]?ts$/.test(path)) return false;
     const owner = packageDirs.find((dir) => inside(path, dir));
     return owner !== undefined && reached.has(owner);
   });

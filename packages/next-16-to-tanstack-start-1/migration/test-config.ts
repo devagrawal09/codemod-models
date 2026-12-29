@@ -85,6 +85,7 @@ export function typeAndTestSetup(
   unusedStandIns: readonly string[] = [],
   nextConfig?: FromStep<NextConfigObject> | null,
   effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
+  styledJsx?: { usesCompiler: boolean; options?: { useLightningcss: boolean } },
 ): Written & { flagged: Flag[]; jest: false | "next" | "plain" } {
   const at = (path: string) => inApp(app, path);
   const aliases = standInAliases(unusedStandIns);
@@ -107,7 +108,7 @@ export function typeAndTestSetup(
     changes.push(
       replace(
         root.children().find((c) => c.isNamed()) ?? root,
-        JSON.stringify(migrateTsconfig(config, aliases, effective), null, 2),
+        JSON.stringify(migrateTsconfig(config, aliases, effective, Boolean(styledJsx?.options)), null, 2),
       ),
     );
     written.push(tsconfig);
@@ -275,6 +276,8 @@ export function typeAndTestSetup(
       }
     }
   }
+  if (jest === "next" && styledJsx?.usesCompiler && jestConfig)
+    flagged.push({ file: jestConfig, line: 1, why: "next/jest compiled styled-jsx in tests; the migrated Jest transform doesn't. Verify rendered styles and add a compatible @swc/plugin-styled-jsx to the test transform if needed" });
   return { changes, written, flagged, jest };
 }
 
@@ -392,6 +395,7 @@ function migrateTsconfig(
   json: Record<string, any>,
   aliases: Record<string, string>,
   effective?: FromStep<ReturnType<typeof readAppTsconfig>>,
+  styledJsx = false,
 ): Record<string, any> {
   const out = JSON.parse(JSON.stringify(json));
   const options = (out.compilerOptions ??= {});
@@ -420,6 +424,14 @@ function migrateTsconfig(
   }
   if (Array.isArray(out.include))
     out.include = out.include.filter((p: string) => !p.includes(".next"));
+  if (styledJsx) {
+    const declaration = `${STAND_INS_DIR}/styled-jsx-env.d.ts`;
+    if (Array.isArray(out.files)) {
+      out.files = [...new Set([...out.files.filter((path: string) => !/^(?:\.\/)?next-env\.d\.ts$/.test(path)), declaration])];
+    } else if (Array.isArray(out.include)) {
+      out.include = [...new Set([...out.include.filter((path: string) => !/^(?:\.\/)?next-env\.d\.ts$/.test(path)), declaration])];
+    }
+  }
   if (Array.isArray(out.exclude))
     out.exclude = out.exclude.filter((p: string) => p !== ".next");
   return out;

@@ -347,7 +347,7 @@ export function buildSetup(
       `./${STAND_INS_DIR}/next/request`,
       true,
       app.inheritedConfigFile ? { from: config.file, to: at("app.config.ts") } : undefined,
-      fumadocsVite, config.file, confirmServerOutput,
+      fumadocsVite, config.file, confirmServerOutput, code.styledJsx?.options,
     );
     facts = migrated.facts;
     const computedTargets: { file: string; line: number; why: string }[] = [];
@@ -409,6 +409,8 @@ export function buildSetup(
       (usesLingui && files.exists(at("lingui.config.js"))) || facts.lingui,
     tailwind: inventory.tailwind,
     jsxInJs: inventory.jsWithJsx.length > 0,
+    ...(code.styledJsx?.options ? { styledJsx: code.styledJsx.options } : {}),
+    ...(code.styledJsx?.runtime ? { styledJsxRuntime: true } : {}),
     webVitals: inventory.webVitals ?? false,
     proxyAssets: Boolean(inventory.proxyFile),
     // Next.js's MDX provider is mdx-components at the app's root or in src/.
