@@ -136,7 +136,11 @@ export async function checkGenerated(dir) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const from = args.includes("--from") ? args[args.indexOf("--from") + 1] : undefined;
-  const dir = from ?? mkdtempSync(join(tmpdir(), "next-start-generated-"));
+  const capture = args.includes("--capture") ? args[args.indexOf("--capture") + 1] : undefined;
+  if (args.includes("--capture") && (!capture || from || args.includes("--suite"))) {
+    throw new Error("--capture DIR seeds the parallel gate; it cannot be combined with --from or --suite");
+  }
+  const dir = from ?? capture ?? mkdtempSync(join(tmpdir(), "next-start-generated-"));
   let suite = 0;
   try {
     if (!from) {
@@ -153,18 +157,24 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         }
       }
     }
-    if (args.includes("--suite")) {
-      const tests = readdirSync(join(pkg, "tests")).filter((name) => name.endsWith(".test.ts")).sort().map((name) => join("tests", name));
-      suite = spawnSync(process.execPath, ["--test", ...tests], { cwd: pkg, stdio: "inherit", env: { ...process.env, NEXT_START_GENERATED_OUTPUT_DIR: dir } }).status ?? 1;
+    if (capture) {
+      // In the parallel suite, the fixtures write to this same directory. The
+      // final lint job uses --from, once every initial test job has reported.
+      console.log(`seeded stand-in lint inputs at ${capture}`);
+    } else {
+      if (args.includes("--suite")) {
+        const tests = readdirSync(join(pkg, "tests")).filter((name) => name.endsWith(".test.ts")).sort().map((name) => join("tests", name));
+        suite = spawnSync(process.execPath, ["--test", ...tests], { cwd: pkg, stdio: "inherit", env: { ...process.env, NEXT_START_GENERATED_OUTPUT_DIR: dir } }).status ?? 1;
+      }
+      const started = Date.now();
+      const { files, problems, rules } = await checkGenerated(dir);
+      if (!args.includes("--rules")) for (const problem of problems) console.error(problem);
+      for (const [rule, count] of Object.entries(rules).sort(([, a], [, b]) => b - a)) console.error(`${String(count).padStart(5)}  ${rule}`);
+      console.log(`generated output: ${files} distinct files linted and format-checked in ${((Date.now() - started) / 1000).toFixed(1)} s, ${problems.length} problems`);
+      if (args.includes("--keep")) console.log(`kept ${dir}`);
+      process.exitCode = suite || (problems.length ? 1 : 0);
     }
-    const started = Date.now();
-    const { files, problems, rules } = await checkGenerated(dir);
-    if (!args.includes("--rules")) for (const problem of problems) console.error(problem);
-    for (const [rule, count] of Object.entries(rules).sort(([, a], [, b]) => b - a)) console.error(`${String(count).padStart(5)}  ${rule}`);
-    console.log(`generated output: ${files} distinct files linted and format-checked in ${((Date.now() - started) / 1000).toFixed(1)} s, ${problems.length} problems`);
-    if (args.includes("--keep")) console.log(`kept ${dir}`);
-    process.exitCode = suite || (problems.length ? 1 : 0);
   } finally {
-    if (!from && !args.includes("--keep")) rmSync(dir, { recursive: true, force: true });
+    if (!from && !capture && !args.includes("--keep")) rmSync(dir, { recursive: true, force: true });
   }
 }
