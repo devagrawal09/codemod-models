@@ -11,7 +11,7 @@ import * as internalHeaders from "./internal-headers.ts";
 import { PAGE_LOCATION_HEADER } from "./page-headers.ts";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- an error only where the tsconfig disallows the extension, so @ts-expect-error can fail
 // @ts-ignore Native Node needs the extension even when the app's tsconfig disallows it.
-import * as nextServer from "./server.ts";
+import * as nextServer from "./server-core.ts";
 
 const { hasInternalHeader, ORIGINAL_COOKIE_HEADER, PATH_PREFIX_HEADER, withoutInternalHeaders } = internalHeaders;
 const { isNextResponseNext, NextFetchEvent, nextRequestHeaders, rewriteOf, toNextRequest } = nextServer;

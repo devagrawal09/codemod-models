@@ -1,6 +1,46 @@
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixtureApp, runFixture } from "./harness.ts";
+
+test("native react-server tooling can load next/server without a request", () => {
+  const server = new URL("../stand-ins/next/server.ts", import.meta.url);
+  const config = new URL("../stand-ins/static-headers-dev.ts", import.meta.url);
+  execFileSync(process.execPath, ["--conditions=react-server", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { registerHooks } from "node:module";
+    const hook = registerHooks({ resolve(name, context, next) {
+      assert.ok(!name.startsWith("@tanstack/react-start") && !name.endsWith("/headers.ts"), name);
+      return next(name, context);
+    }});
+    await import(${JSON.stringify(config.href)});
+    hook.deregister();
+    const { connection } = await import(${JSON.stringify(server.href)});
+    // Native react-server has no Start runtime. Its error may arise loading
+    // the React adapter, unlike a normal server process without a request.
+    await assert.rejects(connection());
+  `]);
+});
+
+test("two cold connection calls load the helper once but keep distinct Start requests", () => {
+  const server = new URL("../stand-ins/next/server.ts", import.meta.url);
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { createServerEntry, getRequest } from "@tanstack/react-start/server";
+    import { connection } from ${JSON.stringify(server.href)};
+    const entry = createServerEntry({ async fetch(request) {
+      await connection();
+      assert.equal(getRequest(), request);
+      return new Response(getRequest().headers.get("marker"));
+    }});
+    const results = await Promise.all(["one", "two"].map(async marker => {
+      const request = new Request("https://example.test/", { headers: { marker } });
+      return (await entry.fetch(request)).text();
+    }));
+    assert.deepEqual(results, ["one", "two"]);
+    await assert.rejects(connection(), /No StartEvent/);
+  `], { cwd: new URL("../", import.meta.url) });
+});
 
 const importConnection = `import {connection} from 'next/server';`;
 const handler = `export async function GET(){await connection(); return new Response('here')}`;
@@ -31,8 +71,11 @@ test("connection: only a direct handler is exempt from review of request and ren
     assert.match(flag.why, /render/);
   }
   const server = run.changes["src/start/next/server.ts"]!;
-  assert.match(server, /export const connection = createServerOnlyFn\(/);
-  assert.match(server, /getRequest\(\);/);
+  assert.match(server, /export async function connection\(/);
+  assert.match(server, /await import\("\.\/connection\.ts"\)/);
+  const helper = run.changes["src/start/next/connection.ts"]!;
+  assert.match(helper, /export const connection = createServerOnlyFn\(/);
+  assert.match(helper, /getRequest\(\);/);
   assert.doesNotMatch(server + run.changes["src/start/next/request.ts"], /__nextToStartConnectionContext/);
 });
 

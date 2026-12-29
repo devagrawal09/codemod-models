@@ -51,7 +51,7 @@ function standInsNeededBy(
 ): string[] {
   const dir = path.split("/").slice(0, -1);
   const needed: string[] = [];
-  for (const [, specifier] of text.matchAll(/from\s+["'](\.[^"']*)["']/g)) {
+  for (const [, specifier] of text.matchAll(/(?:from\s+|import\(\s*)["'](\.[^"']*)["']/g)) {
     const parts = [...dir];
     for (const part of specifier!.split("/")) {
       if (part === ".") continue;

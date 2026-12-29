@@ -35,6 +35,8 @@ export const infrastructure = {
   "instrumentation-types.ts": ["rsc", ""],
   "load-env.ts": ["config", ""],
   "metadata-route-types.ts": ["rsc", ""],
+  "next/server-core.ts": ["config", "appRouteResponse serializeCookie RequestCookies ResponseCookies NextURL NextRequest toNextRequest NextResponse nextRequestHeaders isNextResponseNext rewriteOf after NextFetchEvent userAgent"],
+  "next/connection.ts": ["rsc", "connection"],
   "next/client-hook.ts": ["rsc", "requireClientComponent"],
   "next/constants.ts": ["config", "PHASE_EXPORT PHASE_PRODUCTION_BUILD PHASE_PRODUCTION_SERVER PHASE_DEVELOPMENT_SERVER PHASE_TEST PHASE_INFO setPhase phaseOfViteCommand currentPhase"],
   "next/internal-headers.ts": ["rsc", "PATH_PREFIX_HEADER ORIGINAL_COOKIE_HEADER INTERNAL_HEADER_PREFIX INTERNAL_REQUEST_HEADERS isInternalRequestHeader withoutInternalHeaders hasInternalHeader"],
@@ -126,6 +128,9 @@ export function runtimeExports(path: string): string[] {
   return ast.statements.flatMap(node => {
     if (ts.isExportAssignment(node)) return ["default"];
     if (ts.isExportDeclaration(node)) {
+      if (!node.exportClause && path === "next/server.ts" && node.moduleSpecifier &&
+          ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === "./server-core.ts")
+        return runtimeExports("next/server-core.ts");
       if (!node.exportClause) throw new Error(`Inventory must resolve wildcard re-export in ${path}`);
       return ts.isNamedExports(node.exportClause) ? node.exportClause.elements.map(element => element.name.text) : [node.exportClause.name.text];
     }

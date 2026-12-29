@@ -78,6 +78,10 @@ export async function proxy(request: Request){
 async function observe(framework) {
   let log = "";
   return withBuiltServer(dir, { framework, onServerOutput: chunk => { log += chunk; } }, async origin => {
+    // Exercise the cold helper first in a real Server Component rather than warming it in a handler.
+    const page = await fetch(origin + "/status");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /id="page">ok<\/span>/);
     const ask = async key => (await fetch(`${origin}/api/pulse?key=${key}`, { headers: { "x-key": key } })).json();
     assert.deepEqual(await ask("solo"), { key: "solo" });
     assert.deepEqual(await Promise.all([ask("one"), ask("two")]), [{ key: "one" }, { key: "two" }]);
