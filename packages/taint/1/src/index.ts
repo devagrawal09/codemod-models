@@ -1,5 +1,5 @@
 import type { SgNode } from "codemod/ast-grep";
-import { crawl } from "codemod/semantic";
+import { crawl, type FlowMeta } from "codemod/semantic";
 import { type CallOnPath, flowSummaries } from "./summary.ts";
 import { type ApiContext, type Evidence, type FieldCallback, type FieldOwner, type FrameworkSecurity, type LibrarySecurity, type Loc, type SinkHit, type SinkKind, type SourceHit, type SourceKind, securityFacts } from "@codemod-models/security-facts-1";
 
@@ -21,7 +21,7 @@ export interface Flow extends Loc {
   /** Where the untrusted value is first read, when one reaches the sink. */
   source: (Loc & { kind: SourceKind; label: string }) | null;
   /** Calls the value passes through that the analysis cannot see into, by name. */
-  through: string[];
+  through: readonly string[];
   why: string;
   /**
    * What a `needs_review` or `sanitized` verdict rests on when it is not a model's sanitizer: `check` (a
@@ -30,7 +30,7 @@ export interface Flow extends Loc {
    * a library builds through a function with a check), `server-field` (a field the server sets).
    */
   basis?: "check" | "opaque" | "allow-list" | "name" | "field" | "server-field" | "some-paths";
-  evidence: Evidence[];
+  evidence: readonly Evidence[];
 }
 
 /** The rule a sink kind is reported under. */
@@ -79,7 +79,7 @@ export interface FlowOptions {
   fields?: Record<string, FieldVerdict>;
 }
 
-type Reached = Awaited<ReturnType<typeof crawl>>;
+type Reached = Awaited<ReturnType<typeof crawl<FlowMeta>>>;
 
 const FIXED_HOST = /^https?:\/\/[^/?#$\s]+[/?#]/;
 /** Programs that read their next argument as a command line: an argv call that starts one is a shell call. */
@@ -378,7 +378,7 @@ export function taint() {
       const starts: SgNode[] = [arg];
       const seen = new Set<string>([arg.key()]);
       const limits = { maxDepth: options.maxDepth ?? 40, maxSteps: 30_000, ...(stopAt ? { stopAt } : {}) };
-      let map: Reached = await crawl(flowLookups, starts, limits);
+      let map: Reached = await crawl<FlowMeta>(flowLookups, starts, limits);
       for (let round = 0; round < 3; round++) {
         const more: SgNode[] = [];
         for (const [node] of map) {
@@ -391,7 +391,7 @@ export function taint() {
         }
         if (!more.length) break;
         starts.push(...more);
-        map = await crawl(flowLookups, starts, limits);
+        map = await crawl<FlowMeta>(flowLookups, starts, limits);
       }
       return map;
     };
@@ -441,11 +441,13 @@ export function taint() {
     }
 
     const sanitizers: SgNode[] = [];
-    /** Allow-list replaces that keep `.`: no separator survives, but the value can still be `..`. */
-    let partial: SgNode | null = null;
-    /** Functions of the repository on the path whose summaries clean on some paths only, or only test. */
-    let somePaths: { node: SgNode; result: Cleaning } | null = null;
-    let testsOnly: { node: SgNode; result: Cleaning } | null = null;
+    const pathChecks: {
+      /** Allow-list replaces that keep `.`: no separator survives, but the value can still be `..`. */
+      partial: SgNode | null;
+      /** Functions on the path that clean on some paths only, or only test. */
+      somePaths: { node: SgNode; result: Cleaning } | null;
+      testsOnly: { node: SgNode; result: Cleaning } | null;
+    } = { partial: null, somePaths: null, testsOnly: null };
     const classify = async (path: SgNode[], map: Reached, skip: SgNode) => {
       const through: string[] = [];
       const hops: Evidence[] = [];
@@ -463,7 +465,7 @@ export function taint() {
           continue;
         }
         if (kept === "name") {
-          partial ??= node;
+          pathChecks.partial ??= node;
           hops.push({ ...loc(node), role: "check", note: "a replace that keeps only an allow-list of characters with no separator, but `.` stays: the whole value can still be `..`", by: "syntax" });
           continue;
         }
@@ -489,12 +491,12 @@ export function taint() {
             continue;
           }
           if (result.level === "some") {
-            somePaths ??= { node, result };
+            pathChecks.somePaths ??= { node, result };
             hops.push({ ...loc(node), role: "hop", note: `through \`${callName(call)}\`, which cleans the value on some paths only (its flow summary)`, by: "dataflow" }, ...result.evidence);
             continue;
           }
           if (result.level === "tests") {
-            testsOnly ??= { node, result };
+            pathChecks.testsOnly ??= { node, result };
             hops.push({ ...loc(node), role: "hop", note: `through \`${callName(call)}\`, which only tests the value (its flow summary)`, by: "dataflow" }, ...result.evidence);
             continue;
           }
@@ -528,9 +530,9 @@ export function taint() {
       chosen = still[0]!;
       found = still;
       sanitizers.length = 0;
-      partial = null;
-      somePaths = null;
-      testsOnly = null;
+      pathChecks.partial = null;
+      pathChecks.somePaths = null;
+      pathChecks.testsOnly = null;
       detail = await classify(chosen.path, avoiding!, chosen.at);
     }
 
@@ -556,13 +558,13 @@ export function taint() {
     if (detail.through.length) {
       return { ...base, verdict: "needs_review", basis: "opaque", source, through: detail.through, why: `untrusted input reaches the sink through ${detail.through.map((name) => `\`${name}\``).join(", ")}, which the analysis cannot see into`, evidence };
     }
-    if (somePaths) {
-      return { ...base, verdict: "needs_review", basis: "some-paths", source, through: [], why: `untrusted input reaches the sink through \`${callName(unwrap(somePaths.node)!)}\`, which cleans it for ${sink.kind} on some paths only`, evidence };
+    if (pathChecks.somePaths) {
+      return { ...base, verdict: "needs_review", basis: "some-paths", source, through: [], why: `untrusted input reaches the sink through \`${callName(unwrap(pathChecks.somePaths.node)!)}\`, which cleans it for ${sink.kind} on some paths only`, evidence };
     }
-    if (testsOnly) {
-      return { ...base, verdict: "needs_review", basis: "check", source, through: [], why: `untrusted input reaches the sink through \`${callName(unwrap(testsOnly.node)!)}\`, which tests the value and can stop early but does not clean it: a check runs, whether it is enough is not decided`, evidence };
+    if (pathChecks.testsOnly) {
+      return { ...base, verdict: "needs_review", basis: "check", source, through: [], why: `untrusted input reaches the sink through \`${callName(unwrap(pathChecks.testsOnly.node)!)}\`, which tests the value and can stop early but does not clean it: a check runs, whether it is enough is not decided`, evidence };
     }
-    if (partial) {
+    if (pathChecks.partial) {
       return { ...base, verdict: "needs_review", basis: "allow-list", source, through: [], why: "untrusted input reaches the path sink through a replace that removes every separator but keeps `.`: the value cannot hold a directory, but it can still be `..`", evidence };
     }
     if (chosen.owner === "checked") {

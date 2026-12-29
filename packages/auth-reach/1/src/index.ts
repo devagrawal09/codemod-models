@@ -19,12 +19,12 @@ export interface Reach extends Loc {
   rule: "auth-reach";
   verdict: ReachVerdict;
   entry: { label: string; kind: EntryPointHit["kind"]; method: string | null; path: string | null; handler: Loc | null };
-  actions: ReachedAction[];
+  actions: readonly ReachedAction[];
   guard: (Loc & { how: string; label: string }) | null;
   /** What runs before the handler, as labels, with what each was taken for. */
-  before: { label: string; scope: BeforeHit["scope"]; is: "guard" | "not-a-guard" | "unclassified" }[];
+  before: readonly { label: string; scope: BeforeHit["scope"]; is: "guard" | "not-a-guard" | "unclassified" }[];
   why: string;
-  evidence: Evidence[];
+  evidence: readonly Evidence[];
 }
 
 /** The action kinds an audit counts unless told otherwise. */
@@ -203,7 +203,7 @@ export function authReach() {
     const base = { ...at, rule: "auth-reach" as const, entry: { label: entry.label, kind: entry.kind, method: entry.method ?? null, path: entry.path ?? null, handler: entry.fn ? loc(entry.fn) : null } };
     const entryEvidence: Evidence = { ...at, role: "entry-point", note: entry.label, by: "syntax" };
 
-    const before: Reach["before"] = [];
+    const before: Reach["before"][number][] = [];
     let guard: Reach["guard"] = null;
     for (const item of entry.before) {
       const ref = await facts.apiOfExpression(item.node, ctx);
