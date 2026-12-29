@@ -1,4 +1,5 @@
-// npm next-intl@4.14.9, plugin entries and their static internal import closure.
+// npm next-intl@4.14.9 fixture for the baseline and its consumer controls.
+// Runtime release fingerprints are generated in releases.generated.ts.
 export const PLUGIN_RUNTIME_LOADERS = ["@parcel/watcher", "@swc/core"] as const;
 
 export const PLUGIN_FILES: Readonly<Record<string, string>> = {

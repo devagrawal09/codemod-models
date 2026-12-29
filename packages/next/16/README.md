@@ -158,7 +158,7 @@ No output means unverified, not that Next and the target default to the same MIM
 For `next.config.ts` in the app directory, the extension reader can prove the
 single string-argument `next-intl/plugin` factory and direct default-exported
 wrapper preserve the stable inner config's literal `pageExtensions` (or Next's
-defaults). It requires the direct, readable, fingerprinted npm 4.14.9 install;
+defaults). It requires the direct, readable, fingerprinted npm install of an admitted next-intl 4 release;
 the separate next-intl model describes the fingerprint and limits. A package's
 own `next-intl` export and nonstandard loader placement are not used as this
 proof. A readable

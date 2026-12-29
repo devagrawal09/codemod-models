@@ -1,32 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runNextPipeline } from "../stand-ins/next/request.ts";
+import { earlyRedirectCases, earlyRedirectConfig } from "./early-redirect-inputs.ts";
 
-export const earlyRedirectConfig = {
-  basePath: "/library",
-  async headers() {
-    return [
-      { source: "/folio", headers: [{ key: "x-collection", value: "folio" }] },
-      {
-        source: "/folio",
-        has: [{ type: "header" as const, key: "x-canary-label", value: "green" }],
-        headers: [{ key: "x-label-match", value: "green-only" }],
-      },
-      { source: "/different", headers: [{ key: "x-other-collection", value: "must-not-leak" }] },
-    ];
-  },
-};
-
-const cases = [
-  ["/library/folio/?edition=2", "green", "/library/folio?edition=2", "folio", "green-only"],
-  // A spelling redirect runs before the canonical destination's rules. In
-  // tools/canonical-headers.mjs real Next matches the incoming spelling only.
-  ["/library/%66olio/?edition=2", "green", "/library/folio?edition=2", null, null],
-  ["/library/%66olio/?edition=2", "purple", "/library/folio?edition=2", null, null],
-  ["/library/%6dissing/?edition=2", "green", "/library/missing?edition=2", null, null],
-] as const;
-
-for (const [path, label, location, collection, labelMatch] of cases) {
+for (const [path, label, location, collection, labelMatch] of earlyRedirectCases) {
   test(`early redirect at ${path} with ${label}: only applicable configured headers`, async () => {
     const response = await runNextPipeline(
       new Request(new URL(path, "https://example.test"), { headers: { "x-canary-label": label } }),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LAYOUT, PAGE, fixtureApp, runFixture } from "./harness.ts";
+import { LAYOUT, PAGE, fixtureApp, manifest, runFixture } from "./harness.ts";
 
 const configFile = "next.config.mjs";
 const extensions = ["entry.tsx", "entry.ts"];
@@ -10,12 +10,11 @@ const activeInstrumentation = "instrumentation.entry.ts";
 const inactiveInstrumentation = "instrumentation.ts";
 const pageMarker = "FIXTURE_CONVENTION_PAGE";
 
-const fixtures = (config: string) => fixtureApp({
-  "app/layout.tsx": null,
-  "app/page.tsx": null,
+const fixtures = (config: string) => ({
+  "package.json": manifest(),
   "app/layout.entry.tsx": LAYOUT,
   "app/page.entry.tsx": PAGE.replace("Home</h1>", `${pageMarker}</h1>`),
-  [activeProxy]: `export function proxy() { return new Response("active proxy"); }`,
+  [activeProxy]: `export default function proxy() { return new Response("active proxy"); }`,
   [inactiveProxy]: `export function proxy() { return new Response("inactive proxy"); }`,
   [activeInstrumentation]: `export function register() { console.log("active registration"); }`,
   [inactiveInstrumentation]: `export function register() { console.log("inactive registration"); }`,
@@ -29,7 +28,7 @@ type Result = {
 };
 
 function assertSelected(run: Run) {
-  assert.equal(run.status, "succeeded", run.error);
+  assert.equal(run.status, "succeeded", run.error ?? undefined);
   const runtime = Object.entries(run.changes)
     .filter(([path]) => /\.(?:[cm]?ts|tsx)$/.test(path))
     .map(([, text]) => text).join("\n");
@@ -92,11 +91,23 @@ for (const proved of [true, false]) {
   });
 }
 
+test("conventions: a lexically shadowed Boolean is not the pure array predicate", async () => {
+  const source = `const Boolean = (value) => {
+    process.env.FIXTURE_FILTER_EFFECT = value;
+    return value.length > 0;
+  };
+  const labels = " pebble, , clay ".split(",").map(part => part.trim()).filter(Boolean).join("|");
+  export default { pageExtensions: ["entry.tsx", "entry.ts"], env: { FIXTURE_LABELS: labels } };`;
+  const run = await runFixture(fixtures(source));
+  assert.equal(run.status, "failed");
+  assert.deepEqual(run.changes, {});
+});
+
 for (const kind of ["request boundary", "instrumentation"] as const) {
   test(`conventions: unproved ${kind} names both candidates and their config, without writes`, async () => {
-    const files = fixtureApp({
+    const files = { ...fixtureApp({
       [configFile]: `export default { pageExtensions: process.env.SYNTHETIC_ENDINGS?.split(",") ?? ["tsx", "ts"] };`,
-    });
+    }) };
     const candidates = kind === "request boundary" ? [activeProxy, inactiveProxy] : [activeInstrumentation, inactiveInstrumentation];
     for (const path of candidates) {
       files[path] = kind === "request boundary" ? `export function proxy() { return new Response("fixture"); }` : "export function register() {}";
