@@ -1,6 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import { callGraph } from "codemod/semantic";
-import { findExports, hasDirective, isFunction, localDeclaration, stringValue, type ModuleExport } from "./syntax.ts";
+import { findExports, hasDirective, isFunction, localDeclaration, propertyName, stringValue, type ModuleExport } from "./syntax.ts";
 import { literalValue, type SegmentConfigKey } from "./read.ts";
 
 /** What a page, layout, boundary or route handler module exports. */
@@ -13,6 +13,9 @@ export interface RouteModule {
     /** Prop names destructured from the first parameter; null when props are taken whole or unknown. */
     props: string[] | null;
     takesProps: boolean;
+    /** Uses the implicit arguments object without declaring a prop parameter. */
+    undeclaredPropsUse?: boolean;
+    propType?: "page-helper" | "unproved-helper" | "required-query";
     reexportFrom: string | null;
     async: boolean;
     /** First async component a boundary renders through JSX, not including its own default export. */
@@ -23,6 +26,8 @@ export interface RouteModule {
   };
   metadata: "none" | "value" | "function";
   viewport: "none" | "value" | "function";
+  /** Prop names read by the head callbacks; null when a callback can see the whole props object. */
+  headProps: string[] | null;
   /** `redirect`/`notFound`/`forbidden`/`unauthorized` imported from next/navigation. */
   guards: boolean;
   /** HTTP methods the module exports, with their declared parameter count (null if unknown). */
@@ -188,8 +193,24 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
   const exports = walk({ root, file }, new Set());
   const component = exports.get("default");
   const fn = component && functionOf(component.root, component.value);
+  const propType = fn && component ? pagePropType(fn, component, resolve) : undefined;
   const metadata = exports.has("generateMetadata") ? "function" : exports.has("metadata") ? "value" : "none";
   const viewport = exports.has("generateViewport") ? "function" : exports.has("viewport") ? "value" : "none";
+  const headProps: string[] | null = (() => {
+    const names = new Set<string>();
+    for (const key of ["generateMetadata", "generateViewport"]) {
+      const binding = exports.get(key);
+      if (!binding) continue;
+      const callback = functionOf(binding.root, binding.value);
+      if (!callback) return null;
+      if (readsArguments(callback)) return null;
+      const reads = propsOf(callback);
+      if (!reads.takesProps) continue;
+      if (!reads.props) return null;
+      for (const name of reads.props) names.add(name);
+    }
+    return [...names];
+  })();
   const handlers = [...exports].flatMap(([method, binding]) => {
     if (!METHODS.includes(method)) return [];
     const handler = functionOf(binding.root, binding.value);
@@ -239,6 +260,8 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
     component: {
       kind: component?.via ? "reexport" : fn ? "function" : "none",
       ...(fn ? propsOf(fn) : { props: null, takesProps: Boolean(component) }),
+      ...(fn && !firstParameter(fn) && readsArguments(fn) ? { undeclaredPropsUse: true } : {}),
+      ...(propType ? { propType } : {}),
       reexportFrom: component?.via ?? null,
       async: Boolean(fn && /^async\b/.test(fn.text())),
       ...(asyncJsxDescendant ? { asyncJsxDescendant } : {}),
@@ -247,6 +270,7 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
     },
     metadata,
     viewport,
+    headProps,
     handlers,
     upgrade: exports.has("UPGRADE"),
     hasDefault: exports.has("default"),
@@ -256,16 +280,92 @@ export function readRouteModule(root: SgNode, file: string, resolve: Resolve, bo
   };
 }
 
-function propsOf(fn: SgNode): { props: string[] | null; takesProps: boolean } {
+function pagePropType(fn: SgNode, source: Source, resolve: Resolve) {
+  const first = firstParameter(fn);
+  const annotation = first?.field("type")?.children().find(c => c.isNamed());
+  type Shape = NonNullable<RouteModule["component"]["propType"]> | "no-query" | "optional-query" | "unknown";
+  const types = (node: SgNode) => node.children().filter(child => child.isNamed() && child.kind() !== "comment");
+  function intersect(shapes: readonly Shape[]): Shape {
+    if (shapes.includes("unproved-helper")) return "unproved-helper";
+    if (shapes.includes("page-helper"))
+      return shapes.every(shape => shape === "page-helper" || shape === "no-query") ? "page-helper" : "unproved-helper";
+    if (shapes.includes("required-query")) return "required-query";
+    if (shapes.includes("unknown")) return "unknown";
+    return shapes.includes("optional-query") ? "optional-query" : "no-query";
+  }
+  function classifyDeclaration(decl: SgNode, owner: Source, depth: number): Shape {
+    if (decl.kind() === "type_alias_declaration") return classify(decl.field("value"), owner, depth + 1);
+    if (decl.kind() !== "interface_declaration") return "unknown";
+    const bases = types(decl).find(node => node.kind() === "extends_type_clause");
+    return intersect([
+      classify(decl.field("body"), owner, depth + 1),
+      ...(bases ? types(bases).map(base => classify(base, owner, depth + 1)) : []),
+    ]);
+  }
+  function classify(type: SgNode | null | undefined, owner: Source, depth: number): Shape {
+    if (!type || depth > 8) return "unknown";
+    if (type.kind() === "intersection_type") return intersect(types(type).map(part => classify(part, owner, depth + 1)));
+    if (type.kind() === "parenthesized_type") return classify(types(type)[0], owner, depth + 1);
+    if (type.kind() === "object_type" || type.kind() === "interface_body") {
+      const members = types(type);
+      const search = members.find(member => member.kind() === "property_signature" &&
+        propertyName(member.field("name")) === "searchParams");
+      if (search) return search.children().some(child => child.kind() === "?") ? "optional-query" : "required-query";
+      return members.every(member => member.kind() === "property_signature" &&
+        propertyName(member.field("name")) !== null) ? "no-query" : "unknown";
+    }
+    const name = type.kind() === "generic_type" ? type.field("name")?.text() : type.kind() === "type_identifier" ? type.text() : null;
+    if (!name) return "unknown";
+    for (const statement of owner.root.children()) {
+      const local = statement.kind() === "export_statement" ? statement.field("declaration") : statement;
+      if (local && local.field("name")?.text() === name &&
+        ["type_alias_declaration", "interface_declaration", "class_declaration", "enum_declaration"].includes(String(local.kind())))
+        return classifyDeclaration(local, owner, depth);
+      if (statement.kind() !== "import_statement") continue;
+      for (const spec of statement.findAll({ rule: { kind: "import_specifier" } })) {
+        if ((spec.field("alias") ?? spec.field("name"))?.text() !== name) continue;
+        const target = resolve(owner.file, stringValue(statement.field("source")) ?? "");
+        const imported = spec.field("name")?.text();
+        if (target && imported) {
+          for (const item of target.root.children()) {
+            const decl = item.kind() === "export_statement" ? item.field("declaration") : null;
+            if (decl?.field("name")?.text() === imported && decl)
+              return classifyDeclaration(decl, target, depth);
+          }
+        }
+        return "unknown";
+      }
+    }
+    return name === "PageProps" && type.kind() === "generic_type" ? "page-helper" : "unknown";
+  }
+  const shape = classify(annotation, source, 0);
+  return shape === "page-helper" || shape === "unproved-helper" || shape === "required-query" ? shape : undefined;
+}
+
+function firstParameter(fn: SgNode) {
   const params = fn.field("parameters") ?? fn.field("parameter");
-  const first = params?.kind() === "identifier" ? params : params?.children().find((c) => c.isNamed());
+  return params?.kind() === "identifier" ? params : params?.children().find(c => c.isNamed() && c.kind() !== "comment");
+}
+
+function readsArguments(fn: SgNode) {
+  return fn.kind() !== "arrow_function" &&
+    Boolean(fn.field("body")?.find({ rule: { kind: "identifier", regex: "^arguments$" } }));
+}
+
+function propsOf(fn: SgNode): { props: string[] | null; takesProps: boolean } {
+  const first = firstParameter(fn);
   if (!first) return { props: null, takesProps: false };
+  if (readsArguments(fn)) return { props: null, takesProps: true };
   const pattern = first.field("pattern") ?? first;
   if (pattern.kind() === "object_pattern") {
     const names: string[] = [];
     for (const child of pattern.children()) {
       if (child.kind() === "shorthand_property_identifier_pattern") names.push(child.text());
-      else if (child.kind() === "pair_pattern") names.push(child.field("key")!.text());
+      else if (child.kind() === "pair_pattern") {
+        const key = propertyName(child.field("key"));
+        if (key === null) return { props: null, takesProps: true };
+        names.push(key);
+      }
       else if (child.kind() === "object_assignment_pattern") names.push(child.field("left")!.text());
       else if (child.kind() === "rest_pattern") return { props: null, takesProps: true };
     }

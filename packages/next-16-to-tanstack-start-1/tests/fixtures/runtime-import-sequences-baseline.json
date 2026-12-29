@@ -1,0 +1,38 @@
+{
+  "default-slash-order": {
+    "files": 86,
+    "digest": "63a7f746705d30fe3a2ec75f599b3e86c035814e96a651a4d6e2819cf5ecbea7"
+  },
+  "intl-config-data": {
+    "files": 85,
+    "digest": "e1f84e194d3f12527edc7ebb564cf4f358dc09ca46ff23afb6416d26c3084d7a"
+  },
+  "intl-extension-boundary": {
+    "files": 85,
+    "digest": "e1f84e194d3f12527edc7ebb564cf4f358dc09ca46ff23afb6416d26c3084d7a"
+  },
+  "metadata-policy": {
+    "files": 83,
+    "digest": "c463091b0e941a88325ed48d31f831d04575826c636053026fc82bf288a1dd81"
+  },
+  "metadata-segments/app": {
+    "files": 95,
+    "digest": "844f64d511a3d2278805f557888b5d503ae5d8b779a5bfe78fe3ff6d87078834"
+  },
+  "pages-api": {
+    "files": 99,
+    "digest": "20d4bb1c361c42ceaf0a1584a39deea1ad6b47898e984a27a4843b4689cfc948"
+  },
+  "request-connection": {
+    "files": 84,
+    "digest": "ccfd4c9a1e0b74d6ef05f40b5b0217649e456530dd7498e9ebe68c08424799e1"
+  },
+  "runtime-parity": {
+    "files": 85,
+    "digest": "68a2bd5fe182fd7015c902222d2bff98a10efc865ac2069d770168dd3d7767d6"
+  },
+  "scoped-garden": {
+    "files": 85,
+    "digest": "8beb95584e1bc2883d7facde4fbc53d04d1f9c28c462bb157760b2d3b3c5c0c3"
+  }
+}

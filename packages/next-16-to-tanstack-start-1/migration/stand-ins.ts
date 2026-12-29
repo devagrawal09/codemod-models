@@ -13,9 +13,10 @@ import {
   relativeImport,
 } from "./shared.ts";
 import type { FromStep, Written } from "./shared.ts";
+import { legacyRouteImportStyle, placeOwnedImports, routeImportStyle, startupImportSpacing } from "./route-imports.ts";
 import type { RootParamsPlan } from "./route-plan.ts";
 import type { FontScan, AppRouterApp as NextApp } from "@codemod-models/next-16";
-import { fontsCss, fontsCssFileOf, googleFontsModule } from "./fonts.ts";
+import { fontClassNamespace, fontStandIn, fontsCss, fontsCssFileOf, googleFontsModule } from "./fonts.ts";
 import type { CommitChange } from "codemod/workflow";
 import { createFile, files } from "codemod/files";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
@@ -70,6 +71,8 @@ function standInsNeededBy(
 }
 
 interface StandInOptions {
+  placeImports?: boolean;
+  routeType?: string | null;
   /**
    * The stand-ins to write, by path under the stand-ins directory without extension (`next/link`,
    * `metadata`), each with the stand-ins it imports. Default: all of them. A codemod that rewrote
@@ -86,6 +89,7 @@ interface StandInOptions {
   pagesApi?: boolean;
   rootParams?: FromStep<RootParamsPlan> | null;
   multipleDocuments?: boolean;
+  staticImages?: boolean;
   styledJsx?: boolean;
 }
 
@@ -103,11 +107,21 @@ export function standInModules(
   const all: Record<string, string> = Object.fromEntries(
     standInTemplates().map((path) => [path, standInText(path)]),
   );
+  const namespace = fonts.calls.length ? fontClassNamespace(app) : undefined;
+  if (namespace !== undefined) all["next/font.ts"] = fontStandIn(all["next/font.ts"]!, namespace);
   all["next/font-google.ts"] = googleFontsModule(fonts.googleExports);
   if (!fonts.calls.some(call => call.kind === "google")) {
     delete all["google-fonts.ts"];
     delete all["google-font-preloads.ts"];
   }
+  if (!options.staticImages) delete all["static-images.ts"];
+  else all["vite-env.d.ts"] += `
+// Only marked Next imports use this adapter. Ordinary Vite assets stay strings.
+declare module "*?next-static-image" {
+  const data: import("./next/image-props").StaticImageData;
+  export default data;
+}
+`;
   if (!options.styledJsx) {
     delete all["styled-jsx.ts"];
     delete all["styled-jsx-env.d.ts"];
@@ -133,6 +147,7 @@ ${anchor}`);
   } else delete all[`${ROOT_PARAMS_MODULE}.ts`];
   if (options.pagesApi) all["metadata.ts"] += PAGES_API_TYPES;
   else delete all[`${PAGES_API_STAND_IN}.ts`];
+  if (options.routeType) all["metadata.ts"] += options.routeType;
   const paths = Object.keys(all);
   let wanted = paths;
   const withoutExtension = (path: string) => path.replace(/\.(d\.ts|tsx?)$/, "");
@@ -159,20 +174,25 @@ ${anchor}`);
   }
   const changes: CommitChange[] = [];
   const written: string[] = [];
+  const style = options.placeImports === false ? () => undefined : routeImportStyle(app);
+  const legacyStyle = options.placeImports === false ? () => undefined : legacyRouteImportStyle(app);
   for (const path of wanted) {
     // The app's own list of origins: written once, empty, and never again (a rerun keeps what the app put there).
     if (path === `${ALLOWED_ORIGINS_MODULE}.ts` && files.exists(inApp(app, `${STAND_INS_DIR}/${path}`))) continue;
-    written.push(inApp(app, `${STAND_INS_DIR}/${path}`));
-    changes.push(
-      createFile(inApp(app, `${STAND_INS_DIR}/${path}`), all[path]!),
-    );
+    const file = inApp(app, `${STAND_INS_DIR}/${path}`);
+    written.push(file);
+    // Startup templates retain their pre-existing spacing behavior and exact load order.
+    const startup = /^(?:load-env|runtime-env(?:-bootstrap)?|dev-server|next-page-request|forwarded-headers-nitro|pages-api-server)\./.test(path);
+    const text = startup ? startupImportSpacing(file, all[path]!, legacyStyle(file))
+      : placeOwnedImports(file, all[path]!, style(file));
+    changes.push(createFile(file, text));
   }
-  if (fonts.calls.length) {
+  if (namespace !== undefined) {
     written.push(fontsCssFileOf(app));
     changes.push(
       createFile(
         fontsCssFileOf(app),
-        fontsCss(fonts.calls, fontsCssFileOf(app)),
+        fontsCss(fonts.calls, fontsCssFileOf(app), namespace),
       ),
     );
   }

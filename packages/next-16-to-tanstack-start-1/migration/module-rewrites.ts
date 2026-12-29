@@ -4,15 +4,17 @@
 import { parse } from "codemod/ast-grep";
 import type { Edit, SgNode } from "codemod/ast-grep";
 import { directiveOf, relativeImport, specifierStrings, utf8Length } from "./shared.ts";
+import { staticImageEdits } from "./static-images.ts";
 import { nativeNavigation, within } from "./navigation.ts";
 import type { NativeNavigation, NavigationFacts } from "./navigation.ts";
-import { mappedSpecifier } from "./stand-ins.ts";
+import { mappedSpecifier, standInText } from "./stand-ins.ts";
 import { ensureImport, remove, replace } from "codemod/ast-edit";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { serverFn } from "./model-helpers.ts";
 import type { Flag } from "@codemod-models/next-16";
-import { stringValue } from "@codemod-models/next-16";
+import { propertyName, stringValue } from "@codemod-models/next-16";
 import { files } from "codemod/files";
+import { placeOwnedImports, type RouteImportStyle } from "./route-imports.ts";
 
 export interface MovedConfig {
   from: string;
@@ -103,6 +105,58 @@ export function compatibleTypeImport(literal: SgNode): { module: string; binding
   return { module: target.module, bindings: imports };
 }
 
+let bareNextExports: Set<string> | undefined;
+function bareNextStandInExports(): ReadonlySet<string> {
+  if (bareNextExports) return bareNextExports;
+  const root = parse({ path: "metadata.ts", text: standInText("metadata.ts") }).root();
+  const names = root.children().flatMap(statement => {
+    if (statement.kind() !== "export_statement") return [];
+    const declaration = statement.field("declaration");
+    const namespace = statement.children().find(child => child.kind() === "namespace_export");
+    return [
+      declaration?.field("name"),
+      ...(declaration?.children().filter(child => child.kind() === "variable_declarator")
+        .map(child => child.field("name")) ?? []),
+      namespace?.children().find(child => child.kind() === "identifier"),
+      ...statement.findAll({ rule: { kind: "export_specifier" } })
+        .map(child => child.field("alias") ?? child.field("name")),
+    ].flatMap(node => propertyName(node) ?? []);
+  });
+  return bareNextExports = new Set([
+    ...names,
+    // These are added to metadata.ts when the Pages API writer needs its adapter.
+    // appCode doesn't own that decision: don't warn on these conditional exports.
+    "NextApiHandler", "NextApiRequest", "NextApiResponse", "PageConfig",
+  ]);
+}
+
+/** A static named type binding can vanish at runtime and still be required for tsc. */
+export function bareNextTypeFlags(literal: SgNode, file: string, route?: (line: number) => void): Flag[] {
+  if (literal.text().slice(1, -1) !== "next") return [];
+  const statement = literal.parent();
+  if (statement?.kind() !== "import_statement" && statement?.kind() !== "export_statement") return [];
+  const allTypes = statement.children().some(child => child.kind() === "type");
+  const kind = statement.kind() === "import_statement" ? "import_specifier" : "export_specifier";
+  return statement.findAll({ rule: { kind } }).flatMap(binding => {
+    if (!allTypes && !binding.children().some(child => child.kind() === "type")) return [];
+    const nameNode = binding.field("name");
+    const name = propertyName(nameNode);
+    if (!name || !nameNode || bareNextStandInExports().has(name)) return [];
+    if (name === "Route" && route) {
+      route(nameNode.range().start.line + 1);
+      return [];
+    }
+    const detail = name === "NextConfig"
+      ? "Next.js config keys, option values and contextual callback parameter types are not carried over. Port the tests or annotations to the types of app.config.ts or Vite's config as appropriate; if they still test Next-only config, keep them in the source Next project. Keep the invalid-case assertions and typecheck."
+      : "the metadata stand-in does not export it. Replace this binding with the target framework's type or a checked app-owned contract, then typecheck the affected code.";
+    return [{
+      file,
+      line: nameNode.range().start.line + 1,
+      why: `${name} from "next" has no migrated type; ${detail}`,
+    }];
+  });
+}
+
 /** Keep the original module and its initialization intact, behind a reference-only facade. */
 function actionFacade(
   file: string,
@@ -110,6 +164,7 @@ function actionFacade(
   supportDir: string,
   actions: readonly ServerActionExport[],
   types: readonly string[],
+  style?: RouteImportStyle,
 ): string {
   const ts = /\.[cm]?tsx?$/.test(file);
   const impl = JSON.stringify(relativeImport(file, implementation));
@@ -159,7 +214,7 @@ function actionFacade(
       declaration,
     );
   }
-  return lines.join("\n") + "\n";
+  return placeOwnedImports(file, lines.join("\n") + "\n", style);
 }
 
 /** React.cache in server modules becomes the per-request cache, which also memoizes outside a render. */
@@ -476,8 +531,10 @@ export function moduleEdits(
   file: string,
   supportDir: string,
   module: {
+    importStyle?: RouteImportStyle;
     isRouteModule: boolean;
     isInstrumentation: boolean;
+    imageSites?: readonly number[];
     /** Given, next/link and next/navigation call sites go to TanStack Router's own API where proven. */
     navigation?: NavigationFacts;
     /** next.config where the migration replaced it by app.config.ts: its imports follow. */
@@ -499,12 +556,17 @@ export function moduleEdits(
         serverActions: splitActions,
       })
     : null;
-  const edits = [
+  let edits = [
     ...(native?.edits ?? []),
+    ...staticImageEdits(root, file, module.imageSites),
     ...rewriteModules(root, file, supportDir, native?.rewrittenImports, module.movedConfig),
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
   ];
+  if (module.importStyle && edits.length && !module.isInstrumentation &&
+      !/(?:^|\/)(?:instrumentation(?:-client)?|next\.config|app\.config|middleware|proxy)\.[cm]?[jt]sx?$/.test(file)) {
+    edits = placeRewrittenImports(root, file, module.importStyle, edits);
+  }
   if (splitActions || module.isInstrumentation) {
     // Preserve edits inside the original module before splitting or wrapping it.
     const original = root.getRoot().source();
@@ -526,7 +588,7 @@ export function moduleEdits(
       // Vite/Start rejects this .server module (and marker) if an import
       // survives in the client graph. It is not a tree-shaking hint.
       implementation = { path, text: `import "${START_MODULES.serverOnly}";\n${intermediate.commitEdits(removeDirective)}` };
-      migrated = actionFacade(file, path, supportDir, exports.actions, exports.types);
+      migrated = actionFacade(file, path, supportDir, exports.actions, exports.types, module.importStyle);
       actionModule = exports.actions.length ? file : path;
       flags = exports.flags;
     } else {
@@ -545,4 +607,47 @@ export function moduleEdits(
     edits.push(replace(directive.node, `import "${START_MODULES.serverOnly}";`));
   }
   return { edits, native };
+}
+
+/**
+ * Compose placement into the same leading-import edit that wrote the new imports.
+ * Leave the body edits independent so the other writers can still edit that body.
+ * An identical original declaration is never claimed, even if there are duplicates.
+ */
+function placeRewrittenImports(
+  root: SgNode,
+  file: string,
+  style: RouteImportStyle,
+  edits: Edit[],
+): Edit[] {
+  const original = root.getRoot().source();
+  const firstBody = root.children().find(node => node.isNamed() &&
+    !["import_statement", "comment", "hash_bang_line"].includes(node.kind()) &&
+    !(node.kind() === "expression_statement" && node.children().some(child => child.kind() === "string")));
+  const end = firstBody?.range().start.index ?? utf8Length(original);
+  const prefixEdits = edits.filter(edit => edit.startPos < end && edit.endPos <= end);
+  if (!prefixEdits.length || edits.some(edit => edit.startPos < end && edit.endPos > end)) return edits;
+
+  const draft = root.commitEdits(prefixEdits);
+  const existing = new Set(root.children().filter(node => node.kind() === "import_statement").map(node => node.text()));
+  const owned = new Set(parse({ path: file, text: draft, language: "tsx" }).root().children()
+    .filter(node => node.kind() === "import_statement" && !existing.has(node.text()))
+    .map(node => node.range().start.index));
+  if (!owned.size) return edits;
+  const placed = placeOwnedImports(file, draft, style, { owned });
+  if (placed === draft) return edits;
+
+  let cursor = 0, bytes = 0;
+  for (const character of original) {
+    if (bytes >= end) break;
+    bytes += utf8Length(character);
+    cursor += character.length;
+  }
+  const tail = original.slice(cursor);
+  // The placement helper is intentionally bounded here to the same prefix.
+  if (bytes !== end || !placed.endsWith(tail)) return edits;
+  const prefix = replace(root, placed.slice(0, placed.length - tail.length));
+  prefix.startPos = 0;
+  prefix.endPos = end;
+  return [prefix, ...edits.filter(edit => !prefixEdits.includes(edit))];
 }

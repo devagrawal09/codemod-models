@@ -80,6 +80,7 @@ export type RouteOptionName =
   | "beforeLoad"
   | "validateSearch"
   | "loaderDeps"
+  | "preload"
   | "loader"
   | "staleTime"
   | "head"

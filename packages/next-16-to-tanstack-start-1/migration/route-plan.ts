@@ -26,6 +26,11 @@ export interface ParamSource {
   array?: boolean;
 }
 
+/** Layout selection keeps route groups and reads dynamic values from the matched Next params. */
+function selection(segments: Segment[]): (string | [string])[] {
+  return segments.map((part) => part.kind === "static" || part.kind === "group" ? part.raw : [part.name]);
+}
+
 /** One file route to write, and the Next.js files it renders or calls. */
 export interface PlannedRoute {
   /** `page` (has a component), `layout` (wraps children), `handler` (server route only), `missing` (a layout's URL no page serves: a 404). */
@@ -49,6 +54,7 @@ export interface PlannedRoute {
   /** A layout known to return a Suspense around the outlet, outside this component. */
   outletSuspenseAncestor?: boolean;
   params: ParamSource[];
+  segments?: (string | [string])[];
   /** The root route when Next.js's root layout (`source`) sits under a segment and stays a layout route of its own. */
   nestedRoot?: boolean;
   /**
@@ -64,6 +70,7 @@ export type SlotSegment = string | ["param" | "splat" | "optionalSplat", string]
 
 /** A page of a parallel route slot: the slot's layout route shows it through a `<SlotOutlet>`, it isn't a route. */
 export interface PlannedSlotPage {
+  segments?: (string | [string])[];
   source: string;
   /** The URL it serves, from the root; for an intercepting route (`(.)photo`), the URL it intercepts. */
   path: SlotSegment[];
@@ -351,6 +358,7 @@ function planRoutes(files: AppRouterFile[], routesRoot = "src/routes"): Plan {
         pageMatches.push({ index: routes.length, segments: segments.filter((s) => s.kind !== "group"), dirs, splat });
         routes.push({
           kind: "page",
+          segments: selection(segments),
           routeFile: splat
             ? routeFilePath(routesRoot, dirs.slice(0, -1), "splat")
             : routeFilePath(routesRoot, dirs, "index"),
@@ -636,6 +644,7 @@ function planSlots(app: AppRouterFile[]): { slots: PlannedSlot[]; skipped: Plan[
         const pending = loadings.filter(within).sort((a, b) => b.file.length - a.file.length)[0] ?? null;
         pages.push({
           source: file.file,
+          ...(from ? {} : { segments: ["(__SLOT__)", ...selection(below)] }),
           path,
           ...(from ? { from } : {}),
           params: path.flatMap((part, index) => typeof part === "string" ? [] : [[part[1], part[0], index] as [string, "param" | "splat" | "optionalSplat", number]]),

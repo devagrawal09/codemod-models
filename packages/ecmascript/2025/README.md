@@ -18,3 +18,14 @@ supply only side-effect-free stable reads to the optional key callback,
 prove `Boolean` is unshadowed before enabling its interpretation, and supply ordinary JavaScript built-ins. The helper does not compute a value or
 prove a config option is a literal. Its use in another static checker does not
 make that checker's own surrounding statements safe.
+
+`isImportType(call)` from `@codemod-models/ecmascript-2025` recognizes
+the AST's erased TypeScript `import("...").T` and `typeof import("...").T`
+forms. It checks the position of that import, not whether any enclosing
+statement mentions a type. Dynamic imports in value operands, including under
+a cast or JavaScript `typeof`, and unrecognized parser shapes are not proved erased.
+
+`@codemod-models/ecmascript-2025/literals` reads cooked strings, identifier
+names, literal properties and numeric literals without executing target code.
+These helpers are shared by the Next and ESLint config readers. Dynamic keys
+and substituted templates stay unknown.

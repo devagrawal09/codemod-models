@@ -1,5 +1,7 @@
 import type { LibrarySecurity, SinkKind } from "@codemod-models/security-facts-1";
 
+export { isImportType } from "./import-type.ts";
+
 const EVERY: SinkKind[] = ["sql", "nosql", "command", "path", "url", "html", "code", "redirect"];
 
 const BUILT_INS: LibrarySecurity = {

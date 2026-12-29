@@ -1,5 +1,6 @@
 import type { SgNode } from "codemod/ast-grep";
 import * as appRouter from "./app-router.ts";
+import { typedRouteKeys } from "./typed-routes.ts";
 import * as config from "./config.ts";
 import { leftInImage, getNextImage } from "./docker.ts";
 import * as edits from "./edits.ts";
@@ -9,6 +10,7 @@ import { nextEntryPointRules } from "./entries.ts";
 import * as project from "./project.ts";
 import * as read from "./read.ts";
 import { security } from "./security.ts";
+import { findStaticImageModules, stockImageLoader } from "./static-image-modules.ts";
 import { getStyledJsxCompiler } from "./styled-jsx.ts";
 import { fileOf, findNextImports, isNextApi, nextImportOf } from "./syntax.ts";
 
@@ -18,8 +20,9 @@ export { getWorkspaceDependencyDirs } from "./assets.ts";
 export { FORBIDDEN_RUNTIME_PATH } from "./runtime-path-policy.ts";
 export { getRootLockfiles } from "./boundary-lockfiles.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
-export { unreadSentryWrapper } from "./config.ts";
+export { nextCompression, unreadSentryWrapper } from "./config.ts";
 export { turbopackAliasFacts } from "./turbopack-aliases.ts";
+export type { StaticImageModuleForm, StaticImageModuleReference, StaticImageModuleUnknown } from "./static-image-modules.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
 export { googleFontUrl } from "./google-fonts.ts";
@@ -48,6 +51,14 @@ export type { NextImport, NextImportResolution } from "./syntax.ts";
 export { accessedProperty, identifierName, propertyName, stringValue } from "./syntax.ts";
 export type { UnknownFact } from "./facts.ts";
 export { MAJOR, readPageExtensions } from "./project.ts";
+
+/** eslint-config-next 16 loads its Babel parser from next/dist/compiled at
+ * config evaluation time, even if the project only lints TypeScript. The
+ * separate /typescript entry and @next/eslint-plugin-next don't load it. */
+export function loadsNextLintParser(specifier: string): boolean {
+  return specifier === "eslint-config-next" || specifier === "eslint-config-next/core-web-vitals" ||
+    specifier === "eslint-config-next/parser" || specifier === "next/dist/compiled/babel/eslint-parser";
+}
 export { appPathForPagesFile, movedHref, parseSegment, routeForHref, routeMatches, urlPath } from "./paths.ts";
 
 const OPTION_KEYS = new Set(["checkVersion"]);
@@ -84,6 +95,7 @@ export function next(options: project.NextOptions = {}) {
     getAppRouterApp: appRouter.getAppRouterApp,
     getAppRouterApps: appRouter.getAppRouterApps,
     getAppRouterFiles: appRouter.getAppRouterFiles,
+    typedRouteKeys,
     getGlobalNotFoundFiles: appRouter.getGlobalNotFoundFiles,
     getDocumentLayouts: appRouter.getDocumentLayouts,
     getRouteModules: appRouter.getRouteModules,
@@ -91,6 +103,7 @@ export function next(options: project.NextOptions = {}) {
     getParallelSlots: appRouter.getParallelSlots,
     getMetadataFiles: appRouter.getMetadataFiles,
     getImageFiles: appRouter.getImageFiles,
+    findStaticImageModules, stockImageLoader,
     getSourceFiles: appRouter.getSourceFiles,
     getStyleSources: appRouter.getStyleSources,
     usesEsModules: appRouter.usesEsModules,
@@ -127,6 +140,7 @@ export function next(options: project.NextOptions = {}) {
     isServerActionModule: read.isServerActionModule,
     findServerActions: read.findServerActions,
     findCachedFunctions: read.findCachedFunctions,
+    isServerImportType: read.isServerImportType,
     connectionUses: (node: SgNode) => read.connectionUses(node, o),
     findRouteHandlers: (node: SgNode) => read.findRouteHandlers(node, o),
     componentOf: read.componentOf,
@@ -135,6 +149,7 @@ export function next(options: project.NextOptions = {}) {
     findSegmentConfig: read.findSegmentConfig,
     findRequestApis: (node: SgNode) => read.findRequestApis(node, o),
     findNavigations: read.findNavigations,
+    findStaticRedirectTargets: read.findStaticRedirectTargets,
     routerModule: read.routerModule,
     /** proxy.ts, else the deprecated middleware.ts. */
     middlewareOf: (node: SgNode | string) => read.middlewareOf(node, o),

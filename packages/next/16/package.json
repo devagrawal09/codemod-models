@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./config-names": "./src/config-names.ts",
+    "./metadata-fields": "./src/metadata-fields.ts",
     "./public-mime": "./src/public-mime.ts",
     "./docker": "./src/docker.ts"
   },
