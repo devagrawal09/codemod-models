@@ -400,3 +400,21 @@ export function ArchiveCard() {
     assert.ok(warned.length > 0 && warned.every(flag => lines.includes(flag.line ?? -1)), JSON.stringify(warnings));
   }
 });
+
+test("recursive and unanchored git ignores must not hide nested authored output directories", async () => {
+  for (const pattern of ["**/.next/", ".next/", ".next"]) {
+    const files = { ".gitignore": `${pattern}\n` };
+    const { after } = await migrate(files);
+    const probes = [".output/server/index.mjs", "archive/.output/notes.md"];
+    assert.deepEqual([...checkIgnored(after, probes)], [probes[0]], pattern);
+  }
+});
+
+test("a recursive ESLint rule covers the migrated output, not authored nested output", async () => {
+  const { ESLint } = await import("eslint");
+  const { after } = await migrate({ "eslint.config.mjs": `export default [{ ignores: ["**/.next/**"] }];` });
+  const { default: config } = await import(`data:text/javascript,${encodeURIComponent(after["eslint.config.mjs"]!)}`);
+  const lint = new ESLint({ overrideConfigFile: true, overrideConfig: config });
+  assert.equal(await lint.isPathIgnored(".output/root.js"), true);
+  assert.equal(await lint.isPathIgnored("archive/.output/kept.js"), false);
+});

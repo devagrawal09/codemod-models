@@ -60,7 +60,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
     compilerOptions: {
       target: "ES2022", lib: ["dom", "dom.iterable", "esnext"], strict: true, jsx: "react-jsx",
-      module: "esnext", moduleResolution: "bundler", noEmit: true, noPropertyAccessFromIndexSignature: true,
+      module: "esnext", moduleResolution: "bundler", noEmit: true,
       noUncheckedIndexedAccess: true, skipLibCheck: true,
     },
     include: ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
@@ -174,6 +174,13 @@ globalThis.fetch = async (input, init) => {
   environment({ NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${fetchStub}`.trim() },
     () => run(target, process.execPath, ["node_modules/vite/bin/vite.js", "build"]));
   run(target, process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"]);
+  // Stronger index-signature checks for the new plugin, not the unrelated
+  // existing route code (which accesses index-only metadata fields by dot).
+  writeFileSync(join(target, "tsconfig.font-plugin.json"), JSON.stringify({
+    extends: "./tsconfig.json", compilerOptions: { noPropertyAccessFromIndexSignature: true },
+    include: [], files: ["src/start/google-fonts.ts", "src/start/google-font-preloads.ts"],
+  }));
+  run(target, process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.font-plugin.json"]);
   const migrated = await observe(target, "start");
   assert.deepEqual(migrated, original, "rendered width and font load count match at the same CSP");
   console.log(JSON.stringify({ original, migrated }, null, 2));

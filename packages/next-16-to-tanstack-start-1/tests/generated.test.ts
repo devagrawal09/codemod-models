@@ -57,19 +57,15 @@ export default function Layout({ children }: { children: React.ReactNode; params
     "src/routes/settings/route.tsx",
     "src/routes/$lang/settings/route.tsx",
   ];
-  const stubs = `declare namespace JSX {
-    interface Element { readonly jsx: unique symbol }
-    interface ElementChildrenAttribute { children: {} }
-    interface IntrinsicElements { main: { children: React.ReactNode } }
-  }
-  declare namespace React { type ReactNode = JSX.Element | string | null }
-  declare module "react" { export function useMemo<T>(value: () => T, deps: readonly unknown[]): T }
+  // Use the same React JSX types for layout, Outlet and component. A second
+  // branded global JSX.Element conflicts with the installed React declarations.
+  const stubs = `/// <reference types="react" />
   declare module "@tanstack/react-router" {
-    export function Outlet(): JSX.Element;
+    export function Outlet(): React.JSX.Element;
     // Every layout route starts its beforeLoad with noPageNotFound(matches) (src/start/no-page.ts).
     export function createFileRoute(path: string): (options: {
       beforeLoad?: (context: { matches: Array<{ staticData: {}; params: object }> }) => void;
-      component: () => JSX.Element;
+      component: () => React.JSX.Element;
     }) => { useParams: () => object };
     export function notFound(options?: { routeId?: string }): Error;
     export const rootRouteId: "__root__";
@@ -86,6 +82,14 @@ export default function Layout({ children }: { children: React.ReactNode; params
     for (const route of routes) assert.match(out[route]!, /children: <Outlet \/>/);
     assert.doesNotMatch(out[routes[0]!]!, /Route\.useParams|\[params\]/);
     assert.match(out[routes[1]!]!, /Route\.useParams[\s\S]*\[params, path\]/);
+    // Required props and the router's element result must still be checked.
+    writeFileSync(join(dir, "bad-layout.tsx"), `import Layout from "./app/settings/layout";
+import { createFileRoute } from "@tanstack/react-router";
+export const missingChild = <Layout params={Promise.resolve({})} />;
+export const invalidComponent = createFileRoute("/settings")({ component: () => "text" });`);
+    const errors = typecheck(dir, "bad-layout.tsx", "stubs.d.ts");
+    assert.match(errors, /bad-layout\.tsx\(3,\d+\): error TS2741: Property 'children' is missing/);
+    assert.match(errors, /bad-layout\.tsx\(4,\d+\): error TS2322:/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -126,7 +130,7 @@ test("app.config.ts calls a next.config function with the phase Next.js would, a
   }
 });
 
-// The Sol review: `import …; export default (phase) => …` on one line kept its export (the rewrite
+// Regression: `import …; export default (phase) => …` on one line kept its export (the rewrite
 // was line-anchored), and app.config.ts had two default exports and no nextConfigFunction.
 test("a config function exported on the line of an import is the one app.config.ts calls", async () => {
   const config = `import { PHASE_PRODUCTION_BUILD } from "next/constants"; export default (phase) => ({ env: { BUILD: String(phase === PHASE_PRODUCTION_BUILD) } });\n`;

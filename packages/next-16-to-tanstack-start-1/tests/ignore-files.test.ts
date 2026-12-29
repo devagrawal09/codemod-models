@@ -12,7 +12,7 @@ test("ignore files that name .next name .output beside it, in the same form, onc
     ".prettierignore": ".next\n.output\n",
   });
   assert.equal(out[".gitignore"], "# next.js\n/.next/\n/.output/\n/out/\n.next/cache\nnot!.next\n");
-  assert.equal(out[".dockerignore"], "node_modules\n.next\n.output\n**/.next\n**/.output\n");
+  assert.equal(out[".dockerignore"], "node_modules\n.next\n.output\n**/.next\n");
   assert.equal(out[".prettierignore"], undefined);
   assert.equal((await migrate({ ".gitignore": "node_modules\n" }))[".gitignore"], undefined);
 });
@@ -25,7 +25,7 @@ test("an app in a monorepo: the root's lists and its own", async () => {
     "app/layout.tsx": null, "app/page.tsx": null,
   } as never);
   assert.equal(out[".gitignore"], "**/.next/\napps/web/.output/\n");
-  assert.equal(out["apps/web/eslint.config.mjs"], `export default [{ ignores: ["**/.next/**", "**/.output/**"] }];\n`);
+  assert.equal(out["apps/web/eslint.config.mjs"], `export default [{ ignores: ["**/.next/**", ".output/**"] }];\n`);
 });
 
 test("a flat ESLint config and biome.json get the pattern in the same array", async () => {
@@ -34,7 +34,7 @@ test("a flat ESLint config and biome.json get the pattern in the same array", as
     "biome.json": `{ "files": { "includes": ["**", "!.next", "!**/.next/**"] } }\n`,
   });
   assert.match(out["eslint.config.mjs"]!, /globalIgnores\(\['\.next\/\*\*', '\.output\/\*\*', "out\/\*\*"\]\)/);
-  assert.match(out["biome.json"]!, /\["\*\*", "!\.next", "!\.output", "!\*\*\/\.next\/\*\*", "!\*\*\/\.output\/\*\*"\]/);
+  assert.match(out["biome.json"]!, /\["\*\*", "!\.next", "!\.output", "!\*\*\/\.next\/\*\*", "!\.output\/\*\*"\]/);
 });
 
 test("a config that relies on eslint-config-next's own ignore of .next is flagged, a string elsewhere isn't touched", async () => {

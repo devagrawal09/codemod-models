@@ -22,7 +22,7 @@ for (const loader of PLUGIN_RUNTIME_LOADERS) {
 
 test("stock intl moves only the Next-selected middleware", async () => {
   const result = await runFixture({ ...source, ...stock });
-  assert.equal(result.status, "succeeded", result.steps.find(s => s.error)?.error ?? result.error);
+  assert.equal(result.status, "succeeded", result.steps.find(s => s.error)?.error ?? result.error ?? undefined);
   assert.match(result.changes["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware\.ts"/);
   assert.doesNotMatch(result.changes["src/start/rsc-requests.ts"]!, /middleware\.check/);
 });
@@ -51,7 +51,7 @@ test("config data fixture keeps the framework-selected middleware", async () => 
   const root = fileURLToPath(new URL("./fixtures/intl-config-data/", import.meta.url));
   const input = Object.fromEntries(fixtureFiles.map(path => [path, readFileSync(join(root, path), "utf8")]));
   const result = await runFixture({ ...input, ...stock });
-  assert.equal(result.status, "succeeded", result.steps.find(s => s.error)?.error ?? result.error);
+  assert.equal(result.status, "succeeded", result.steps.find(s => s.error)?.error ?? result.error ?? undefined);
   assert.match(result.changes["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware\.ts"/);
   assert.doesNotMatch(result.changes["src/start/rsc-requests.ts"]!, /middleware\.check/);
 });
@@ -72,7 +72,7 @@ for (const variant of ["list", "headers", "guarded"]) {
     input["next.config.ts"] = readFileSync(join(root, `variants/${variant}-config.ts.txt`), "utf8");
     input["app/page.tsx"] = readFileSync(join(root, "variants/list-page.tsx.txt"), "utf8");
     const result = await runFixture({ ...input, ...stock });
-    assert.equal(result.status, "succeeded", result.steps.find(s => s.error)?.error ?? result.error);
+    assert.equal(result.status, "succeeded", result.steps.find(s => s.error)?.error ?? result.error ?? undefined);
     assert.match(result.changes["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware\.ts"/);
     assert.doesNotMatch(result.changes["src/start/rsc-requests.ts"]!, /middleware\.check/);
   });
@@ -87,4 +87,19 @@ test("a local config wrapper that changes extensions is not the installed plugin
   assert.equal(run.status, "failed");
   assert.match(run.error ?? "", /pageExtensions/);
   assert.deepEqual(run.changes, {});
+});
+
+test("proved plugin and evaluated header spreads do not disable the style compiler", async () => {
+  const config = source["next.config.ts"]!.replace("const config: NextConfig = {};", `const badges = [{key: 'X-Badge', value: 'mint'}];
+const config: NextConfig = {
+  experimental: { optimizePackageImports: ['tools'] },
+  async headers() { return [{ source: '/:path*', headers: [...badges] }] },
+};`);
+  const page = `"use client"; export default function Ticket() { return <section><b>mint</b><style jsx>{\`b { color: teal; }\`}</style></section> }`;
+  const run = await runFixture({ ...source, ...stock, "next.config.ts": config, "app/page.tsx": page });
+  assert.equal(run.status, "succeeded", run.error ?? undefined);
+  const flags = (run.output as { flagged: { why: string }[] }).flagged;
+  assert.deepEqual(flags.filter(f => /styled-jsx|spread options/.test(f.why)), []);
+  assert.match(run.changes["vite.config.ts"] ?? run.changes["vite.config.mts"] ?? "", /styledJsx\(/);
+  assert.match(run.changes["app.config.ts"]!, /headers: \[\.\.\.badges\]/);
 });

@@ -7,6 +7,8 @@ export interface StyleBlock {
   scope: "scoped" | "global" | "none";
   /** A literal, a template with `${}`, or a binding or other expression (`{styles}`). */
   css: "literal" | "interpolated" | "external";
+  /** The compiler accepts this tag's child grammar; not a CSS validity check. */
+  readable: boolean;
 }
 
 /** A tagged template of a `styled-jsx/css` import: css`…`, css.global`…`, css.resolve`…`. */
@@ -77,9 +79,9 @@ export function readStyledJsx(root: SgNode): StyledJsxFile {
       : undefined;
     const literal = inner?.is("string") || (inner?.is("template_string") && !inner.find({ rule: { kind: "template_substitution" } }));
     const css = literal ? "literal" : inner?.is("template_string") ? "interpolated" : "external";
-    const readable = inner && (inner.is("string") || inner.is("template_string") || inner.is("identifier"));
+    const readable = Boolean(inner && (inner.is("string") || inner.is("template_string") || inner.is("identifier")));
     if (scope !== "none" && !readable) out.unknown.push({ line: line(element), why: "children" });
-    out.blocks.push({ line: line(element), scope, css });
+    out.blocks.push({ line: line(element), scope, css, readable });
   }
   for (const statement of root.findAll({ rule: { any: [{ kind: "import_statement" }, { kind: "export_statement" }] } })) {
     const source = statement.field("source");

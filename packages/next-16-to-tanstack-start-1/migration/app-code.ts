@@ -3,7 +3,7 @@
 
 import { addNavigationReport, emptyNavigationReport, pagePaths, usesOf } from "./navigation.ts";
 import type { NavigationFacts, NavigationReport } from "./navigation.ts";
-import { accessedProperty, next, propertyName, turbopackAliasFacts } from "@codemod-models/next-16";
+import { accessedProperty, next, propertyName, stringValue, turbopackAliasFacts } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { parse } from "codemod/ast-grep";
 import type { SgNode } from "codemod/ast-grep";
@@ -250,6 +250,24 @@ function serverClientHookFlags(
   return result.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? 0) - (b.line ?? 0) || a.why.localeCompare(b.why));
 }
 
+/** A paths entry can keep naming a deleted config even when its public name
+ * gives no clue. A fallback or wildcard is a review signal, not a license to
+ * rewrite the importing module or a shared compiler configuration. */
+function aliasMayNameConfig(specifier: string | null, paths: Readonly<Record<string, readonly string[]>> | undefined, config: string) {
+  if (!specifier || !paths || specifier.startsWith(".")) return false;
+  for (const [pattern, targets] of Object.entries(paths)) {
+    const [before, after, extra] = pattern.split("*");
+    if (extra !== undefined || (after === undefined ? pattern !== specifier :
+      !specifier.startsWith(before!) || !specifier.endsWith(after) || specifier.length < before!.length + after.length)) continue;
+    const matched = after === undefined ? "" : specifier.slice(before!.length, specifier.length - after.length);
+    if (targets.some(target => {
+      const path = target.replace("*", () => matched).replace(/^\.\//, "");
+      return path === config || path === config.replace(/\.[^./]+$/, "") || path.replace(/\.([cm]?)js$/, ".$1ts") === config;
+    })) return true;
+  }
+  return false;
+}
+
 /**
  * The app's own modules, rewritten: next/* imports point at the stand-ins, a `"use server"`
  * module's exports become server functions that keep their call signature, React's `cache`
@@ -271,6 +289,7 @@ export function appCode(
     routerTests?: readonly string[];
     routerDiagnosticFiles?: readonly string[];
     testLoads?: FromStep<TestLoads>;
+    appPaths?: Readonly<Record<string, readonly string[]>>;
     preserveDocumentLinks?: boolean;
   } = {},
 ): Written & AppCode {
@@ -335,7 +354,8 @@ export function appCode(
       for (const literal of specifiers) {
         const kind = movedConfigImport(literal, path, movedConfig);
         if (kind === "follow") flagged.push(...droppedOptionReads(literal, path, Boolean(hasAliases)));
-        if (kind === "review" || (kind === "follow" && routerTests.has(path))) flagged.push({
+        if (kind === "review" || (kind === "follow" && routerTests.has(path)) ||
+            (kind === "other" && aliasMayNameConfig(stringValue(literal), options.appPaths, fromApp(app, movedConfig.from)))) flagged.push({
           file: path, line: literal.range().start.line + 1,
           why: `${literal.text()} may name next.config; the migration only follows unambiguous relative ESM references to the config it moves. If it does, import app.config.ts and review the options read here`,
         });

@@ -307,6 +307,7 @@ async function migrateNextApp(
     () => appCode(app, plan, inventory, {
         except: [routes.rootLayout, routes.documentLayout, ...(plan.multipleDocuments?.documents.map(({ source }) => source) ?? []), ...tests.routerTests],
         routerTests: tests.routerTests,
+        appPaths: tsconfig?.appPaths,
         preserveDocumentLinks: Boolean(plan.multipleDocuments),
         routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,

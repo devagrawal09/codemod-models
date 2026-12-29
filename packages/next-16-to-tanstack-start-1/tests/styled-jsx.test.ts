@@ -33,7 +33,7 @@ test("a disabled compiler, Babel, or a conflicting target dependency does not cl
     { ".babelrc": '{"presets":["next/babel"]}' },
     { "package.json": manifest({ devDependencies: { "@swc/core": "^1.16.32" } }) },
     { "next.config.ts": "const config = {};\nObject.assign(config, { compiler: { styledJsx: false } });\nexport default config;" },
-  ]) {
+  ] as Record<string, string>[]) {
     const files = { ...proof, ...extra, "components/Box.tsx": block };
     assert.equal((await migrate(files))["src/start/styled-jsx.ts"], undefined);
     assert.ok((await outputOf(files)).flagged.some(({ file, line, why }) =>
@@ -51,6 +51,15 @@ test("Next's literal styled-jsx config travels separately from other compiler op
   assert.match(out["app.config.ts"]!, /compiler: \{ styledJsx: \{ useLightningcss: true \} \}/);
   assert.doesNotMatch(out["app.config.ts"]!, /removeConsole/);
   assert.ok((await outputOf(files)).dropped.every(item => item.key !== "styledJsx"));
+});
+
+test("one rejected styled-jsx tag keeps another tag on the same line flagged", async () => {
+  const files = { "components/Dual.tsx": `'use client';\nexport default () => <div><style jsx>{\`p {}\`}</style><style jsx /></div>;\n` };
+  const { flagged } = await outputOf(files);
+  assert.deepEqual(flagged.filter(flag => flag.file === "components/Dual.tsx").map(({ line }) => line), [2, 2]);
+  const good = { "components/Dual.tsx": files["components/Dual.tsx"].replace("<style jsx />", "<style media=\"print\" />") };
+  assert.ok((await migrate(good))["src/start/styled-jsx.ts"]);
+  assert.ok(!(await outputOf(good)).flagged.some(flag => flag.file === "components/Dual.tsx"));
 });
 
 test("a reachable workspace component enables the compiler and preserves the separate next/jest finding", async () => {

@@ -147,6 +147,25 @@ spelling, not the destination. This does not fix slash ordering or preserve
 Next's implicit cache policy on error responses. See
 `node tests/tools/canonical-headers.mjs` for both hops.
 
+### Wrapped style configuration
+
+For compiler selection through `next-intl`, only the verified 4.14.9 string
+overload has a separate Lightning CSS preservation check. A release that is
+verified only for `pageExtensions` still gets style diagnostics. Run
+`CHROME=/path/to/chromium npm run test:scoped-styles -- --wrapped` to test
+an unrelated header spread through both builds and an ordinary CSS edit.
+
+### Config methods that read projected options
+
+Copied methods may observe a different `this` when a Next-only option is
+removed. An evaluated-option spread loses its review flag only under the
+independent data proof. See `tests/config-carryover.test.ts` for a `headers`
+method reading `this.productionBrowserSourceMaps`: the warning returns, but
+the migration does not restore the dropped value or guarantee the header.
+Compare the evaluated response policy before deploying. An alias naming the
+moved config is diagnosed, not automatically retargeted. New build ignores
+are scoped to the selected app, not a recursive copy for nested projects.
+
 ## Canonical slash ordering
 
 Next.js can return a 308 slash redirect before running middleware. In the migrated app the slash redirect may instead be a 307 with middleware headers. The next hop can still run middleware and reach the same final page. See [the slash-order fixture](tests/fixtures/default-slash-order) for the two-hop case.

@@ -161,7 +161,7 @@ export function googleFonts(fonts: GoogleFont[], options: GoogleFontsOptions = {
     },
     async transform(code, id) {
       // A test run that loads vite.config downloads nothing: it needs no fonts.
-      if (process.env.VITEST) return null;
+      if ("VITEST" in process.env) return null;
       const [file = ""] = id.split("?", 1);
       // `fonts.css?url` is a JavaScript module; Vite compiles the stylesheet under another query.
       if (file.endsWith("/src/start/next/fonts.css") && !/[?&]url\b/.test(id)) return { code: `${(await loaded()).css}${code}`, map: null };

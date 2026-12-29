@@ -20,7 +20,7 @@ test("connection: only the live handler is covered, not a page, a root layout, o
     "lib/other.ts": `import {connection} from './other-lib';\nconnection();`,
     "lib/types.ts": `import type {connection} from 'next/server';\nexport type C = typeof connection;`,
   }));
-  assert.equal(run.status, "succeeded", run.error);
+  assert.equal(run.status, "succeeded", run.error ?? undefined);
   const flags = (run.output as { flagged: { file: string; line?: number; why: string }[] }).flagged.filter(f => f.why.includes("connection()"));
   assert.deepEqual(flags.map(f => f.file).sort(), ["app/layout.tsx", "app/load/route.ts", "app/page.tsx", "app/task/route.ts", "lib/alias.ts", "lib/read.ts", "lib/wrapped.ts"]);
   for (const flag of flags) {

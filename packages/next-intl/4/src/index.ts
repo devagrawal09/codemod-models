@@ -32,7 +32,7 @@ function verifyScope(base: string, paths: readonly string[], expected: string, d
   return true;
 }
 
-/** True only for a direct, readable, unmodified proved npm 4.x plugin installation.
+/** Checks the recorded plugin import closure, not every file in the installation.
  * This says nothing about the plugin's runtime integration, only that the string
  * request-config overload preserves an ordinary config's pageExtensions. */
 export function stringPluginPreservesPageExtensions(dir: string): boolean {

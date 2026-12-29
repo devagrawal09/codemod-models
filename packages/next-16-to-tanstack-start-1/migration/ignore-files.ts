@@ -28,7 +28,7 @@ function forOutput(pattern: string, appPrefix: string): string | null {
   // workspace globs to its output, without hiding a sibling's files.
   if (prefix !== "**/" && prefix !== appPrefix && prefix !== `/${appPrefix}`) return null;
   if (appPrefix && /[^a-zA-Z0-9_./-]/.test(appPrefix)) return null;
-  const scope = prefix === "**/" && appPrefix ? appPrefix : prefix;
+  const scope = prefix === "**/" ? appPrefix : prefix;
   return `${negation}${scope}.output${match[2] ?? ""}`;
 }
 
@@ -54,8 +54,12 @@ function withLines(text: string, file: string, flagged: Flag[], appPrefix: strin
   return lines.flatMap((line, at) => {
     const pattern = patterns[at]!;
     if (/^\s|^[#!]/.test(pattern)) return [line];
-    const added = forOutput(pattern, appPrefix);
-    if (!added || present.has(added)) return [line];
+    const candidate = forOutput(pattern, appPrefix);
+    if (!candidate || present.has(candidate)) return [line];
+    // Git-style unanchored directory patterns apply at every depth. Docker
+    // already treats a bare name as relative to the build context root.
+    const added = !file.endsWith(".dockerignore") && candidate.startsWith(".output") ? `/${candidate}` : candidate;
+    if (present.has(added)) return [line];
     present.add(added);
     return [line, added + line.slice(pattern.length)];
   }).join("\n");

@@ -29,6 +29,15 @@ function run(cwd, command, args, capture = false, extra = {}) {
 try {
   cpSync(fixture, source, { recursive: true });
   cpSync(fixture, target, { recursive: true });
+  if (process.argv.includes("--wrapped")) {
+    for (const dir of [source, target]) {
+      const pkg = JSON.parse(readFileSync(resolve(dir, "package.json"), "utf8"));
+      pkg.dependencies["next-intl"] = "4.14.9";
+      writeFileSync(resolve(dir, "package.json"), JSON.stringify(pkg));
+      copyFileSync(resolve(dir, "control/wrapped-config.ts.txt"), resolve(dir, "next.config.ts"));
+      cpSync(resolve(fixture, "../intl-extension-boundary/i18n"), resolve(dir, "i18n"), { recursive: true });
+    }
+  }
   run(source, "npm", ["install", "--no-audit", "--no-fund"]);
   copyFileSync(resolve(source, "control/compiler-counterexample.cjs.txt"), resolve(source, "control/compiler-counterexample.cjs"));
   run(source, process.execPath, ["control/compiler-counterexample.cjs"]);

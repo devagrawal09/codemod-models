@@ -570,11 +570,13 @@ export function buildSetup(
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
         // A preserved option's own subexpressions still run; keep diagnostics for opaque top-level members
         // and for options that inventory, config proofs or the build also need to inspect statically.
-        .filter(({ option }) => option === undefined || !EVALUATED_OPTIONS.has(option))
-        .map(({ line, why }) => ({
+        .filter(({ option, dataOnly }) => !dataOnly || option === undefined || !EVALUATED_OPTIONS.has(option))
+        .map(({ line, why, option }) => ({
         file: config!.file,
         line,
-        why: `${why}: whatever they set isn't in app.config.ts or vite.config.ts; add it by hand`,
+        why: option && EVALUATED_OPTIONS.has(option)
+          ? `${why}: ${option} can depend on options removed from app.config.ts. Compare its evaluated values before and after migration`
+          : `${why}: whatever they set isn't in app.config.ts or vite.config.ts; add it by hand`,
       })),
       ...(inventory.configUnreadable
         ? [

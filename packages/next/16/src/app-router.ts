@@ -4,7 +4,7 @@ import { files } from "codemod/files";
 
 import { findAssetReads, unresolvedAssetWorkspaces, workspacePackageSources, type Flag } from "./assets.ts";
 import { boundaryLockfiles } from "./boundary-lockfiles.ts";
-import { configMembers, configOptionOf, readConfig, spreadKeys } from "./config.ts";
+import { configMembers, configOptionOf, configPluginProof, configProofProblem, configRequire, readConfig, spreadKeys } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { geistPackaged, scanFonts, type FontScan } from "./fonts.ts";
 import { DEFAULT_PAGE_EXTENSIONS, type Segment } from "./paths.ts";
@@ -581,7 +581,7 @@ export type NextConfigObject = {
   file: string;
   wrappers: string[];
   /** Unreadable config, dynamic pageExtensions, or spreads/computed keys. */
-  unknownOptions: { line: number; why: string; option?: string }[];
+  unknownOptions: { line: number; why: string; option?: string; dataOnly?: boolean }[];
 } & ({ kind: "object"; start: number; end: number; members: { start: number; end: number }[] } | { kind: "unknown"; start: null; end: null });
 
 /** next.config's exported object; null without a config file. */
@@ -606,6 +606,15 @@ export function getNextConfig(app: AppRouterApp): NextConfigObject | null {
     const name = propertyName(key);
     if (name !== null) lastKnown.set(name, index);
   }
+  // A retained method may still depend on an option the target drops. Prove
+  // the complete data flow, not just the name of the enclosing option.
+  let simple: boolean | undefined;
+  const independentData = () => {
+    const root = config.node.getRoot().root();
+    const plugin = config.file === inApp(app, "next.config.ts") ? configPluginProof(root, app.dir, config) : null;
+    return (!config.wrappers.length || !!plugin) && !app.pageExtensionsUnknown && !app.pageExtensionsAssumed &&
+      !configProofProblem(root, undefined, configRequire(root), Boolean(plugin), plugin);
+  };
   const unknownOptions = members.flatMap((member, index) =>
     (["spread_element", "computed_property_name"] as const).flatMap(kind =>
       (member.kind() === kind ? [member] : member.findAll({ rule: { kind } })).map(node => {
@@ -622,6 +631,7 @@ export function getNextConfig(app: AppRouterApp): NextConfigObject | null {
           line: node.range().start.line + 1,
           why: kind === "spread_element" ? `spread options are not evaluated (${node.text()})${warning}` : "computed option keys are not evaluated",
           ...(option === null ? {} : { option }),
+          ...(option !== null && kind === "spread_element" && (simple ??= independentData()) ? { dataOnly: true } : {}),
         };
       }),
     ));

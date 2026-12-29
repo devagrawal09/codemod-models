@@ -134,7 +134,46 @@ test("a Vitest config in a folder above the app isn't hidden without a word", as
     ...files,
     "apps/web/package.json": manifest({ devDependencies: { vitest: "4.0.0" }, scripts: { test: "vitest run --config ../../vitest.config.ts" } }),
   }, options);
-  assert.equal(explicitlySelected.status, "succeeded", explicitlySelected.error);
+  assert.equal(explicitlySelected.status, "succeeded", explicitlySelected.error ?? undefined);
   assert.equal((explicitlySelected.changes as Record<string, string>)["apps/web/vitest.config.mts"], undefined);
   assert.ok(!(explicitlySelected.output as { flagged: { why: string }[] }).flagged.some(({ why }) => /the nearest config/.test(why)));
+});
+
+test("a removed config referenced through an app alias is diagnosed by target, not by spelling", async () => {
+  const flags = await flagsOf({
+    "next.config.ts": "export default { trailingSlash: true }",
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: {
+      "@settings": ["./next.config.ts"], "@settings-copy": ["./library/next.config.ts"],
+      "~/*": ["./*"], "@options/*": ["./*.config.ts"],
+    } } }),
+    "library/next.config.ts": "export default {}",
+    "lib/config.test.ts": `import settings from '@settings';
+import decoy from '@settings-copy';
+export { default as cfg } from '@options/next';
+export { default as other } from '~/library/button';`,
+  });
+  assert.deepEqual(flags.filter(f => f.file === "lib/config.test.ts" && /app.config/.test(f.why)).map(f => f.line), [1, 3]);
+});
+
+test("a spread that reads the projected config cannot silently lose response policy", async () => {
+  const files = { "next.config.mjs": `const original = {
+    productionBrowserSourceMaps: true,
+    async headers() { return [...(this.productionBrowserSourceMaps ? [{ source: '/folio', headers: [{ key: 'X-Frame-Options', value: 'DENY' }] }] : [])] },
+    async redirects() { const { productionBrowserSourceMaps } = this; return [...(productionBrowserSourceMaps ? [] : [])] },
+    async rewrites() { return [...load(this)] },
+    allowedDevOrigins: [...getOrigins()],
+  };
+  function load(cfg) { return [] }
+  function getOrigins() { return ['mint.test'] }
+  export default original;` };
+  const flags = await flagsOf(files);
+  assert.deepEqual(flags.filter(f => /spread/.test(f.why)).map(f => f.line), [3, 4, 5, 6]);
+});
+
+test("header method reading this gets its own projection warning even without another risky method", async () => {
+  const config = `export default { productionBrowserSourceMaps: true,
+    async headers() { return [...(this.productionBrowserSourceMaps ? [{ source: '/folio', headers: [{key:'X-Frame-Options',value:'DENY'}] }] : [])] },
+  };`;
+  const flags = await flagsOf({ "next.config.mjs": config });
+  assert.ok(flags.some(f => f.line === 2 && /spread.*headers.*app.config/.test(f.why)));
 });

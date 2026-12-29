@@ -9,7 +9,7 @@ const opaque = {
 };
 const hook = 'export function register() {}';
 const boundary = 'export function middleware() { return new Response("test"); }';
-const params = [{ reportOnly: true }, { install: false, finalize: false }];
+const params: Record<string, boolean>[] = [{ reportOnly: true }, { install: false, finalize: false }];
 for (const mode of params) {
   for (const [name, input, candidates] of [
     ["instrumentation pair", { "instrumentation.ts": hook, "instrumentation.check.ts": hook }, ["instrumentation.ts", "instrumentation.check.ts"]],

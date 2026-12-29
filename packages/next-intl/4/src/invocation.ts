@@ -1,9 +1,10 @@
+import { files } from "codemod/files";
 import type { SgNode } from "codemod/ast-grep";
 import { stringPluginPreservesPageExtensions } from "./index.ts";
+import { PLUGIN_MODULE as plugin } from "./plugin.ts";
 
 const named = (node: SgNode) => node.children().filter(child => child.isNamed() && child.kind() !== "comment");
 const hasTypeModifier = (node: SgNode) => node.children().some(child => child.kind() === "type");
-const plugin = "next-intl/plugin";
 
 /** The plugin merges these options into an ordinary object. Never infer its identity from this list. */
 const PLUGIN_SETS: ReadonlySet<string> = new Set(["turbopack", "experimental", "webpack", "env"]);
@@ -18,6 +19,8 @@ interface ConfigSyntax {
 
 export interface IntlPluginProof {
   maySet: ReadonlySet<string>;
+  /** Only measured for this exact release, independently of extension preservation. */
+  preservesExperimentalLightningCss: boolean;
   imported: SgNode;
   binding: SgNode;
   factoryCall: SgNode;
@@ -57,6 +60,8 @@ export function intlPluginProof(root: SgNode, dir: string, wrappers: string[], s
     const refs = configReferenceNodes(root);
     if (refs.filter(node => identifierName(node) === factory).length !== 2 ||
         refs.filter(node => identifierName(node) === wrapper).length !== 2) return null;
-    return { maySet: PLUGIN_SETS, imported, binding, factoryCall, wrapperCall };
+    const prefix = dir === "." || !dir ? "" : `${dir}/`;
+    const version = JSON.parse(files.read(`${prefix}node_modules/next-intl/package.json`)).version;
+    return { maySet: PLUGIN_SETS, preservesExperimentalLightningCss: version === "4.14.9", imported, binding, factoryCall, wrapperCall };
   } catch { return null; }
 }

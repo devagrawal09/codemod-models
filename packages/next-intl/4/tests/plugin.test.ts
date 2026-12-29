@@ -44,3 +44,40 @@ for (const e of [undefined, ['page.tsx', 'ts'], ['tsx','ts','jsx','js']]) {
     execFileSync(process.execPath, [...args, "-e", script], { cwd: installed, stdio: "pipe" });
   }
 });
+
+test("the request alias is a filesystem path even without a dot prefix", async () => {
+  const { PLUGIN_MODULE, REQUEST_PATH_ALIAS } = await import("../src/plugin.ts");
+  const request = "locale/witness.ts";
+  const script = `import make from ${JSON.stringify(PLUGIN_MODULE)};
+    const output = make(${JSON.stringify(request)})({});
+    const aliases = output.turbopack?.resolveAlias ?? output.experimental?.turbo?.resolveAlias;
+    console.log(JSON.stringify(aliases));`;
+  const aliases = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+    cwd: installed, encoding: "utf8", env: { ...process.env, TURBOPACK: "1", NODE_ENV: "production" },
+  }));
+  assert.equal(aliases[REQUEST_PATH_ALIAS], request);
+});
+
+test("the verified 4.14.9 plugin does not change the compiler or experimental Lightning CSS selection", () => {
+  assert.equal(JSON.parse(readFileSync(join(installed, "package.json"), "utf8")).version, "4.14.9");
+  const check = `
+    const assert = requireForTest("node:assert/strict");
+    for (const turbo of [false, true]) {
+      if (turbo) process.env.TURBOPACK = '1'; else delete process.env.TURBOPACK;
+      const wrap = make('./i18n/request.ts');
+      for (const legacy of [false, true]) for (const enabled of [undefined, false, true]) {
+        const compiler = Object.freeze({ styledJsx: false });
+        const experimental = Object.freeze({ ...(legacy ? { turbo: {} } : {}), ...(enabled === undefined ? {} : { useLightningcss: enabled }) });
+        for (const input of [{}, { experimental }, { compiler, experimental }]) {
+          const result = wrap(Object.freeze(input));
+          assert.equal(result.compiler, input.compiler);
+          assert.equal(result.experimental?.useLightningcss, input.experimental?.useLightningcss);
+        }
+      }
+    }`;
+  for (const args of [["--input-type=commonjs"], ["--input-type=module"], ["--input-type=module", "--conditions=development"]]) {
+    const load = args[0]!.includes("commonjs") ? `const requireForTest = require; const make = require('next-intl/plugin');`
+      : `import {createRequire} from 'node:module'; const requireForTest = createRequire(import.meta.url); import make from 'next-intl/plugin';`;
+    execFileSync(process.execPath, [...args, "-e", load + check], { cwd: installed, stdio: "pipe" });
+  }
+});

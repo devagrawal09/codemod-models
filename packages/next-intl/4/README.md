@@ -78,3 +78,14 @@ Use `--survey` to inspect without updating the table or `--write` to update
 dependencies or resolution forms need a proof, not just a passing sample.
 The normal tests also exercise the real codemod sandbox with installed
 4.14.8, 4.14.9 and 4.17.5 and independently altered installations.
+
+The independent compiler-setting proof is narrower than the release table:
+only the fingerprinted **4.14.9** literal-string call was checked to retain
+`compiler` and `experimental.useLightningcss`, with and without Turbo and
+legacy `experimental.turbo`. See `tests/plugin.test.ts`. The Next reader also
+requires a stable input and checks nested spreads before using this fact.
+
+The fingerprints apply to the checked JavaScript closure, **not** to the whole
+installation. The native-loader guard checks the sibling's name, supported
+version range, conventional entry metadata, and nonempty readable entry; it
+does not hash that entry or the native binary. Those dependencies are trusted.

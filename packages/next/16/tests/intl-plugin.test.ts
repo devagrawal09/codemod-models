@@ -157,3 +157,23 @@ test("a literal plugin argument does not prove a wrapped config function", async
   assert.ok((await check(target(wrapped))).pageExtensionsUnknown);
   assert.equal((await check(target())).pageExtensionsUnknown, null);
 });
+
+test("only a proved wrapper allows compiler selection through unrelated nested spreads", async () => {
+  const options = `{ experimental: { useLightningcss: true }, async headers() { return [{source: '/', headers: [...badges]}] } }`;
+  const input = source.replace("const config = { pageExtensions: ['page.tsx', 'ts'] };", `const badges = [{key: 'X-Badge', value: 'mint'}];\nconst config = ${options};`);
+  const read = (text: string, extras = {}) => inStep(() => next().getStyledJsxCompiler(next().getAppRouterApp()), target(text, extras));
+  assert.deepEqual(await read(input), { kind: "swc", useLightningcss: true });
+  assert.equal((await read(input, { "node_modules/next-intl/dist/cjs/development/plugin.cjs": "// changed" })).kind, "unknown");
+  assert.equal((await read(input.replace("next-intl/plugin", "./other"))).kind, "unknown");
+  assert.equal((await read(input.replace("useLightningcss: true", "useLightningcss: true, ...options"))).kind, "unknown");
+  assert.equal((await read(input.replace("experimental:", "compiler: { styledJsx: false }, experimental:"))).kind, "disabled");
+});
+
+test("immutable defaults and env spreads cannot license a later compiler spread", async () => {
+  const text = source.replace("const config = { pageExtensions: ['page.tsx', 'ts'] };", `const defaults = { reactStrictMode: true };
+const labels = { FIXTURE_LABEL: 'amber' };
+const config = { ...defaults, env: { ...labels, FIXTURE_UNIT: 'tile' }, compiler: { styledComponents: false } };`);
+  const read = (input: string) => inStep(() => next().getStyledJsxCompiler(next().getAppRouterApp()), target(input));
+  assert.deepEqual(await read(text), { kind: "swc", useLightningcss: false });
+  assert.equal((await read(text.replace("styledComponents: false", "styledComponents: false, ...(process.env.STYLE === '1' ? { styledJsx: false } : {})"))).kind, "unknown");
+});

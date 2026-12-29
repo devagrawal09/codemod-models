@@ -30,6 +30,7 @@
   "dependencies": {
     "@codemod-models/docker-1": "*",
     "@codemod-models/next-16": "*",
+    "@codemod-models/next-intl-4": "*",
     "@codemod-models/migration-report": "*",
     "@codemod-models/styled-jsx-5": "*",
     "@codemod-models/tanstack-react-router-1": "*",
@@ -64,6 +65,8 @@
     "@eslint/js": "10.0.1",
     "@tanstack/start-client-core": "1.170.39",
     "@total-typescript/ts-reset": "0.6.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
     "eslint": "10.17.0",
     "eslint-plugin-promise": "7.3.0",
     "eslint-plugin-react-hooks": "7.1.1",

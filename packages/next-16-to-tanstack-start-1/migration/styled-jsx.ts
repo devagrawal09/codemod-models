@@ -62,15 +62,16 @@ export function styledJsxPlan(app: AppRouterApp, sources: readonly string[], sep
     const settings = selection ??= { settings: next().getStyledJsxCompiler(app), conflict: pairConflict(app) };
     const stop = separatelyRewritten.has(file) ? "the original module is separately rewritten as a document or test"
       : settings.settings.kind !== "swc" ? settings.settings.why
-      : settings.conflict;
+      : settings.conflict
+      ?? (found.unknown.some(item => item.why === "children") ? "one styled-jsx tag in this module has children rejected by the compiler" : undefined);
     const flag = (line: number, why: string) => out.flagged.push({ file, line, why });
     const notConverted = (line: number, why: string) => flag(line,
       `styled-jsx is not converted: ${why}; move these rules to a CSS Module or stylesheet and verify scope`);
-    const unknownChildren = new Set(found.unknown.filter(item => item.why === "children").map(item => item.line));
     for (const block of found.blocks) {
+      if (!block.readable && block.scope !== "none") continue;
       if (stop) notConverted(block.line, stop);
       else if (block.scope === "none") notConverted(block.line, "the compiler leaves this tag outside a direct JSX parent");
-      else if (!unknownChildren.has(block.line) && settings.settings.kind === "swc")
+      else if (settings.settings.kind === "swc")
         out.options = { useLightningcss: settings.settings.useLightningcss };
     }
     for (const line of found.ambiguousStyles)
@@ -79,8 +80,7 @@ export function styledJsxPlan(app: AppRouterApp, sources: readonly string[], sep
       if (stop) notConverted(line, stop);
       else if (settings.settings.kind === "swc") out.options = { useLightningcss: settings.settings.useLightningcss };
     }
-    for (const { line, why } of found.unknown)
-      if (!(why === "children" && stop)) flag(line, UNKNOWN[why]);
+    for (const { line, why } of found.unknown) flag(line, UNKNOWN[why]);
     for (const line of new Set([...found.registry, ...found.providers])) flag(line,
       "styled-jsx style registry: useServerInsertedHTML inserts nothing in Start, so the server-rendered HTML doesn't receive the rules this registry collects. Verify style timing and render the collected rules in the document if required");
   }

@@ -51,7 +51,7 @@ export function turbopackAliasFacts(option: SgNode): TurbopackAliasFacts {
   const value = option.field("value");
   if (value?.kind() !== "object") return { member: null, unknownOption: true, onlyAlias: false, entries: null };
   const properties = members(value);
-  const member = properties.findLast(child => nameOf(child) === "resolveAlias") ?? null;
+  const member = [...properties].reverse().find(child => nameOf(child) === "resolveAlias") ?? null;
   const aliases = member?.field("value");
   return {
     member,
