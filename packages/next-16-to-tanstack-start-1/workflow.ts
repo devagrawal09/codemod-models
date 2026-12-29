@@ -18,6 +18,7 @@
 //   migration/package-import-assets.ts — Closed local package-import payloads for traced npm dependencies.
 //   migration/markdown-rsc.ts — RSC CSS wrapper compatibility for Markdown renderers.
 //   migration/build-templates.ts — Generate Vite, server and router text, including runtime asset tracing.
+//   migration/ignore-files.ts — Name the build output in the ignore lists that named .next.
 //   migration/build-setup.ts — Plan the build files using the app inventory and source rewrite results.
 //   migration/test-config.ts — Plan matching TypeScript and test aliases and replace supported Jest wrappers.
 //   migration/manifests.ts — Plan dependency, package script and Dockerfile changes for the new runtime.
@@ -90,7 +91,7 @@ import type { BuildSetup } from "./migration/build-setup.ts";
 import { manifestPlan, rewriteDockerfile } from "./migration/manifests.ts";
 import type { ManifestPlan } from "./migration/manifests.ts";
 // Commit the plans together, snapshot package manager config, and flag untouched URLs.
-import { recordWrittenConfig, untouchedNextAssetUrls, writeMigration } from "./migration/write.ts";
+import { recordWrittenConfig, retainedNextAssetUrls, writeMigration } from "./migration/write.ts";
 // Read the formatter setup and check the package manager config during finalization.
 import { checkConfig, rootFormatter } from "./migration/finalize.ts";
 import { SORT_WRITTEN_IMPORTS, importSortOutcome } from "./sort-imports.ts";
@@ -304,6 +305,7 @@ async function migrateNextApp(
     "Rewrite links, navigation, notFound and redirect for TanStack Router where proven, repoint other next/* imports at the stand-ins, and turn server actions into server functions",
     () => appCode(app, plan, inventory, {
         except: [routes.rootLayout, routes.documentLayout, ...(plan.multipleDocuments?.documents.map(({ source }) => source) ?? []), ...tests.routerTests],
+        routerTests: tests.routerTests,
         preserveDocumentLinks: Boolean(plan.multipleDocuments),
         routerDiagnosticFiles: tests.flagged.map(({ file }) => file),
         testLoads,
@@ -441,7 +443,7 @@ async function migrateNextApp(
     shell({ cwd: "." })`node -e ${ROUNDTRIP_SNAPSHOT} before ${app.dir}`,
   ) : null;
   // The only migration write: check ownership, apply the plans and save an unfinished marker.
-  const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => writeMigration(app, manifests, pieces, code, otherWrites, plannedChanges, dockerfiles, installer));
+  const editedManifests = await step("Write every planned change and update package.json's dependencies and scripts", () => writeMigration(app, manifests, pieces, code, otherWrites, plannedChanges, dockerfiles, installer, setup.replaced));
 
   state.applied = true;
   // The write step raises catalog entries in pnpm-workspace.yaml (dependencies().bump()), which is
@@ -452,19 +454,19 @@ async function migrateNextApp(
     () => recordWrittenConfig(app),
   );
 
-  // Collect flags for incomplete test analysis and files we deliberately didn't edit.
+  // Collect flags for incomplete test analysis and asset URLs left behind after edits.
   const testLoadsFlag = unknownTestLoads(testLoads, code.navigation);
   const written = [
     ...pieces.flatMap((piece) => piece.written),
     ...editedManifests.manifestsEdited,
   ];
-  const untouchedNextUrls = await step(
-    "Flag Next asset URLs in untouched files",
-    forEachFile({ include: `${inApp}/*`, exclude: ["**/node_modules/**", "**/.next/**", "**/.output/**", "**/.git/**"], containing: "/_next/" }, (file) => untouchedNextAssetUrls(file, written)),
+  const retainedNextUrls = await step(
+    "Flag surviving Next asset URLs in existing files",
+    forEachFile({ include: `${inApp}/*`, exclude: ["**/node_modules/**", "**/.next/**", "**/.output/**", "**/.git/**"], containing: "/_next/" }, (file) => retainedNextAssetUrls(file, editedManifests.created)),
   );
   const migrated = migrationResult(
     app, code, routes, setup, tests, dockerfiles, installer, rootParams,
-    manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, untouchedNextUrls,
+    manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, retainedNextUrls,
   );
 
   const report = await step("Prepare the structured report from verified migration plans", () =>

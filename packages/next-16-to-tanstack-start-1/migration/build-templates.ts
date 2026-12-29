@@ -3,7 +3,7 @@
 
 import { MARKDOWN_RSC_INTEROP } from "./markdown-rsc.ts";
 import { PACKAGE_IMPORT_ASSETS } from "./package-import-assets.ts";
-import { mdxPlugin, nextAliasLines } from "./config.ts";
+import { mdxPlugin, nextAliasLines, RESERVED_TURBOPACK_ALIAS } from "./config.ts";
 import type { ConfigFacts } from "./config.ts";
 import { RSC_REQUEST_ENTRY, STAND_INS_DIR, relativeImport, relativePath } from "./shared.ts";
 import type { FromStep } from "./shared.ts";
@@ -187,7 +187,7 @@ function turbopackAliases(): { find: RegExp; replacement: string }[] {
   const config = appConfig as { turbopack?: { resolveAlias?: Record<string, unknown> }; experimental?: { turbo?: { resolveAlias?: Record<string, unknown> } } };
   return Object.entries({ ...config.experimental?.turbo?.resolveAlias, ...config.turbopack?.resolveAlias }).flatMap(([find, target]) => {
     const value = typeof target === "string" ? target : Array.isArray(target) ? target[0] : (target as { default?: unknown } | null)?.default;
-    if (typeof value !== "string" || find.includes("*")) return [];
+    if (typeof value !== "string" || find.includes("*") || ${RESERVED_TURBOPACK_ALIAS}.test(find)) return [];
     // next-intl treats its request config as a filesystem path, even without a leading "./".
     const replacement = find === "next-intl/config"
       ? nodePath.resolve(fileURLToPath(new URL(".", import.meta.url)), value)

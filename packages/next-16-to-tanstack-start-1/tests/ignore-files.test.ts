@@ -7,11 +7,11 @@ const why = /ESLint reads the bundles/;
 
 test("ignore files that name .next name .output beside it, in the same form, once", async () => {
   const out = await migrate({
-    ".gitignore": "# next.js\n/.next/\n/out/\n.next/cache\n",
+    ".gitignore": "# next.js\n/.next/\n/out/\n.next/cache\nnot!.next\n",
     ".dockerignore": "node_modules\n.next\n**/.next\n",
     ".prettierignore": ".next\n.output\n",
   });
-  assert.equal(out[".gitignore"], "# next.js\n/.next/\n/.output/\n/out/\n.next/cache\n");
+  assert.equal(out[".gitignore"], "# next.js\n/.next/\n/.output/\n/out/\n.next/cache\nnot!.next\n");
   assert.equal(out[".dockerignore"], "node_modules\n.next\n.output\n**/.next\n**/.output\n");
   assert.equal(out[".prettierignore"], undefined);
   assert.equal((await migrate({ ".gitignore": "node_modules\n" }))[".gitignore"], undefined);
@@ -24,7 +24,7 @@ test("an app in a monorepo: the root's lists and its own", async () => {
     ".gitignore": "**/.next/\n", "apps/web/eslint.config.mjs": `export default [{ ignores: ["**/.next/**"] }];\n`,
     "app/layout.tsx": null, "app/page.tsx": null,
   } as never);
-  assert.equal(out[".gitignore"], "**/.next/\n**/.output/\n");
+  assert.equal(out[".gitignore"], "**/.next/\napps/web/.output/\n");
   assert.equal(out["apps/web/eslint.config.mjs"], `export default [{ ignores: ["**/.next/**", "**/.output/**"] }];\n`);
 });
 
@@ -67,4 +67,29 @@ test("line-file negations and output exceptions are not overwritten", async () =
   assert.equal(out[".dockerignore"], undefined);
   assert.equal(out[".prettierignore"], undefined);
   assert.equal(out[".eslintignore"], undefined);
+});
+
+test("opaque lint lists and ordinary references to .output don't prove a global build ignore", async () => {
+  const config = `import next from "eslint-config-next";\nconst rest = readPatterns();\nexport default [...next, { files: [".output/**"] }, { ignores: [".next/**", ...rest] }];\n`;
+  const result = await outputOf({ "eslint.config.mjs": config });
+  assert.equal((await migrate({ "eslint.config.mjs": config }))["eslint.config.mjs"], undefined);
+  assert.ok(result.flagged.some(({ line, why }) => line === 1 && /ESLint reads the bundles/.test(why)));
+  assert.ok(result.flagged.some(({ line, why }) => line === 3 && /computed patterns or exceptions/.test(why)));
+});
+
+test("a literal const used only by a real ignore list can carry the rule, not a shared selector", async () => {
+  const out = await migrate({
+    "eslint.config.mjs": `import { globalIgnores as excludeBuild } from "eslint/config";\nconst patterns = [".next/**"];\nconst selectors = [".next/**"];\nexport default [excludeBuild(patterns), { files: selectors }, { ignores: selectors }];\n`,
+  });
+  assert.equal(out["eslint.config.mjs"], `import { globalIgnores as excludeBuild } from "eslint/config";\nconst patterns = [".next/**", ".output/**"];\nconst selectors = [".next/**"];\nexport default [excludeBuild(patterns), { files: selectors }, { ignores: selectors }];\n`);
+});
+
+test("ignore policy does not treat a named archive or a sibling as the migrated app", async () => {
+  const files = {
+    ".gitignore": "/archive/.next/\n",
+    "eslint.config.mjs": `export default [{ ignores: ["archive/.next/**"] }];\n`,
+    "biome.json": `{ "files": { "includes": ["**", "!archive/.next/**"] } }\n`,
+  };
+  const out = await migrate(files);
+  for (const path of Object.keys(files)) assert.equal(out[path], undefined, path);
 });

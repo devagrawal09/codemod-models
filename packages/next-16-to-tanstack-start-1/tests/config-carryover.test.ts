@@ -9,11 +9,11 @@ const flagsOf = async (files: Record<string, string>) =>
 test("the app's own turbopack.resolveAlias reaches app.config, without the rest of turbopack", async () => {
   const config = `const NAME = process.env.NEXT_PUBLIC_NAME ?? "plain";
 export default {
-  turbopack: { root: "..", resolveAlias: { "@catalog": \`./catalogs/\${NAME}.json\`, fs: { browser: "./empty.ts" } } },
+  turbopack: { root: "..", resolveAlias: { "@catalog": \`./catalogs/\${NAME}.json\` } },
 };
 `;
   const out = await migrate({ "next.config.mjs": config });
-  assert.match(out["app.config.ts"]!, /turbopack: \{ resolveAlias: \{ "@catalog": `\.\/catalogs\/\$\{NAME\}\.json`, fs: \{ browser: "\.\/empty\.ts" \} \} \}/);
+  assert.match(out["app.config.ts"]!, /turbopack: \{ resolveAlias: \{ "@catalog": `\.\/catalogs\/\$\{NAME\}\.json` \} \}/);
   assert.doesNotMatch(out["app.config.ts"]!, /root:/);
   assert.deepEqual((await flagsOf({ "next.config.mjs": config })).filter(({ why }) => /resolveAlias/.test(why)), []);
 });
@@ -27,13 +27,16 @@ test("aliases vite.config can't express are flagged by line", async () => {
       ...more(),
       list: ["./missing.ts", "./a.ts"],
       only: { default: ["./a.ts"] },
+      fs: { browser: "./stub.ts" },
+      "server-only": "./fake-marker.ts",
     },
   },
 };
 function more() { return {}; }
 ` });
   const found = flags.filter(({ why }) => /^turbopack\.resolveAlias: /.test(why)).map(({ line, why }) => [line, why.slice(25, 60)]);
-  assert.deepEqual(found.map(([line]) => line), [4, 5, 6, 7, 8], JSON.stringify(flags));
+  assert.deepEqual(found.map(([line]) => line), [4, 5, 6, 7, 8, 9, 10], JSON.stringify(flags));
+  assert.match(flags.find(({ line }) => line === 10)!.why, /environment guards still win/);
   const computed = await flagsOf({ "next.config.mjs": `const turbopack = { resolveAlias: { a: "./a.ts" } };\nexport default { turbopack };\n` });
   assert.ok(computed.some(({ line, why }) => line === 2 && /options are computed/.test(why)), JSON.stringify(computed));
 });
@@ -66,7 +69,7 @@ test("a module that imports next.config follows it to app.config", async () => {
   assert.equal(out["lib/other.ts"], undefined);
   const flags = await flagsOf(files);
   assert.deepEqual(flags.filter(({ file }) => file === "lib/config.test.ts").map(({ line, why }) => [line, why.split(":")[0]]), [
-    [4, "nextConfig.output reads next.config, which is now app.config.ts and doesn't have output"],
+    [4, "nextConfig.output reads next.config, which is now app.config.ts"],
     // The whole config handed on: what's read from it is unknown.
     [4, "next.config is now app.config.ts, which keeps only the options the migrated app uses. Check what's read from again here"],
     [3, "this loads next.config, which is now app.config.ts"],
@@ -80,12 +83,30 @@ test("reads of next.config through brackets, destructuring and a tsconfig path a
 const { headers, output, ...rest } = cfg;
 export const all = [headers, output, rest, cfg["output"], cfg["headers"], cfg.turbopack.resolveAlias, cfg.turbopack];
 Object.keys(cfg);
+export function unrelated(cfg: { output: string }) { return cfg.output; }
 `,
     "lib/b.test.ts": `import cfg from "@/next.config";\nexport { cfg };\n`,
   });
   assert.deepEqual(flags.filter(({ file }) => file === "lib/a.test.ts").map(({ line, why }) => [line, why.split(" ")[0]]).sort(),
     [[2, "cfg.output"], [2, "next.config"], [3, "cfg.output"], [3, "cfg.turbopack"], [4, "next.config"]]);
   assert.ok(flags.some(({ file, why }) => file === "lib/b.test.ts" && /may name next\.config/.test(why)));
+});
+
+test("the root layout follows the moved config; unresolved CommonJS or competing targets aren't repointed", async () => {
+  const files = {
+    "next.config.ts": `export default { async headers() { return []; } };\n`,
+    "app/layout.tsx": `import cfg from "../next.config.ts";\n${LAYOUT.replace("{children}", "{String(Boolean(cfg.headers))}{children}")}`,
+    "lib/load.cjs": `module.exports = require("../next.config.ts");\n`,
+    "lib/near.test.ts": `import cfg from "../next.config";\nexport default cfg.headers;\n`,
+    "next.config.json": `{"headers":[]}\n`,
+  };
+  const out = await migrate(files);
+  assert.match(out["app/layout.tsx"]!, /import cfg from "\.\.\/app.config"/);
+  assert.equal(out["lib/load.cjs"], undefined);
+  assert.equal(out["lib/near.test.ts"], undefined);
+  const { flagged } = await outputOf(files);
+  for (const path of ["lib/load.cjs", "lib/near.test.ts"])
+    assert.ok(flagged.some(({ file, why }) => file === path && /only follows unambiguous relative ESM/.test(why)), JSON.stringify(flagged));
 });
 
 test("an app whose Vitest has no config gets one, so tests don't load vite.config", async () => {

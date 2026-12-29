@@ -12,6 +12,8 @@ Pass `--param reportOnly=true` for read-only diagnosis, and optionally `--param 
 
 An unproved `pageExtensions` that blocks convention discovery is reported as `convention-extension-ownership`, with the config and competing files visible to the read-only check. Candidates are not a list of files that Next runs. The workflow still refuses without choosing a request handler or instrumentation file.
 
+A verified `next-intl/plugin` wrapper can preserve the selected extensions. The proof is for an installed, fingerprinted stable release and a literal request path with an ordinary config object. All 32 surveyed betas and the nested SWC case in 4.13.7 still refuse; see [the proof and release table](../next-intl/4/README.md).
+
 ## Scope and test coverage
 
 This is a best-effort migration, not a drop-in Next.js runtime. It moves supported App Router pages, layouts and handlers and compatible `pages/api` routes, rewrites supported links and module-level server actions, and carries over supported config, proxy and instrumentation. It sets up Vite/Nitro, updates install and test config, and flags code it can't move. Read the flags, then typecheck, build, and test your app's flows in dev and from `.output` alone before deploying.

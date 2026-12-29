@@ -18,6 +18,7 @@ export { FORBIDDEN_RUNTIME_PATH } from "./runtime-path-policy.ts";
 export { getRootLockfiles } from "./boundary-lockfiles.ts";
 export type { NextConfig, ConfigOption } from "./config.ts";
 export { unreadSentryWrapper } from "./config.ts";
+export { turbopackAliasFacts } from "./turbopack-aliases.ts";
 export type { ImageFlag, NextImage } from "./docker.ts";
 export type { FontCall, FontFile, FontOptions, FontScan, FontSource } from "./fonts.ts";
 export type { RouteModule } from "./route-module.ts";

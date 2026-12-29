@@ -576,7 +576,7 @@ export type NextConfigObject = {
   file: string;
   wrappers: string[];
   /** Unreadable config, dynamic pageExtensions, or spreads/computed keys. */
-  unknownOptions: { line: number; why: string }[];
+  unknownOptions: { line: number; why: string; option?: string }[];
 } & ({ kind: "object"; start: number; end: number; members: { start: number; end: number }[] } | { kind: "unknown"; start: null; end: null });
 
 /** next.config's exported object; null without a config file. */
@@ -610,9 +610,13 @@ export function getNextConfig(app: AppRouterApp): NextConfigObject | null {
           ? [...lastKnown].filter(([key, at]) => at < index && (!sets || sets.has(key))).map(([key]) => key).sort()
           : [];
         const warning = earlier.length ? `; this spread could override earlier options: ${earlier.join(", ")}` : "";
+        const key = member.field("key") ?? member.field("name");
+        // An opaque member or its own computed key isn't a subexpression of a known option.
+        const option = key && key.id() !== node.id() ? propertyName(key) : null;
         return {
           line: node.range().start.line + 1,
           why: kind === "spread_element" ? `spread options are not evaluated (${node.text()})${warning}` : "computed option keys are not evaluated",
+          ...(option === null ? {} : { option }),
         };
       }),
     ));

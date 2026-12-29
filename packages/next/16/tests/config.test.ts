@@ -5,6 +5,48 @@ import { app, inStep } from "./harness.ts";
 
 const withConfig = (text: string, file = "next.config.ts") => app({ [file]: text, "app/page.tsx": "" });
 
+test("Turbopack alias facts distinguish patterns, lists, and conditional targets from opaque syntax", async () => {
+  const fact = await inStep(() => {
+    const root = parseFile("next.config.ts").root();
+    const option = root.find({ rule: { kind: "pair", has: { field: "key", regex: "^turbopack$" } } })!;
+    const read = turbopackAliasFacts(option);
+    return {
+      only: read.onlyAlias,
+      unknown: read.unknownOption,
+      entries: read.entries?.map(({ name, wildcard, target }) => [
+        name, wildcard, target.kind,
+        target.kind === "conditions" ? target.conditions.map(({ name, target }) => [name, target.kind]) : null,
+      ]),
+    };
+  }, withConfig(`export default { turbopack: { resolveAlias: {
+    "paint": "./color.ts",
+    "paint/*": ["./primary/*", "./fallback/*"],
+    "surface": { browser: "./client.ts", default: ["./neutral.ts"] },
+    ...overrides,
+  } } };`));
+  assert.deepEqual(fact, {
+    only: true,
+    unknown: false,
+    entries: [
+      ["paint", false, "string", null],
+      ["paint/*", true, "list", null],
+      ["surface", false, "conditions", [["browser", "string"], ["default", "list"]]],
+      [null, false, "unknown", null],
+    ],
+  });
+});
+
+test("nested spread facts name their option, top-level unknowns do not", async () => {
+  const flags = await inStep(() => next().getNextConfig(next().getAppRouterApp())!.unknownOptions, withConfig(`export default {
+  ...defaults,
+  async headers() { return [...rules]; },
+  transpilePackages: [...packages],
+  [name]: value,
+};`));
+  assert.deepEqual(flags.filter(({ why }) => /spread options|computed option keys/.test(why)).map(({ line, option }) => [line, option ?? null]),
+    [[2, null], [3, "headers"], [4, "transpilePackages"], [5, null]]);
+});
+
 test("effective config finds the nearest supported ancestor before unsupported names, with Next's filename order", async () => {
   const workspace = {
     "package.json": JSON.stringify({ name: "workspace", private: true, workspaces: ["apps/*"] }),

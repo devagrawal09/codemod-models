@@ -29,6 +29,42 @@
 - **`choose()` in an unattended run takes the first option.** With several Next.js apps, `--no-interactive` (CI) migrates the first one sorted, not an error; the output's `app` says which. Wanted: a way to make `choose()` fail unattended when there is no `default` (or a `ctx.interactive` to check), so the workflow can say "pass --param app=<dir>" instead.
 - **`codemod/ast-edit`'s `ensureImport` can't take over a name being removed.** It sees the file as it was, where `Link` is still bound to `next/link`, and hands back a fresh name; the workflow writes the `@tanstack/react-router` import as text.
 
+### Build output ignores
+
+When an existing ignore list names the whole `.next` tree, the migration
+adds the matching `.output` pattern beside it. This covers root/app line
+ignore files and owned literal ESLint, Biome and Oxlint lists. It does not
+guess from variable names, rule configuration, positive include patterns,
+subpaths, exceptions, or computed lists. A config that relies on
+`eslint-config-next` alone gets a review flag, since that preset doesn't
+ignore `.output`.
+
+No source directory is added to the project's ignore policy. In particular,
+the migration doesn't add an ignore for `src/start/`, `src/routes/`, or the
+generated `src/routeTree.gen.ts`. Keep checking generated TypeScript and
+the app's authored files; decide whether to check in `routeTree.gen.ts`
+according to your project's policy.
+
+### Next configuration
+
+The migration uses exact-name Turbopack aliases with evaluated string targets
+in Vite. Other Turbopack options, wildcard names, lists and per-condition
+targets are not equivalent. Vite picks only the first list item or a string
+`default`; the report names the affected entries. An authored alias cannot
+override the migration's Next substitutions or server/client module markers.
+Recheck targets that depended on a custom Turbopack project root or condition.
+
+Relative ESM imports of an app-owned, moved `next.config` now follow it to
+`app.config.ts`. The report names reads of non-carried options and uncertain
+uses (e.g. destructuring rest, indirect access, ambiguous paths and `require`).
+An alias through `paths` isn't rewritten by name alone. A local module with
+the same name in a different directory is not the app config.
+
+Spreads inside carried `headers`, `redirects`, `rewrites` and
+`allowedDevOrigins` expressions still evaluate. The migration only prunes
+their generic spread/computed warnings, not rule validation, static inventory
+warnings, or request-boundary checks.
+
 ### Vitest configuration
 
 An app that declares Vitest and relies on its defaults gets a separate
@@ -85,6 +121,29 @@ use it to defer prerendering in Next, but will throw in Start. The migration
 flags those calls and unclassified uses; see `tests/connection-scope.test.ts`.
 Test suspending prerenders, cache failures and streaming page responses against
 Next before expanding the supported context.
+
+### next-intl convention limits
+
+Only verified, installed stable releases and the literal-string plugin factory
+can establish `pageExtensions` ownership. All 32 surveyed betas and 4.13.7
+(the nested SWC 1.15 loader case) still refuse this proof. So do unlisted
+versions, changed verified files, config functions, and ambiguous resolution.
+See `../next-intl/4/README.md` for the sweep, prerequisites and assumptions.
+
+### Open metadata differences
+
+`node tests/tools/fixture-parity.mjs metadata-segments next` checks the stock
+Next 16.4.6 oracle. Omit `next` to report differences on a migrated copy.
+The fixture documents a separate async viewport build failure. Neither
+successful UI fallback nor status parity would prove inheritance of head tags.
+
+### Canonical spelling redirects
+
+The target may canonicalize an encoded URL with a local 308 where Next
+returns 404. The redirect now carries the header rules for the incoming
+spelling, not the destination. This does not fix slash ordering or preserve
+Next's implicit cache policy on error responses. See
+`node tests/tools/canonical-headers.mjs` for both hops.
 
 ## Canonical slash ordering
 

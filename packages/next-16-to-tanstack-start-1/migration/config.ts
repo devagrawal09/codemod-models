@@ -8,7 +8,7 @@ import { STAND_INS_DIR, localNames, normalizePath, relativePath } from "./shared
 import type { FromStep } from "./shared.ts";
 import { ALLOWED_ORIGINS_MODULE } from "./stand-ins.ts";
 import { files } from "codemod/files";
-import { accessedProperty, identifierName, propertyName, stringValue } from "@codemod-models/next-16";
+import { accessedProperty, identifierName, propertyName, stringValue, turbopackAliasFacts } from "@codemod-models/next-16";
 import type { AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { remove, replace } from "codemod/ast-edit";
 import { symbols } from "codemod/semantic";
@@ -31,7 +31,7 @@ const PLUGIN_NOTES: Record<string, string> = {
 const DROPPED: Record<string, string> = {
   output: "nitro builds the server (.output/)",
   turbopack:
-    "Vite resolves modules; browser stubs for Node built-ins are Vite's default",
+    "Vite resolves modules; only supported resolveAlias entries are converted, not Turbopack rules or other options",
   webpack: "Vite builds the app",
   images: "next/image becomes a plain <img>; there is no image optimizer",
   experimental: "Next.js experiments",
@@ -96,6 +96,9 @@ export const STATIC_EXPORT_GAP = 'static export (output: "export") is not conver
  */
 const KEPT_PLUGINS = new Set(["next-intl/plugin"]);
 
+/** A wholly preserved option whose runtime readers do not extract list elements or object keys from source text. */
+export const EVALUATED_OPTIONS: ReadonlySet<string> = new Set(["headers", "redirects", "rewrites", "allowedDevOrigins"]);
+
 const KEPT = new Set([
   "headers",
   "redirects",
@@ -113,6 +116,39 @@ const KEPT = new Set([
   "outputFileTracingExcludes",
   "outputFileTracingRoot",
 ]);
+
+/** Whether this workflow carries the whole option even without a local use in next.config. */
+export const isKeptOption = (key: string): boolean => KEPT.has(key);
+
+// Do not let an app alias bypass the migration's framework substitutions, server/client markers, or generated internals.
+export const RESERVED_TURBOPACK_ALIAS = /^(?:server-only(?:\.js)?$|client-only(?:\.js)?$|next$|next\/|@tanstack\/|virtual:next-to-start\/)/;
+
+function turbopackAliasOption(option: SgNode): { text: string; onlyAlias: boolean; flags: { line: number; why: string }[] } | null {
+  const { member, unknownOption, onlyAlias, entries } = turbopackAliasFacts(option);
+  if (!member && !unknownOption) return null;
+  const flags: { line: number; why: string }[] = [];
+  const flag = (node: SgNode, why: string) => flags.push({ line: node.range().start.line + 1, why });
+  if (unknownOption) flag(option, "turbopack's options are computed: vite.config.ts can alias evaluated string targets; review its alias conditions, wildcards and any other Turbopack options");
+  if (member && entries === null)
+    flag(member, "turbopack.resolveAlias: its entries are computed; check that vite.config.ts can represent their alias names and targets");
+  for (const { node, name, wildcard, target } of entries ?? []) {
+    const note = (why: string) => flag(node, `turbopack.resolveAlias: ${why}`);
+    if (name === null) note("this computed entry may use a feature vite.config.ts can't represent; review its evaluated name and target");
+    else if (RESERVED_TURBOPACK_ALIAS.test(name))
+      note(`${JSON.stringify(name)} is reserved by the migration; its generated compatibility modules and environment guards still win`);
+    else if (wildcard) note(`${JSON.stringify(name)} matches multiple modules; add a Vite RegExp alias if it is still needed`);
+    else if (target.kind === "unknown") note(`${JSON.stringify(name)} has an unproved target; check the evaluated alias in Vite`);
+    else if (target.kind === "list")
+      note(`${JSON.stringify(name)} lists multiple targets; Vite only uses the first entry, not the target list. Check module resolution`);
+    else if (target.kind === "conditions") {
+      const conditions = target.conditions;
+      if (conditions.length === 1 && conditions[0]!.name === "default" && conditions[0]!.target.kind === "string") continue;
+      note(`${JSON.stringify(name)} has per-condition targets (${conditions.map(({ name }) => name ?? "computed").join(", ")}); Vite only uses a string "default". Review alias resolution per environment`);
+    }
+  }
+  const whole = option.kind() === "shorthand_property_identifier" ? `turbopack: ${option.text()}` : option.text();
+  return { text: unknownOption ? whole : `turbopack: { ${member!.text()} }`, onlyAlias, flags };
+}
 
 /**
  * next.config's serverActions.allowedOrigins is never carried over: the list lives in its own module
@@ -277,6 +313,7 @@ export function decodedKey(pair: SgNode): string | null {
 }
 
 export interface ConfigFacts {
+  aliasFlags?: { line: number; why: string }[];
   /** Keys app.config keeps though the migration drops them elsewhere, because next.config's code uses them. */
   keptForUse?: string[];
   /** A next.config the model couldn't read: flagged with the keys it shows. */
@@ -826,6 +863,7 @@ export function migrateNextConfig(
     if (node?.range().end.index === end) pairs.set(keyOf(node), node);
   }
   const kept: string[] = [];
+  let partialTurbopack: string | undefined;
   for (const [key, pair] of pairs) {
     if (key.startsWith("outputFileTracing")) facts.runtimeFiles = true;
     if (key === "output" && couldExport(pair.field("value"))) {
@@ -849,7 +887,14 @@ export function migrateNextConfig(
       /@svgr\/webpack/.test(pair.text())
     )
       facts.svgr = true;
+    const alias = key === "turbopack" ? turbopackAliasOption(pair) : null;
+    if (alias) {
+      partialTurbopack = alias.text;
+      kept.push(partialTurbopack);
+      facts.aliasFlags = alias.flags;
+    }
     if (KEPT.has(key)) kept.push(pair.text());
+    else if (alias?.onlyAlias) continue;
     else if (DROPPED[key]) facts.dropped.push({ key, why: DROPPED[key] });
     else facts.unknown.push(key);
   }
@@ -861,6 +906,8 @@ export function migrateNextConfig(
     const pair = pairs.get(key);
     if (!pair || keptKeys.has(key)) return;
     keptKeys.add(key);
+    if (key === "turbopack" && partialTurbopack !== undefined)
+      kept.splice(kept.indexOf(partialTurbopack), 1);
     kept.push(pair.text());
     facts.dropped = facts.dropped.filter((entry) => entry.key !== key);
     facts.unknown = facts.unknown.filter((entry) => entry !== key);

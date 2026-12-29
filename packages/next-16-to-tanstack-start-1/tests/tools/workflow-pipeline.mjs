@@ -34,8 +34,8 @@ export const callbacks = [
     `${app}, manifests: ${manifests}, pieces: readonly FromStep<Written>[], code: ${code}, otherWrites: readonly string[], plannedChanges: readonly CommitChange[], dockerfiles: { outputs: readonly ${docker}[] }, installer: ${installer}`,
     "app, manifests, pieces, code, otherWrites, plannedChanges, dockerfiles, installer"],
   ["Record the package manager's config as the migration left it", "write", "recordWrittenConfig", app, "app"],
-  ["Flag Next asset URLs in untouched files", "write", "untouchedNextAssetUrls",
-    "file: { path: string; text: string }, written: readonly string[]", "file, written", "forEachFile"],
+  ["Flag surviving Next asset URLs in existing files", "write", "retainedNextAssetUrls",
+    "file: { path: string; text: string }, created: readonly string[]", "file, editedManifests.created", "forEachFile"],
 ];
 
 // These ranges contain a complete local computation. Landmarks are statement
@@ -71,10 +71,10 @@ export const ranges = [
   dockerfiles: { outputs: readonly ${docker}[] }, installer: ${installer},
   rootParams: FromStep<RootParamsPlan> | null, manifestFlags: ${flags}, inventory: ${inventory},
   manifests: ${manifests}, testLoadsFlag: ${flags}, typesAndTests: ${testSetup},
-  untouchedNextUrls: { outputs: readonly (readonly FromStep<Flag>[])[] }`,
+  retainedNextUrls: { outputs: readonly (readonly FromStep<Flag>[])[] }`,
     use: `const migrated = migrationResult(
     app, code, routes, setup, tests, dockerfiles, installer, rootParams,
-    manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, untouchedNextUrls,
+    manifestFlags, inventory, manifests, testLoadsFlag, typesAndTests, retainedNextUrls,
   );`,
     tail: "return migrated;",
   },

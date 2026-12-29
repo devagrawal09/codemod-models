@@ -213,6 +213,8 @@ export interface AppCodeFacts {
   jsWithJsx: readonly Flag[];
   /** The Next.js model's `getInstrumentationFile()`. */
   instrumentationFile: string | null;
+  /** The next.config the migration rewrites, when it can read it. */
+  config: { file: string; members: readonly { start: number; end: number }[] } | null;
 }
 
 /** `a/b/../c` -> `a/c`, with `/` separators. */

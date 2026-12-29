@@ -13,7 +13,7 @@ import { step, commitChanges } from "codemod/workflow";
 import { parse } from "codemod/ast-grep";
 import { symbols, entryPoints } from "codemod/semantic";
 import { files } from "codemod/files";
-import { next } from "../src/index.ts";
+import { next, turbopackAliasFacts } from "../src/index.ts";
 `;
 
 // Inside the step: files.read outside one is a build error.

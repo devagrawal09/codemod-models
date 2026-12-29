@@ -26,6 +26,7 @@ import {
 } from "./build-templates.ts";
 import type { PublicMimeProfile } from "./build-templates.ts";
 import {
+  EVALUATED_OPTIONS,
   STATIC_EXPORT_GAP,
   allowedOriginsFlag,
   commonJsOnlyUses,
@@ -50,6 +51,7 @@ import { createFile, deleteFile, files } from "codemod/files";
 import type { AppCode } from "./app-code.ts";
 import { MODULE_MAP, standInAliases } from "./stand-ins.ts";
 import { dependencies } from "codemod/deps";
+import { outputIgnores } from "./ignore-files.ts";
 import { geistFontsAlias } from "./fonts.ts";
 import { replace } from "codemod/ast-edit";
 
@@ -146,6 +148,7 @@ const INSTRUMENTATION_ENTRY = `${STAND_INS_DIR}/instrumentation-entry.ts`;
 
 /** What `buildSetup` read from next.config and the app, for the writers after it. */
 export interface BuildSetup {
+  replaced: { path: string; text: string }[];
   facts: ConfigFacts;
   dropped: { key: string; why: string }[];
   unknown: string[];
@@ -511,8 +514,11 @@ export function buildSetup(
   const turbo = turboOutputs(app);
   changes.push(...turbo.changes);
   written.push(...turbo.written);
+  const ignores = outputIgnores(app.dir);
+  written.push(...ignores.replaced.map(({ path }) => path));
   return {
     changes,
+    replaced: ignores.replaced,
     written,
     facts,
     dropped: facts.dropped,
@@ -536,6 +542,7 @@ export function buildSetup(
       ...(config ? (facts.pluginServedRoutes ?? []).map(({ wrapper, plugin }) => ({ file: config.file, why: pluginServedRoutesGap(wrapper, plugin) })) : []),
       ...(facts.unreadConfig ? [facts.unreadConfig] : []),
       ...(facts.computedTargets ?? []),
+      ...(config ? (facts.aliasFlags ?? []).map(flag => ({ file: config.file, ...flag })) : []),
       ...(config ? (facts.commonJsOnly ?? []).map(({ name, line }) => ({
         file: config.file,
         line,
@@ -548,12 +555,16 @@ export function buildSetup(
       })) : []),
       ...(facts.unreadAllowedOrigins ? [facts.unreadAllowedOrigins] : []),
       ...turbo.flagged,
+      ...ignores.flagged,
       ...(config && facts.mdx && !facts.mdx.options
         ? [{ file: config.file, line: facts.mdx.line, why: `@next/mdx's options aren't converted (${facts.mdx.why}); .mdx won't compile until vite.config.ts's commented @mdx-js/rollup stub is filled in` }]
         : []),
       // pageExtensions has a flag of its own (the run's inventory depends on it).
       ...(config?.unknownOptions ?? [])
         .filter(({ why }) => why !== app.pageExtensionsUnknown?.why)
+        // A preserved option's own subexpressions still run; keep diagnostics for opaque top-level members
+        // and for options that inventory, config proofs or the build also need to inspect statically.
+        .filter(({ option }) => option === undefined || !EVALUATED_OPTIONS.has(option))
         .map(({ line, why }) => ({
         file: config!.file,
         line,

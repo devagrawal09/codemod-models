@@ -187,7 +187,7 @@ export function migrationResult(
   dockerfiles: { outputs: readonly FromStep<ReturnType<typeof rewriteDockerfile>>[] }, installer: FromStep<ReturnType<typeof installCommands>>,
   rootParams: FromStep<RootParamsPlan> | null, manifestFlags: readonly FromStep<Flag>[], inventory: FromStep<NextInventory>,
   manifests: FromStep<ManifestPlan>, testLoadsFlag: readonly FromStep<Flag>[], typesAndTests: FromStep<ReturnType<typeof typeAndTestSetup>>,
-  untouchedNextUrls: { outputs: readonly (readonly FromStep<Flag>[])[] }) {
+  retainedNextUrls: { outputs: readonly (readonly FromStep<Flag>[])[] }) {
   const migrated = {
     summary: code.navigationJsxFallback.length
       ? `Native navigation analysis skipped (${code.navigationJsxFallback.map(({ file, line }) => `${file}:${line}`).join(", ")}); imports use the navigation stand-ins instead.`
@@ -244,7 +244,7 @@ export function migrationResult(
       ...setup.flagged,
       ...typesAndTests.flagged,
       ...dockerfiles.outputs.flatMap((dockerfile) => dockerfile.flagged),
-      ...untouchedNextUrls.outputs.flat(),
+      ...retainedNextUrls.outputs.flat(),
     ],
   };
   return migrated;

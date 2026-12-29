@@ -3,7 +3,7 @@
 
 import { addNavigationReport, emptyNavigationReport, pagePaths, usesOf } from "./navigation.ts";
 import type { NavigationFacts, NavigationReport } from "./navigation.ts";
-import { next } from "@codemod-models/next-16";
+import { accessedProperty, next, propertyName, turbopackAliasFacts } from "@codemod-models/next-16";
 import type { Flag, AppRouterApp as NextApp } from "@codemod-models/next-16";
 import { parse } from "codemod/ast-grep";
 import type { SgNode } from "codemod/ast-grep";
@@ -27,7 +27,8 @@ import { resolveFrom } from "./fonts.ts";
 import { symbols } from "codemod/semantic";
 import type { CommitChange } from "codemod/workflow";
 import { MODULE_MAP } from "./stand-ins.ts";
-import { compatibleTypeImport, instrumentationConditionFlags, moduleEdits } from "./module-rewrites.ts";
+import { compatibleTypeImport, movedConfigImport, instrumentationConditionFlags, moduleEdits } from "./module-rewrites.ts";
+import { isKeptOption, keyOf } from "./config.ts";
 
 /** What `appCode` found in the modules it rewrote, relative to the app. */
 export interface AppCode {
@@ -94,6 +95,52 @@ function staticImagePropertyFlags(literal: SgNode, file: string, semanticUnavail
       why: `${semanticUnavailable ? "possible " : ""}static image property read (${binding.text()}.${key}): Vite imports a URL string, not Next.js's image object. Use the URL directly or provide the image metadata explicitly`,
     }];
   });
+}
+
+/** Reads of options that app.config.ts no longer has, in a module that imports next.config. */
+function droppedOptionReads(literal: SgNode, file: string, hasAliases: boolean): Flag[] {
+  const statement = literal.parent();
+  const clause = statement?.kind() === "import_statement"
+    ? statement.children().find(child => child.kind() === "import_clause") : undefined;
+  const name = clause?.children().find(child => child.kind() === "identifier");
+  const line = literal.range().start.line + 1;
+  if (!name) return [{ file, line, why: "this loads next.config, which is now app.config.ts: it keeps only the options the migrated app uses. Check what's read from it" }];
+  const binding = name.text();
+  const flagged: Flag[] = [];
+  const missing = (key: string, node: SgNode) => flagged.push({ file, line: node.range().start.line + 1,
+    why: `${binding}.${key} reads next.config, which is now app.config.ts: ${key} isn't normally carried over as a whole. Check or replace this read` });
+  const unknown = (node: SgNode) => flagged.push({ file, line: node.range().start.line + 1,
+    why: `next.config is now app.config.ts, which keeps only the options the migrated app uses. Check what's read from ${binding} here` });
+  let uses: SgNode[];
+  try {
+    uses = usesOf(name);
+  } catch {
+    unknown(literal);
+    return flagged;
+  }
+  for (const use of uses) {
+    let node = use;
+    while (["parenthesized_expression", "non_null_expression", "as_expression", "satisfies_expression", "await_expression"].includes(String(node.parent()?.kind()))) node = node.parent()!;
+    const parent = node.parent();
+    const key = parent?.field("object")?.id() === node.id() ? accessedProperty(parent) : null;
+    if (parent && key !== null) {
+      // Of turbopack, app.config.ts keeps the aliases.
+      const aliases = hasAliases && key === "turbopack" && parent.parent()?.field("object")?.id() === parent.id() && accessedProperty(parent.parent()) === "resolveAlias";
+      if (!isKeptOption(key) && !aliases) missing(key, parent);
+      continue;
+    }
+    const pattern = parent?.kind() === "variable_declarator" && parent.field("value")?.id() === node.id() ? parent.field("name") : null;
+    if (pattern?.kind() === "object_pattern") {
+      for (const part of pattern.children().filter(child => child.isNamed() && child.kind() !== "comment")) {
+        const key = part.kind() === "rest_pattern" ? null : propertyName(part.field("key") ?? part.field("left") ?? part);
+        if (key === null) unknown(part);
+        else if (!isKeptOption(key)) missing(key, part);
+      }
+      continue;
+    }
+    unknown(use);
+  }
+  return flagged;
 }
 
 const CLIENT_HOOKS: Readonly<Record<string, readonly string[]>> = {
@@ -219,6 +266,7 @@ export function appCode(
   inventory: FromStep<AppCodeFacts>,
   options: {
     except?: readonly (string | null)[];
+    routerTests?: readonly string[];
     routerDiagnosticFiles?: readonly string[];
     testLoads?: FromStep<TestLoads>;
     preserveDocumentLinks?: boolean;
@@ -243,6 +291,7 @@ export function appCode(
   const standInsDir = inApp(app, STAND_INS_DIR);
   const skipped = new Set(options.except ?? []);
   const routerDiagnosticFiles = new Set(options.routerDiagnosticFiles ?? []);
+  const routerTests = new Set(options.routerTests ?? []);
   const actionModules: string[] = [];
   // Next doesn't assign semantics to *.client.* filenames. Exempt every owned
   // match from Start's filename rule, including indirectly imported modules.
@@ -255,6 +304,15 @@ export function appCode(
   const clientHookFlags = serverClientHookFlags(source, plan.routes, jsxFallback.length > 0);
   const badHookFiles = new Set(clientHookFlags.map(({ file }) => file));
   const flagged: Flag[] = [...(jsxFallback.length ? jsxFallback : inventory.jsWithJsx), ...clientHookFlags];
+  const movedConfig = inventory.config && inventory.config.file === app.configFile
+    ? { from: inventory.config.file, to: inApp(app, "app.config.ts") } : null;
+  const hasAliases = movedConfig && (() => {
+    const root = parse({ text: files.read(movedConfig.from), path: movedConfig.from }).root();
+    const members = new Map(inventory.config!.members.map(({ start, end }) => [start, end]));
+    const option = root.findAll({ rule: { any: [{ kind: "pair" }, { kind: "shorthand_property_identifier" }] } })
+      .findLast(node => members.get(node.range().start.index) === node.range().end.index && keyOf(node) === "turbopack");
+    return option !== undefined && turbopackAliasFacts(option).member !== null;
+  })();
   for (const path of inventory.sources) {
     // Root documents are rewritten elsewhere, but their request-time uses still need review.
     const text = source.get(path) ?? "";
@@ -267,6 +325,17 @@ export function appCode(
           file: path,
           line: use.node.range().start.line + 1,
           why: "next/server connection() only resolves in a live route handler. Rendering, module loading and after callbacks are not supported; review unclassified calls and move request-dependent work into the handler. Start does not reproduce Next's prerender or cache behavior.",
+        });
+      }
+    }
+    const specifiers = specifierStrings(root);
+    if (movedConfig && path !== movedConfig.from) {
+      for (const literal of specifiers) {
+        const kind = movedConfigImport(literal, path, movedConfig);
+        if (kind === "follow") flagged.push(...droppedOptionReads(literal, path, Boolean(hasAliases)));
+        if (kind === "review" || (kind === "follow" && routerTests.has(path))) flagged.push({
+          file: path, line: literal.range().start.line + 1,
+          why: `${literal.text()} may name next.config; the migration only follows unambiguous relative ESM references to the config it moves. If it does, import app.config.ts and review the options read here`,
         });
       }
     }
@@ -286,7 +355,7 @@ export function appCode(
         why: "styled-jsx style scoping/global styles are not converted; move the rules to a CSS Module or stylesheet before removing jsx/global (React types do not provide these attributes)",
       });
     }
-    for (const literal of specifierStrings(root)) {
+    for (const literal of specifiers) {
       const specifier = literal.text().slice(1, -1);
       flagged.push(...staticImagePropertyFlags(literal, path, jsxFallback.length > 0));
       const unqualified = specifier.replace(/\.js$/, "");
@@ -376,6 +445,7 @@ export function appCode(
         isRouteModule: routeModules.has(path),
         isInstrumentation,
         navigation: badHookFiles.has(path) ? undefined : navigationFacts,
+        movedConfig,
       },
     );
     if (native) {

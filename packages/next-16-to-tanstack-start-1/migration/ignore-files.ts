@@ -1,0 +1,209 @@
+// Carry the app's existing full-tree build ignores to Nitro's .output, not to authored files.
+import { files } from "codemod/files";
+import { parse } from "codemod/ast-grep";
+import type { SgNode } from "codemod/ast-grep";
+import { replace } from "codemod/ast-edit";
+import { identifierName, propertyName, stringValue } from "@codemod-models/next-16";
+import type { Flag } from "@codemod-models/next-16";
+import { specifierStrings } from "./shared.ts";
+
+const LINE_FILES = [".gitignore", ".dockerignore", ".prettierignore", ".eslintignore"];
+const ESLINT = ["js", "mjs", "cjs", "ts", "mts", "cts"].map(ext => `eslint.config.${ext}`);
+const CONFIG_FILES = [...ESLINT, "biome.json", "biome.jsonc", ".oxlintrc.json"];
+
+const named = (node: SgNode | null | undefined) =>
+  node?.children().filter(child => child.isNamed() && child.kind() !== "comment") ?? [];
+const keyOf = (pair: SgNode) => propertyName(pair.field("key"));
+const isMemberOf = (object: SgNode, key: string) => named(object).findLast(node => node.kind() === "pair" && keyOf(node) === key)?.field("value");
+
+/** Mirror literal whole-directory patterns only, not subpaths, escaped names, or rule/include keys. */
+function forOutput(pattern: string, appPrefix: string): string | null {
+  if (/[\\[\]{}]/.test(pattern)) return null;
+  const negation = /^!{1,2}/.exec(pattern)?.[0] ?? "";
+  const path = pattern.slice(negation.length);
+  const match = /^(.*\/)?\.next(\/\*{0,2})?$/.exec(path);
+  if (!match) return null;
+  const prefix = match[1] ?? "";
+  // A literal directory is evidence only for that exact app. Narrow recursive
+  // workspace globs to its output, without hiding a sibling's files.
+  if (prefix !== "**/" && prefix !== appPrefix && prefix !== `/${appPrefix}`) return null;
+  if (appPrefix && /[^a-zA-Z0-9_./-]/.test(appPrefix)) return null;
+  const scope = prefix === "**/" && appPrefix ? appPrefix : prefix;
+  return `${negation}${scope}.output${match[2] ?? ""}`;
+}
+
+const buildPath = /(?:^|\/)\.(?:next|output)(?:\/|$)/;
+
+function exception(pattern: string): boolean {
+  return pattern.startsWith("!") && buildPath.test(pattern.slice(1));
+}
+
+function withLines(text: string, file: string, flagged: Flag[], appPrefix: string): string {
+  const lines = text.split("\n");
+  // Preserve CRLF, leading/trailing whitespace and ordering. A leading space in a glob can be significant.
+  const patterns = lines.map(line => line.trimEnd());
+  const present = new Set(patterns);
+  if (patterns.some(exception)) {
+    const first = patterns.findIndex(pattern => !pattern.startsWith("!") && !pattern.startsWith("#") && forOutput(pattern, appPrefix) !== null);
+    if (first !== -1) flagged.push({
+      file, line: first + 1,
+      why: "this ignore list has exceptions for .next or .output; carry the build output policy to .output by hand rather than ignoring an excepted path",
+    });
+    return text;
+  }
+  return lines.flatMap((line, at) => {
+    const pattern = patterns[at]!;
+    if (/^\s|^[#!]/.test(pattern)) return [line];
+    const added = forOutput(pattern, appPrefix);
+    if (!added || present.has(added)) return [line];
+    present.add(added);
+    return [line, added + line.slice(pattern.length)];
+  }).join("\n");
+}
+
+type List = { node: SgNode; mode: "ignore" | "negative-include"; global?: boolean };
+
+/** Only items structurally owned by the exported flat config, or ESLint's imported globalIgnores helper. */
+function eslintLists(root: SgNode): List[] {
+  const helpers = new Map<string, "defineConfig" | "globalIgnores">();
+  for (const statement of named(root)) {
+    if (statement.kind() !== "import_statement" || stringValue(statement.field("source")) !== "eslint/config") continue;
+    for (const binding of statement.findAll({ rule: { kind: "import_specifier" } })) {
+      const imported = binding.field("name")?.text();
+      const local = (binding.field("alias") ?? binding.field("name"))?.text();
+      if (local && (imported === "defineConfig" || imported === "globalIgnores")) helpers.set(local, imported);
+    }
+  }
+  const lists: List[] = [];
+  const indirect = new Map<string, { uses: Set<number>; global: boolean }>();
+  const ignoreList = (node: SgNode | null | undefined, global: boolean) => {
+    if (node?.kind() === "array") lists.push({ node, mode: "ignore", global });
+    else {
+      const binding = identifierName(node);
+      if (!node || binding === null) return;
+      const where = indirect.get(binding) ?? { uses: new Set<number>(), global: false };
+      where.uses.add(node.range().start.index);
+      where.global ||= global;
+      indirect.set(binding, where);
+    }
+  };
+  const visit = (node: SgNode | null | undefined) => {
+    switch (node?.kind()) {
+      case "array":
+      case "parenthesized_expression":
+      case "satisfies_expression":
+      case "as_expression":
+        named(node).forEach(visit);
+        return;
+      case "object": {
+        const properties = named(node);
+        const keys = properties.map(property => keyOf(property) ?? (property.kind() === "shorthand_property_identifier" ? identifierName(property) : null));
+        // An unknown property or spread could replace the visible ignores or change the config's scope.
+        if (keys.some(key => key === null) || keys.filter(key => key === "ignores").length !== 1) return;
+        const property = properties[keys.indexOf("ignores")]!;
+        ignoreList(property.field("value") ?? property, keys.every(key => key === "ignores" || key === "name"));
+        return;
+      }
+      case "call_expression": {
+        const helper = helpers.get(node.field("function")?.text() ?? "");
+        const args = named(node.field("arguments"));
+        if (helper === "defineConfig") args.forEach(visit);
+        if (helper === "globalIgnores") ignoreList(args[0], true);
+      }
+    }
+  };
+  for (const statement of named(root)) {
+    if (statement.kind() === "export_statement" && /^export\s+default\b/.test(statement.text())) visit(statement.field("value"));
+    if (statement.kind() === "expression_statement") {
+      const assignment = named(statement)[0];
+      if (assignment?.kind() === "assignment_expression" && assignment.field("left")?.text() === "module.exports")
+        visit(assignment.field("right"));
+    }
+  }
+  if (!indirect.size) return lists;
+  const identifiers = root.findAll({ rule: { any: [{ kind: "identifier" }, { kind: "shorthand_property_identifier" }] } });
+  // No rewriting a selected literal shared with a `files` selector, another argument, or any other use.
+  for (const declaration of named(root).filter(node => node.kind() === "lexical_declaration" && /^const\b/.test(node.text()))) {
+    for (const variable of named(declaration)) {
+      const node = variable.field("value");
+      const name = variable.field("name");
+      const binding = identifierName(name);
+      const owned = binding === null ? undefined : indirect.get(binding);
+      if (!name || !owned || node?.kind() !== "array") continue;
+      if (identifiers.some(id => identifierName(id) === binding &&
+          id.range().start.index !== name.range().start.index && !owned.uses.has(id.range().start.index))) continue;
+      lists.push({ node, mode: "ignore", global: owned.global });
+    }
+  }
+  return lists;
+}
+
+function jsonLists(top: SgNode, file: string): List[] {
+  const lists: List[] = [];
+  const add = (node: SgNode | null | undefined, mode: List["mode"]) => {
+    if (node?.kind() === "array") lists.push({ node, mode });
+  };
+  if (file.endsWith(".oxlintrc.json")) add(isMemberOf(top, "ignorePatterns"), "ignore");
+  else for (const key of ["files", "linter", "formatter", "assist", "organizeImports"]) {
+    const section = isMemberOf(top, key);
+    if (section?.kind() !== "object") continue;
+    add(isMemberOf(section, "ignore"), "ignore"); // Biome 1
+    add(isMemberOf(section, "includes"), "negative-include"); // Biome 2: ! (or !!) excludes from the read set.
+  }
+  return lists;
+}
+
+function withLiterals(text: string, path: string, eslint: boolean, flagged: Flag[], appPrefix: string): string {
+  const root = parse({ text, path }, { language: !eslint ? "json" : /tsx?$/.test(path) ? "typescript" : "javascript" }).root();
+  const object = named(root).find(node => node.kind() === "object");
+  const lists = eslint ? eslintLists(root) : object ? jsonLists(object, path) : [];
+  const edits = [];
+  let outputIgnored = false;
+  let globalException = false;
+  for (const { node, global, mode } of lists) {
+    const entries = named(node);
+    const literal = (entry: SgNode) => entry.kind() === "string" ? entry.text().slice(1, -1) : null;
+    const present = new Set(entries.map(literal));
+    if (global && [...present].some(pattern => pattern !== null && exception(pattern))) globalException = true;
+    const uncertain = entries.some(entry => literal(entry) === null);
+    if (!uncertain && global && [...present].some(pattern => pattern !== null && !pattern.startsWith("!") &&
+       /^(?:\*\*\/)?\.output(?:\/\*{0,2})?$/.test(pattern))) outputIgnored = true;
+    for (const entry of entries) {
+      const pattern = literal(entry);
+      if (pattern === null || pattern.startsWith("!") !== (mode === "negative-include")) continue;
+      const added = forOutput(pattern, appPrefix);
+      if (!added || present.has(added)) continue;
+      const hasException = [...present].some(value => value !== null &&
+        (mode === "ignore" ? exception(value) : !value.startsWith("!") && buildPath.test(value)));
+      if (uncertain || hasException) {
+        flagged.push({ file: path, line: entry.range().start.line + 1, why: "this ignore list has computed patterns or exceptions; check how to extend its .next policy to .output by hand" });
+        continue;
+      }
+      present.add(added);
+      if (global && /^(?:\*\*\/)?\.output(?:\/\*{0,2})?$/.test(added)) outputIgnored = true;
+      const quote = entry.text()[0]!;
+      edits.push(replace(entry, `${entry.text()}, ${quote}${added}${quote}`));
+    }
+  }
+  const nextConfig = eslint && specifierStrings(root).find(node => /^eslint-config-next(?:\/|$)/.test(stringValue(node) ?? ""));
+  if (nextConfig && (!outputIgnored || globalException)) flagged.push({
+    file: path, line: nextConfig.range().start.line + 1,
+    why: 'eslint-config-next ignores .next by itself, but a global .output ignore could not be proved: ESLint reads the bundles unless excluded. Check the exported config for a global ignore such as { ignores: [".output/**"] }',
+  });
+  return edits.length ? root.commitEdits(edits) : text;
+}
+
+export function outputIgnores(appDir: string): { replaced: { path: string; text: string }[]; flagged: Flag[] } {
+  const replaced: { path: string; text: string }[] = [];
+  const flagged: Flag[] = [];
+  const dirs = [...new Set(["", appDir === "." || appDir === "" ? "" : `${appDir}/`])];
+  for (const dir of dirs) for (const name of [...LINE_FILES, ...CONFIG_FILES]) {
+    const path = `${dir}${name}`;
+    if (!files.exists(path)) continue;
+    const text = files.read(path);
+    const appPrefix = dir || !appDir || appDir === "." ? "" : `${appDir}/`;
+    const next = LINE_FILES.includes(name) ? withLines(text, path, flagged, appPrefix) : withLiterals(text, path, ESLINT.includes(name), flagged, appPrefix);
+    if (next !== text) replaced.push({ path, text: next });
+  }
+  return { replaced, flagged };
+}

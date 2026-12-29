@@ -11,13 +11,51 @@ import { ensureImport, remove, replace } from "codemod/ast-edit";
 import { MODULES as START_MODULES } from "@codemod-models/tanstack-react-start-1/adapter";
 import { serverFn } from "./model-helpers.ts";
 import type { Flag } from "@codemod-models/next-16";
+import { stringValue } from "@codemod-models/next-16";
 import { files } from "codemod/files";
+
+export interface MovedConfig {
+  from: string;
+  to: string;
+}
+
+/** Only ordinary relative module references proved to name the removed file are rewritten. */
+export function movedConfigImport(literal: SgNode, file: string, move: MovedConfig): "follow" | "review" | "other" {
+  const specifier = stringValue(literal);
+  if (specifier === null) return "other";
+  if (!/^\.\.?\//.test(specifier))
+    return /(?:^|\/)next\.config(?:\.[cm]?[jt]s)?$/.test(specifier) ? "review" : "other";
+  const components = file.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!components.length) return "other";
+      components.pop();
+    } else components.push(part);
+  }
+  const candidate = components.join("/");
+  const stem = move.from.replace(/\.[^./]+$/, "");
+  if (candidate !== move.from) {
+    if (candidate === stem) {
+      if (["", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".json", "/package.json", "/index.ts", "/index.js"]
+        .some(ext => stem + ext !== move.from && files.exists(stem + ext))) return "review";
+    } else if (!/\.[cm]?js$/.test(candidate) || candidate.replace(/js$/, "ts") !== move.from || files.exists(candidate)) return "other";
+  }
+  const parent = literal.parent();
+  if (parent?.kind() === "arguments") {
+    const first = parent.children().find(child => child.isNamed() && child.kind() !== "comment");
+    if (first?.id() !== literal.id()) return "other";
+    if (parent.parent()?.field("function")?.text() === "require") return "review"; // app.config is ESM.
+  }
+  return "follow";
+}
 
 function rewriteModules(
   root: SgNode,
   file: string,
   supportDir: string,
   rewritten: readonly SgNode[] = [],
+  movedConfig: MovedConfig | null = null,
 ): Edit[] {
   const edits: Edit[] = [];
   for (const string of specifierStrings(root)) {
@@ -30,7 +68,9 @@ function rewriteModules(
       edits.push(replace(string.parent()!, `import type { ${typeImport.bindings.join(", ")} } from ${JSON.stringify(target)};`));
       continue;
     }
-    const mapped = mappedSpecifier(file, specifier, supportDir);
+    const mapped = movedConfig && movedConfigImport(string, file, movedConfig) === "follow"
+      ? relativeImport(file, movedConfig.to)
+      : mappedSpecifier(file, specifier, supportDir);
     if (mapped) edits.push(replace(string, `${text[0]}${mapped}${text[0]}`));
   }
   return edits;
@@ -440,6 +480,8 @@ export function moduleEdits(
     isInstrumentation: boolean;
     /** Given, next/link and next/navigation call sites go to TanStack Router's own API where proven. */
     navigation?: NavigationFacts;
+    /** next.config where the migration replaced it by app.config.ts: its imports follow. */
+    movedConfig?: MovedConfig | null;
   },
 ): {
   edits: Edit[];
@@ -459,7 +501,7 @@ export function moduleEdits(
     : null;
   const edits = [
     ...(native?.edits ?? []),
-    ...rewriteModules(root, file, supportDir, native?.rewrittenImports),
+    ...rewriteModules(root, file, supportDir, native?.rewrittenImports, module.movedConfig),
     ...migrateReactCache(root, file, supportDir, directive?.value ?? null),
     ...migrateWorkerUrls(root),
   ];

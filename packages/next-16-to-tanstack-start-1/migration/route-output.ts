@@ -440,6 +440,7 @@ ${tables.join("\n")}
 
 /** What the Next.js model read of the app's routes: `getRouteModules()`, `getParallelSlots()`, `getMetadataFiles()`, `getImageFiles()` and `getFonts()`. */
 interface RouteFacts {
+  config?: { file: string } | null;
   routeModules: Record<string, RouteModuleFacts>;
   parallelSlots: Record<string, string[]>;
   metadataFiles: MetadataFile[];
@@ -489,6 +490,8 @@ export function fileRoutes(
   documentLayout: string | null;
 } {
   const plan = planned as Plan;
+  const movedConfig = inventory.config && inventory.config.file === app.configFile
+    ? { from: inventory.config.file, to: inApp(app, "app.config.ts") } : null;
   const rscHandlers: string[] = [];
   const fonts = inventory.fonts as { calls: FontCall[] };
   const facts = (file: string): RouteModuleFacts => {
@@ -657,7 +660,7 @@ ${cases}
       if (!outer || !body) throw new Error(`Cannot migrate multiple root layouts: ${document.source} changed after discovery. Nothing was written.`);
       const content = body.children().filter(child => child.kind() !== "jsx_opening_element" && child.kind() !== "jsx_closing_element").map(child => child.text()).join("");
       const edit = replace(outer, `<>${content}</>`);
-      const code = moduleEdits(layout, document.source, inApp(app, STAND_INS_DIR), { isRouteModule: true, isInstrumentation: false }).edits;
+      const code = moduleEdits(layout, document.source, inApp(app, STAND_INS_DIR), { isRouteModule: true, isInstrumentation: false, movedConfig }).edits;
       changes.push(edit, ...outside(code, [edit]));
       written.push(document.source);
     }
@@ -735,7 +738,7 @@ ${cases}
           parse({ text: files.read(file), path: file, language: "tsx" }).root(),
           file,
           inApp(app, STAND_INS_DIR),
-          { isRouteModule: true, isInstrumentation: false },
+          { isRouteModule: true, isInstrumentation: false, movedConfig },
         ).edits;
       rootLayout = route.source;
       written.push(route.source);
