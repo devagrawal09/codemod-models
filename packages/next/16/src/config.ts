@@ -3,6 +3,8 @@ import { code, remove, replace } from "codemod/ast-edit";
 import { dependencies } from "codemod/deps";
 import { files } from "codemod/files";
 import { dataflow, symbols } from "codemod/semantic";
+import { intlPluginProof, type IntlPluginProof } from "@codemod-models/next-intl-4/invocation";
+import { dataExpression, type DataKind } from "@codemod-models/ecmascript-2025/data-expression";
 import { appOf, type NextOptions } from "./project.ts";
 import { literalValue } from "./read.ts";
 import { accessedProperty, bindingNodes, fileOf, findExports, identifierName, isFunction, languageOf, localDeclaration, parseFile, propertyName, stringValue, where } from "./syntax.ts";
@@ -470,13 +472,74 @@ export function unreadSentryWrapper(root: SgNode): SgNode | undefined {
   });
 }
 
-export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]), requireProof?: ConfigRequire | null, readWrappers = false): SgNode | null {
+/** A config import is not an installed-package proof when a TS alias can intercept it. */
+function usesPackageResolution(dir: string, request: string): boolean {
+  try {
+    const tsconfig = dir === "." ? "tsconfig.json" : `${dir}/tsconfig.json`;
+    // A missing or unreadable tsconfig cannot be distinguished from an unreadable
+    // symlink here. Require a readable file rather than guessing resolution.
+    const ts = JSON.parse(files.read(tsconfig));
+    if (!ts || typeof ts !== "object" || Array.isArray(ts) || "extends" in ts) return false;
+    if (ts.compilerOptions !== undefined) {
+      const options = ts.compilerOptions;
+      if (!options || typeof options !== "object" || Array.isArray(options) || "baseUrl" in options) return false;
+      if ("paths" in options) {
+        const paths = options.paths;
+        if (!paths || typeof paths !== "object" || Array.isArray(paths)) return false;
+        for (const key of Object.keys(paths)) {
+          const parts = key.split("*");
+          if (parts.length > 2 || (parts.length === 1 ? key === request :
+            request.startsWith(parts[0]!) && request.endsWith(parts[1]!) &&
+            request.length >= parts[0]!.length + parts[1]!.length)) return false;
+        }
+      }
+    }
+    return true;
+  } catch { return false; }
+}
+
+export function configPluginProof(root: SgNode, dir: string, config: NextConfig) {
+  if (config.shape !== "object" || !/(^|\/)next\.config\.ts$/.test(config.file)) return null;
+  return intlPluginProof(root, dir, config.wrappers, {
+    identifierName, stringValue, localDeclaration, configReferenceNodes, usesPackageResolution,
+  });
+}
+
+const inheritedEnvironmentNames = new Set(Object.getOwnPropertyNames(Object.prototype));
+
+function environmentKey(node: SgNode | null): string | null {
+  while (node?.kind() === "parenthesized_expression") node = named(node)[0] ?? null;
+  if (node?.kind() !== "member_expression") return null;
+  const object = node.field("object");
+  const property = node.field("property");
+  if (object?.kind() !== "member_expression" || object.field("object")?.kind() !== "identifier" ||
+      object.field("object")?.text() !== "process" || object.field("property")?.text() !== "env" ||
+      property?.kind() !== "property_identifier" || !/^[A-Za-z_$][\w$]*$/.test(property.text())) return null;
+  return inheritedEnvironmentNames.has(property.text()) ? null : property.text();
+}
+
+export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]), requireProof?: ConfigRequire | null, readWrappers = false, intl?: IntlPluginProof | null): SgNode | null {
   const sentry = readWrappers ? sentryBindings(root) : new Set<string>();
   const opaque = opaqueConfigSyntax(root);
   if (opaque) return opaque;
   const scopeProblem = configScopeProblem(root, requireProof);
   if (scopeProblem) return scopeProblem.node;
   type Scope = Set<string>;
+  const dataBindings = new Map<string, DataKind>();
+  // A binding anywhere in this file can shadow an ambient name, even before its
+  // declaration or inside a callable. Only use the new builtin interpretations
+  // when every occurrence is the exact ambient use this proof understands.
+  const references = configReferenceNodes(root);
+  const ambientProcess = references.filter(node => identifierName(node) === "process").every(node =>
+    node.parent()?.kind() === "member_expression" && node.parent()?.field("object")?.equals(node) &&
+    accessedProperty(node.parent()) === "env");
+  const ambientBoolean = references.filter(node => identifierName(node) === "Boolean").every(node => {
+    const args = node.parent();
+    const call = args?.parent();
+    const callee = call?.field("function");
+    return args?.kind() === "arguments" && named(args).length === 1 && call?.kind() === "call_expression" &&
+      callee?.kind() === "member_expression" && accessedProperty(callee) === "filter";
+  });
   let problem: SgNode | null = null;
   const fail = (node: SgNode) => { problem ??= node; return false; };
   const bind = (scope: Scope, name: SgNode | null) => {
@@ -490,9 +553,14 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     return named(node).every(decl => {
       const value = decl.field("value");
       const name = decl.field("name");
-      return decl.kind() === "variable_declarator" && !!value &&
+      const ok = decl.kind() === "variable_declarator" && !!value &&
         ((name && requireProof?.binding.equals(name)) || expression(value, scope)) &&
         bind(scope, name) || fail(decl);
+      if (ok && value && name) {
+        const kind = dataExpression(value, dataBindings, ambientProcess && !scope.has("process") ? environmentKey : null, ambientBoolean && !scope.has("Boolean"));
+        if (kind) dataBindings.set(name.text(), kind);
+      }
+      return ok;
     });
   };
   const jsonRead = (node: SgNode | null): boolean => {
@@ -524,6 +592,7 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
   };
   const expression = (node: SgNode, scope: Scope): boolean => {
     if (jsonRead(node)) return true;
+    if (dataExpression(node, dataBindings, ambientProcess && !scope.has("process") ? environmentKey : null, ambientBoolean && !scope.has("Boolean")) !== null) return true;
     switch (node.kind()) {
       case "ternary_expression": {
         const condition = node.field("condition");
@@ -536,6 +605,8 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
         const name = identifierName(node.field("function"));
         const args = node.field("arguments");
         const value = args && named(args).find(arg => arg.kind() !== "comment");
+        if (intl && (node.equals(intl.factoryCall) || node.equals(intl.wrapperCall)))
+          return !!name && scope.has(name) && !!value && expression(value, scope) || fail(node);
         return !!name && sentry.has(name) && scope.has(name) && sentryOptionsReadOnly(node) &&
           !!value && expression(value, scope) || fail(node);
       }
@@ -596,6 +667,7 @@ export function configProofProblem(root: SgNode, seen = new Set([fileOf(root)]),
     if (child.kind() === "function_declaration" && callable(child, scope) && bind(scope, child.field("name"))) continue;
     if (child.kind() === "import_statement") {
       if (requireProof?.imported.equals(child)) continue;
+      if (intl?.imported.equals(child) && bind(scope, intl.binding)) continue;
       const imports = named(child).find(node => node.kind() === "import_clause");
       if (sentry.size && imports && stringValue(child.field("source")) === "@sentry/nextjs" &&
           child.findAll({ rule: { kind: "import_specifier" } }).every(spec =>

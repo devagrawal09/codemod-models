@@ -152,3 +152,28 @@ the recognized `serve-static` adapter and the known compiled `send` bundle
 containing `mime@1.6.0` (ignoring only the ncc entry identifier). A version string
 is not proof. It executes neither the installed package nor application code.
 No output means unverified, not that Next and the target default to the same MIME.
+
+### next-intl and page extensions
+
+For `next.config.ts` in the app directory, the extension reader can prove the
+single string-argument `next-intl/plugin` factory and direct default-exported
+wrapper preserve the stable inner config's literal `pageExtensions` (or Next's
+defaults). It requires the direct, readable, fingerprinted npm 4.14.9 install;
+the separate next-intl model describes the fingerprint and limits. A package's
+own `next-intl` export and nonstandard loader placement are not used as this
+proof. A readable
+JSON tsconfig without `extends` or `baseUrl` is required; `paths` is accepted only
+when no key can match `next-intl/plugin`. Wrapper aliases, other overloads, config
+mutation, inherited configs, unknown resolution and unsupported syntax remain
+uncertain. Ordinary scalar array operations in a config can likewise be refused
+when the existing config stability proof cannot establish them. This fact does
+not migrate next-intl's runtime integration.
+
+The config-stability proof also accepts a bounded set of immutable string/array
+data expressions via the ECMAScript model: string-array spreads, `join` and
+`includes`, string template substitutions and ambient environment reads with
+string fallbacks. This checks that those statements do not change the config;
+it does not make computed `pageExtensions` a literal or admit arbitrary calls.
+It also handles a string list split by a literal separator, trimmed by a unary
+callback and filtered by the unshadowed `Boolean`, conditional string-list
+spreads, optional-string templates, and immutable JSON-like record-array spreads.

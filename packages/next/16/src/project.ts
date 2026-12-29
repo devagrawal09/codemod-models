@@ -1,7 +1,7 @@
 import { dependencies, semver } from "codemod/deps";
 import { files } from "codemod/files";
 import { CONFIG_NAMES, UNSUPPORTED_CONFIG_NAMES } from "./config-names.ts";
-import { readConfig, configMembers, configOptionOf, configProofProblem, configRequire, configScopeProblem, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
+import { readConfig, configMembers, configOptionOf, configProofProblem, configRequire, configScopeProblem, configPluginProof, opaqueConfigSyntax, spreadKeys, wrapperPageExtensions } from "./config.ts";
 import { unknownFact, type UnknownFact } from "./facts.ts";
 import { parseFile, propertyName } from "./syntax.ts";
 import {
@@ -70,7 +70,7 @@ export function findNextConfig(dir: string): string | null {
 /** Re-read the current next.config, without depending on the cached app inventory. */
 export function readPageExtensions(dir: string) {
   const configFile = findNextConfig(dir);
-  return { configFile, ...(configFile ? pageExtensionsIn(configFile) :
+  return { configFile, ...(configFile ? pageExtensionsIn(configFile, dir) :
     { pageExtensions: [...DEFAULT_PAGE_EXTENSIONS], pageExtensionsUnknown: null, pageExtensionsAssumed: null }) };
 }
 
@@ -85,7 +85,7 @@ function parentDir(path: string): string | null {
 }
 
 /** A literal `pageExtensions` array on the actual config object, not strings elsewhere in the file. */
-function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown" | "pageExtensionsAssumed"> {
+function pageExtensionsIn(file: string, appDir: string): Pick<NextApp, "pageExtensions" | "pageExtensionsUnknown" | "pageExtensionsAssumed"> {
   let assumed: UnknownFact | null = null;
   let wrapperUnknown: UnknownFact | null = null;
   const result = (flag: UnknownFact | null, extensions = [...DEFAULT_PAGE_EXTENSIONS]) =>
@@ -104,9 +104,11 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
       : "cannot prove pageExtensions: the config contains an escaped name or unreadable syntax");
   // A plugin the config is wrapped in runs last: one whose code can set pageExtensions decides them.
   const line = config.node.range().start.line + 1;
+  const configDir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".";
+  const intl = configDir === appDir ? configPluginProof(root, configDir, config) : null;
   let allReadOnly = config.wrappers.length > 0;
   for (const wrapper of config.wrappers) {
-    const found = wrapperPageExtensions(root, file, wrapper);
+    const found = intl && !intl.maySet.has("pageExtensions") ? { sets: false as const, readOnly: true } : wrapperPageExtensions(root, file, wrapper);
     if (found.sets) {
       wrapperUnknown ??= unknownFact(file, line, found.why);
       break;
@@ -126,7 +128,7 @@ function pageExtensionsIn(file: string): Pick<NextApp, "pageExtensions" | "pageE
     return result(wrapperUnknown ?? unknownFact(file, option.node.range().start.line + 1, "cannot determine pageExtensions statically; expected a non-empty array of strings"));
   }
   if ((!config.wrappers.length || allReadOnly) && !wrapperUnknown) {
-    const unproved = configProofProblem(root, undefined, requireProof, allReadOnly);
+    const unproved = configProofProblem(root, undefined, requireProof, allReadOnly, intl);
     if (unproved) wrapperUnknown = unknownFact(file, unproved.range().start.line + 1,
       "cannot prove pageExtensions: an unproved statement, expression or config reference may change them");
   }

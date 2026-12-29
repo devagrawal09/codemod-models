@@ -22,7 +22,9 @@
   ],
   "dependencies": {
     "@codemod-models/docker-1": "^0.1.0",
-    "@codemod-models/security-facts-1": "^0.1.0"
+    "@codemod-models/security-facts-1": "^0.1.0",
+    "@codemod-models/next-intl-4": "*",
+    "@codemod-models/ecmascript-2025": "*"
   },
   "devDependencies": {
     "minimatch": "^11.0.13"

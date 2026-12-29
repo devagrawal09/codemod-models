@@ -25,7 +25,7 @@ Each entry gives what the model needed, the workaround it uses, and what jssg wo
 - **A rule that names a kind the grammar lacks throws `` `rule` is not configured correctly ``, naming neither the rule nor the kind.** This happens for JSX kinds in a `typescript` file.
   - Workaround: skip JSX queries for `.ts` files (`findNavigations`).
   - jssg needs: the error names the kind, and an `any:` with an unknown kind skips that branch.
-- **There is no step-scoped cache that callbacks share.** Each `forEachFile` callback is its own isolate, so `appOf()` and `layoutsOf()` re-read package.json, the lockfile and the route list per file.
+- **There is no step-scoped cache that callbacks share.** Each `forEachFile` callback is its own isolate, so `appOf()` and `layoutsOf()` re-read package.json, the lockfile and the route list per file. The inventory takes about 50s on a 900-file app (debug build).
   - Workaround: a per-isolate cache. A codemod can also compute routes in one step and pass them as JSON.
   - jssg needs: a read-only value a step computes once and every callback sees, or `lookup()`-style results for non-node data.
 
@@ -56,3 +56,10 @@ These are places where the model would declare "argument N is called with value 
 - **`unstable_cache(fn, keys)`:** the returned function calls `fn` with the same arguments.
 - **`dynamic(() => import("./x"))` (`next/dynamic`):** the loader is called with no arguments, and the module's default export is rendered as a component, so `./x`'s default export is reachable.
 - **Pages router `getServerSideProps` / `getStaticProps`:** argument 0 is the context (`params`, `query`, `req`, `res`). Their returned `props` become the page component's argument 0, again a rule between two entry points of one file.
+
+## Config data versus literal values
+
+A known array of strings is not a known set of extensions. Even an immutable
+`const suffixes = ['entry.tsx']; export default { pageExtensions: [...suffixes, 'entry.ts'] }`
+remains unproved. Compare the literal and mutated variants in the migration's
+`tests/conventions.test.ts` before adding a value proof for this case.

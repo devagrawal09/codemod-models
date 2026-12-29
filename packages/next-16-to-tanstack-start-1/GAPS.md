@@ -62,4 +62,4 @@ pre-write boundary; it does not claim multi-document support.
 
 ## Canonical slash ordering
 
-Next.js can return a 308 slash redirect before running middleware. In the migrated app the slash redirect may instead be a 307 with middleware headers. The next hop can still run middleware and reach the same final page.
+Next.js can return a 308 slash redirect before running middleware. In the migrated app the slash redirect may instead be a 307 with middleware headers. The next hop can still run middleware and reach the same final page. See [the slash-order fixture](tests/fixtures/default-slash-order) for the two-hop case.
