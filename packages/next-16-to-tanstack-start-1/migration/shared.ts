@@ -208,6 +208,7 @@ export function parseJsonc(text: string): any {
 }
 
 export interface AppCodeFacts {
+  proxyFile: string | null;
   styleSources?: readonly string[];
   /** The app's own modules: the Next.js model's `getSourceFiles()`. */
   sources: readonly string[];

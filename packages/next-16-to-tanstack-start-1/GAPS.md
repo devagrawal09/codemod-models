@@ -118,11 +118,27 @@ pre-write boundary; it does not claim multi-document support.
 
 ### Request-time rendering
 
-`connection()` resolves during a live migrated route handler only. A page may
-use it to defer prerendering in Next, but will throw in Start. The migration
-flags those calls and unclassified uses; see `tests/connection-scope.test.ts`.
-Test suspending prerenders, cache failures and streaming page responses against
-Next before expanding the supported context.
+`connection()` checks Start's current server request, not Next's render phase.
+On Next 16.2.0 and Start 1.170.0 a server page, layout, server action, ordinary proxy,
+route handler and a handler's `after` callback resolve. A browser call and a
+call outside a request throw. A bare continuation released after the response
+also resolves on both. Two deliberate differences: Next rejects `connection()`
+in a page or layout's `after` callback and in a delayed sibling continuation once the
+route's `after` phase has begun. Start still has the request in those tasks,
+so it resolves. Start does not implement Next's prerender, static generation,
+cache restrictions, or response lifetime. Calls outside direct route handlers
+remain flagged for review; the warning does not mean they all fail.
+
+A proxy matched on a **public file** runs before Start's server entry in Nitro.
+Unlike Next, `connection()`, `headers()` and `cookies()` throw there. Read the
+passed request instead. The workflow warns on direct request API imports with
+potentially matching public files; it does not follow arbitrary helper imports.
+Wrapping this path with `createServerEntry` changed a thrown proxy error from an
+empty 500 to a JSON response. Preserve error behavior before changing that path.
+
+Run `CHROME=/path/to/chromium node tests/tools/connection-parity.mjs` for
+production HTTP, overlapping requests and direct and same-document navigation.
+`tests/stand-ins.test.ts` checks Start request identity and no-request rejection.
 
 ### next-intl convention limits
 

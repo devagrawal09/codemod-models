@@ -345,11 +345,45 @@ export function appCode(
         flagged.push({
           file: path,
           line: use.node.range().start.line + 1,
-          why: "next/server connection() only resolves in a live route handler. Rendering, module loading and after callbacks are not supported; review unclassified calls and move request-dependent work into the handler. Start does not reproduce Next's prerender or cache behavior.",
+          why: "next/server connection() checks for a Start server request. Outside direct route handlers, review when this runs: browser calls and calls without a request throw. Start does not reproduce Next's prerender, cache or after() phase checks.",
         });
       }
     }
     const specifiers = specifierStrings(root);
+    if (inventory.proxyFile && path === inApp(app, inventory.proxyFile)) {
+      // Nitro serves covered public files before the normal Start entry. Do
+      // not guess at regex or conditional matchers; only exclude plain misses.
+      const api = specifiers.find(literal => {
+        const name = stringValue(literal)?.replace(/\.js$/, "");
+        const statement = literal.parent();
+        if (statement?.children().some(child => child.kind() === "type")) return false;
+        const names = name === "next/headers" ? ["headers", "cookies"] : name === "next/server" ? ["connection"] : [];
+        if (!names.length) return false;
+        const imports = statement?.findAll({ rule: { kind: "import_specifier" } });
+        if (imports?.length) return imports.some(spec => !spec.children().some(child => child.kind() === "type") &&
+          names.includes(spec.field("name")?.text() ?? ""));
+        return names.some(api => new RegExp(`\\b${api}\\b`).test(text));
+      });
+      if (api) {
+        const prefix = inApp(app, "public/");
+        const assets = files.list(`${prefix}**/*`);
+        const matcher = next().middlewareOf(path)?.matcher;
+        // Only a disjoint first segment is enough to dismiss a literal matcher:
+        // /guide can name guide/index.html, and a file can be precompressed.
+        const possible = !matcher || matcher.some(pattern => {
+          if (!/^\/[\w.-]+(?:\/[\w.-]+)*$/.test(pattern)) return true;
+          const first = pattern.split("/")[1]!.toLowerCase();
+          return assets.some(file => {
+            const segment = file.slice(prefix.length).split("/")[0]!.toLowerCase();
+            return segment === first || segment.replace(/\.(?:br|gz|zst)$/, "") === first;
+          });
+        });
+        if (assets.length && possible) flagged.push({
+          file: path, line: api.range().start.line + 1,
+          why: "On matched public files the proxy runs before Start's request scope. connection(), headers() and cookies() throw there. Read the proxy request directly or exclude public assets from the matcher.",
+        });
+      }
+    }
     if (movedConfig && path !== movedConfig.from) {
       for (const literal of specifiers) {
         const kind = movedConfigImport(literal, path, movedConfig);

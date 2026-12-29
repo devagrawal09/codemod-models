@@ -1,7 +1,7 @@
 // What the migration writes, checked by the tools that will read it: strict tsc and Node itself,
 // not the text of the output.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -40,6 +40,12 @@ function written(changes: Record<string, string | null>): string {
 
 /** Strict tsc on one file of `dir` (and what it imports); its diagnostics, or "". */
 function typecheck(dir: string, ...files: string[]): string {
+  // app.config's request types reach next/server, which uses Start's request API.
+  if (files.includes("app.config.ts")) {
+    const scope = join(dir, "node_modules/@tanstack");
+    mkdirSync(scope, { recursive: true });
+    symlinkSync(dirname(require.resolve("@tanstack/react-start/package.json")), join(scope, "react-start"), "junction");
+  }
   try {
     execFileSync(process.execPath, [TSC, "--noEmit", "--strict", "--skipLibCheck", "--target", "es2022", "--module", "esnext", "--moduleResolution", "bundler", "--jsx", "preserve", "--lib", "es2023,dom,dom.iterable", "--types", "node", "--typeRoots", NODE_TYPES, ...files.map(file => join(dir, file))], { cwd: dir, encoding: "utf8" });
     return "";

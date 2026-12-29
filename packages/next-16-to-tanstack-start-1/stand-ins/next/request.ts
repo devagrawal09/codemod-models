@@ -754,21 +754,6 @@ export async function runNextPipeline(
   staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean },
   entry?: Request,
 ): Promise<Response> {
-  const scope = { request: { live: true } };
-  try {
-    return await connectionContext.run(scope, () => runNextPipelineInContext(request, pipeline, handle, staticRewrite, entry));
-  } finally {
-    scope.request.live = false;
-  }
-}
-
-async function runNextPipelineInContext(
-  request: Request,
-  pipeline: Pipeline,
-  handle: (request: Request) => Promise<Response> | Response,
-  staticRewrite?: { ancestors: readonly string[]; proxySetCookies: boolean },
-  entry?: Request,
-): Promise<Response> {
   const { config, proxy } = pipeline;
   // This run decides next.config's headers() for the answer (otherAnswersWithRuleHeaders adds them to no answer of its).
   claimRuleHeaders();
@@ -1022,7 +1007,6 @@ export type Pipeline = {
 // may run in another bundle of the server than src/server.ts.
 const shared = globalThis as typeof globalThis & {
   __nextToStartPipeline?: Pipeline;
-  __nextToStartConnectionContext?: AsyncLocalStorage<{ request: { live: boolean }; handler?: { active: boolean } } | undefined>;
   __nextToStartPageHeaders?: AsyncLocalStorage<Headers>;
   __nextToStartPublicAssets?: {
     has(pathname: string): boolean;
@@ -1043,7 +1027,6 @@ const shared = globalThis as typeof globalThis & {
   __nextToStartRuleHeaderClaims?: AsyncLocalStorage<{ claimed: boolean }>;
 };
 const pageHeaders = (shared.__nextToStartPageHeaders ??= new AsyncLocalStorage<Headers>());
-const connectionContext = (shared.__nextToStartConnectionContext ??= new AsyncLocalStorage<{ request: { live: boolean }; handler?: { active: boolean } } | undefined>());
 const ruleHeaderClaims = (shared.__nextToStartRuleHeaderClaims ??= new AsyncLocalStorage<{ claimed: boolean }>());
 
 /**

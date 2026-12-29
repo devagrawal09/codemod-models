@@ -1,6 +1,9 @@
 // next/server for route handlers and the request boundary, on web Request and Response.
 // Written by the Next.js to TanStack Start codemod.
 
+import { createServerOnlyFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
+
 export interface RequestCookie {
   name: string;
   value: string;
@@ -24,35 +27,14 @@ interface MiddlewareResponseInit extends ResponseInit {
   request?: { headers?: Headers };
 }
 
-type ConnectionScope = { request: { live: boolean }; handler?: { active: boolean } };
-type ConnectionContext = {
-  getStore(): ConnectionScope | undefined;
-  run<T>(scope: ConnectionScope | undefined, callback: () => T): T;
-};
-const connectionContext = () =>
-  (globalThis as { __nextToStartConnectionContext?: ConnectionContext }).__nextToStartConnectionContext;
-
-/** Migrated route handlers run per request; there is no prerender to postpone. */
-export async function connection(): Promise<void> {
-  const scope = connectionContext()?.getStore();
-  if (!scope?.request.live || !scope.handler?.active) throw new Error("connection() must be called in a request context");
-}
+/** A route handler runs once per request in TanStack Start, so there's nothing to wait for. */
+export const connection = createServerOnlyFn(async (): Promise<void> => {
+  getRequest(); // Throws when there's no Start request.
+});
 
 /** A Next route handler must return a Response unless it throws a control-flow signal. */
 export async function appRouteResponse(run: () => unknown): Promise<Response> {
-  const context = connectionContext();
-  const scope = context?.getStore();
-  const handler = { active: true };
-  const invoke = async () => {
-    try {
-      return await run();
-    } finally {
-      handler.active = false;
-    }
-  };
-  const value = context && scope?.request.live && (!scope.handler || scope.handler.active)
-    ? await context.run({ request: scope.request, handler }, invoke)
-    : await invoke();
+  const value = await run();
   if (!(value instanceof Response))
     throw new TypeError("A route handler must return a Response");
   return value;
@@ -320,10 +302,7 @@ export function rewriteOf(response: Response): string | null {
  * runs it is in the set exit-on-signal.ts waits on, so a shutdown lets it finish, as next start does.
  */
 export function after(task: Promise<unknown> | (() => unknown)): void {
-  const context = connectionContext();
-  const run = typeof task === "function"
-    ? context ? context.run(undefined, () => Promise.resolve().then(task)) : Promise.resolve().then(task)
-    : task;
+  const run = typeof task === "function" ? Promise.resolve().then(task) : task;
   const pending = Promise.resolve(run).catch((error: unknown) => console.error("after() task failed", error));
   const store = globalThis as typeof globalThis & { __nextToStartAfterWork?: Set<Promise<unknown>> };
   const work = (store.__nextToStartAfterWork ??= new Set());

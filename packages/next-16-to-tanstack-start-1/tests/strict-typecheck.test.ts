@@ -1,7 +1,7 @@
 // Every stand-in, and the vite.config.ts, app.config.ts, src/server.ts and src/router.tsx the migration
 // writes, typecheck under two sets of strict compiler flags, including noUncheckedIndexedAccess.
 // Types come from what this repository installs (vite, srvx, rolldown, Node). The
-// packages it doesn't install (TanStack, React, nitro...) are stubbed: each name a module imports is an
+// packages it doesn't install (TanStack Query, nitro...) are stubbed: each name a module imports is an
 // untyped value and type, except the type guards our code narrows with (isRedirect, isNotFound,
 // isValidElement), which keep their real signatures. tests/tools/stand-in-runtime.mjs runs the same check
 // with every package installed.
@@ -23,15 +23,14 @@ const require = createRequire(import.meta.url);
 
 /**
  * Diagnostics only a stub causes, which real types wouldn't: an untyped function called with type arguments
- * (TS2347), callback parameters that get no type from it (TS7006, TS7031), the route tree that only the
- * router generator writes (TS2307, for ./routeTree.gen alone), and three types built from stubbed ones, each
+ * (TS2347), callback parameters that get no type from it (TS7006, TS7031),
+ * and three types built from stubbed ones, each
  * by file: the browser's action Callback (from React's Flight client), Form's submit event (from React's
  * FormHTMLAttributes) and ImageProps (from React's ImgHTMLAttributes, which then has an index signature).
  * The same files typecheck with no exception in tests/tools/stand-in-runtime.mjs.
  */
 const STUB_ONLY = (line: string) =>
   /error TS(2347|7006|7031):/.test(line) ||
-  /error TS2307: Cannot find module '\.\/routeTree\.gen'/.test(line) ||
   /^src\/start\/action-references\.browser\.ts\(\d+,\d+\): error TS2349:/.test(line) ||
   /^src\/start\/next\/form\.tsx\(\d+,\d+\): error TS18046: 'event'/.test(line) ||
   /^src\/start\/next\/image-component\.tsx\(\d+,\d+\): error TS4111: Property 'onLoad'/.test(line);
@@ -129,7 +128,9 @@ function stubModules(files: string[], read: (path: string) => string, startCore?
     "declare namespace JSX {\n  interface IntrinsicElements { [name: string]: any }\n  interface Element {}\n  interface ElementChildrenAttribute { children: {} }\n}",
   ];
   for (const [specifier, entry] of [...modules].sort(([a], [b]) => a.localeCompare(b))) {
-    if (specifier.startsWith(".") || specifier.startsWith("node:") || resolvesHere(specifier)) continue;
+    // The two adapter probes must each use their selected core, not the installed default.
+    if (specifier.startsWith(".") || specifier.startsWith("node:") ||
+        (resolvesHere(specifier) && !(startCore && specifier === "@tanstack/react-start"))) continue;
     if (entry.open) {
       out.push(`declare module ${JSON.stringify(specifier)};`);
       continue;
@@ -162,7 +163,11 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
   process.once("SIGTERM", onSignal);
   try {
     symlinkSync(join(pkg, "..", "..", "node_modules"), join(dir, "node_modules"), "dir");
-    const written: Record<string, string> = {};
+    // The real router infers useLocation from its registered tree. There is no
+    // generator in this fast check; supply a typed root rather than an unresolved import.
+    const written: Record<string, string> = {
+      "src/routeTree.gen.ts": `import { createRootRoute } from "@tanstack/react-router";\nexport const routeTree = createRootRoute();\n`,
+    };
     for (const [path, text] of Object.entries({ ...FIXTURE, ...out })) if (typeof text === "string") written[path] = text;
     // Every stand-in the workflow can write, not only the ones this fixture uses; the ones it wrote as written
     // (formatted: prettier at 80 columns once moved an import's specifier off the line its @ts-ignore covers).
@@ -175,7 +180,7 @@ test("every stand-in and the generated vite.config.ts, app.config.ts, src/server
     assert.ok(written["vite.config.ts"]?.includes("staticProxyDev"), "and the public-file guard");
     const checked = [
       ...filesUnder(join(dir, "src/start"), /\.tsx?$/),
-      ...["vite.config.ts", "app.config.ts", "src/server.ts", "src/router.tsx", "app/actions.ts"].map((path) => join(dir, path)),
+      ...["vite.config.ts", "app.config.ts", "src/server.ts", "src/router.tsx", "src/routeTree.gen.ts", "app/actions.ts"].map((path) => join(dir, path)),
     ];
     // A positive control: a file with a type error the check must report, in every flag set. Without it, a check
     // that matched none of tsc's errors to our files (as a symlinked temp path once made it) would pass on anything.

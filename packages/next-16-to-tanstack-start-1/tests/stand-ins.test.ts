@@ -25,33 +25,48 @@ const { basePathSlashLocation, compileSource, runNextPipeline, proxyCoversPath, 
 const { devPublicPath, hiddenPublicPath, hiddenPublicFile, hiddenPublicFileResponse } = await import("../stand-ins/static-proxy-path.ts");
 const { nextParams } = await import("../stand-ins/next/route-params.ts");
 
-test("connection is limited to live route handlers, not loading, after callbacks or detached work", async () => {
-  await assert.rejects(connection(), /request context/);
-  const responses = await Promise.all(["one", "two"].map((marker) =>
-    runNextPipeline(new Request(`https://example.com/?marker=${marker}`), { config: {} }, async (request) => {
-      // Module loading and other pipeline work precedes the handler.
-      await assert.rejects(connection(), /request context/);
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
-      let detached!: Promise<void>;
-      const response = await appRouteResponse(async () => {
+test("connection uses Start's request across rendering, after callbacks and detached work", async () => {
+  const { createServerEntry, getRequest } = await import("@tanstack/react-start/server");
+  await assert.rejects(connection(), /No StartEvent/);
+  // The pipeline itself must not create a request context when run outside Start.
+  await runNextPipeline(new Request("https://example.com/"), { config: {} }, async () => {
+    await assert.rejects(connection(), /No StartEvent/);
+    return new Response();
+  });
+  const detached: Promise<void>[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let both!: () => void;
+  const overlap = new Promise<void>(resolve => { both = resolve; });
+  let arrived = 0;
+  const entry = createServerEntry({
+    async fetch(request) {
+      await connection(); // Rendering and the proxy run in the same Start entry.
+      return runNextPipeline(request, { config: {} }, () => appRouteResponse(async () => {
         await connection();
-        let afterDone!: (rejected: boolean) => void;
-        const finished = new Promise<boolean>((resolve) => { afterDone = resolve; });
+        let finish!: (value: Request) => void;
+        let fail!: (error: unknown) => void;
+        const observed = new Promise<Request>((resolve, reject) => { finish = resolve; fail = reject; });
         after(async () => {
-          try { await connection(); afterDone(false); }
-          catch { afterDone(true); }
+          if (++arrived === 2) both();
+          await overlap;
+          try { await connection(); finish(getRequest()); }
+          catch (error) { fail(error); }
         });
-        assert.equal(await finished, true); // The handler is still live when after() runs.
-        detached = gate.then(() => assert.rejects(connection(), /request context/));
+        assert.equal(await observed, request);
+        detached.push(gate.then(async () => {
+          await connection();
+          assert.equal(getRequest(), request);
+        }));
         return Response.json({ marker: new URL(request.url).searchParams.get("marker") });
-      });
-      release();
-      await detached;
-      return response;
-    })));
-  assert.deepEqual(await Promise.all(responses.map((response) => response.json())), [{ marker: "one" }, { marker: "two" }]);
-  await assert.rejects(connection(), /request context/);
+      }));
+    },
+  });
+  const responses = await Promise.all(["one", "two"].map(marker => entry.fetch(new Request(`https://example.com/?marker=${marker}`))));
+  assert.deepEqual(await Promise.all(responses.map(response => response.json())), [{ marker: "one" }, { marker: "two" }]);
+  release();
+  await Promise.all(detached);
+  await assert.rejects(connection(), /No StartEvent/);
 });
 
 test("NextRequest retains the removed page and ua getters as runtime errors", () => {
