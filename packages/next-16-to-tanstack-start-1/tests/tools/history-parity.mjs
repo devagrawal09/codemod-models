@@ -161,13 +161,13 @@ function expectNextRows(rows) {
         forward: shallow,
         reload: { ...view(url, tree, params, "kept"), fetched: true },
       }, key);
-      // Start already knows a route is unmatched from its route tree. Unlike Next, an explicit client
-      // navigation to that URL can render the same 404 without a request.
-      const fetched = name !== "missing" || side === "next";
+      // An explicit push to an unmatched URL must ask the server about public files,
+      // redirects and proxy rules before showing the missing page.
       assert.deepEqual(rows[`${key}/ready`], name === "hashOnly"
         ? { ...view(start, tree, params, null), fetched: false, newRender: false }
-        : { ...view(url, tree, params, null), fetched, newRender: true }, `${key}/push`);
-      assert.deepEqual(rows[`${key}/refresh`], { ...view(url, tree, params, null), fetched, newRender: true }, `${key}/refresh`);
+        : { ...view(url, tree, params, null), fetched: true, newRender: true }, `${key}/push`);
+      // Refresh must recheck files, redirects and proxies even for a previous 404.
+      assert.deepEqual(rows[`${key}/refresh`], { ...view(url, tree, params, null), fetched: true, newRender: true }, `${key}/refresh`);
       assert.deepEqual(rows[`${key}/link`], { ...view("/other", "other", {}, null), fetched: true, newRender: true }, `${key}/link`);
     }
   }
@@ -561,15 +561,46 @@ try {
           mounted.responses.length = 0;
           const logStart = serverLog.length;
           const before = await mounted.page.evaluate(() => document.getElementById("tree")?.getAttribute("data-render"));
+          // Revalidating an address with no page replaces the document, including
+          // the element used to record the return value. Check the actual reply.
+          const replies = [];
+          const navigation = [];
+          if (name === "unmatched") {
+            await mounted.page.evaluate(() => { window.fixtureBeforeRevalidation = true; });
+            mounted.page.on("response", response => {
+              const request = response.request();
+              if (request.method() === "POST") {
+                navigation.push(["POST", response.status()]);
+                replies.push(response.text().catch(error => error));
+              }
+              if (request.resourceType() === "document")
+                navigation.push([request.method(), response.status(), response.url()]);
+            });
+          }
           if (operation === "invalidate") await mounted.page.evaluate(() => window.fixtureInvalidate());
           else {
             await mounted.page.locator(operation === "action" ? "#action" : "#invalidate").click();
             // A redirect can replace the document before the caller gets its return value.
-            await mounted.page.waitForFunction(() => document.documentElement.dataset.actionResult ||
+            if (name === "unmatched") await mounted.page.waitForFunction(() =>
+              !window.fixtureBeforeRevalidation && document.getElementById("tree")?.textContent === "missing", null, { timeout: 10_000 });
+            else await mounted.page.waitForFunction(() => document.documentElement.dataset.actionResult ||
               document.getElementById("tree")?.textContent === "login", null, { timeout: 10_000 }).catch(() => {});
           }
           await wait(mounted.page);
           await assertUnprotected(mounted.page);
+          if (name === "unmatched") {
+            assert.deepEqual(serverLog.slice(logStart).match(/FIXTURE_ACTION:\S+/g), ["FIXTURE_ACTION:a"], "one action invocation");
+            assert.deepEqual(navigation, [["POST", onNext ? 404 : 200], ["GET", 404, origin + path]]);
+            assert.equal(replies.length, 1);
+            const reply = await replies[0];
+            assert.equal(typeof reply, "string", "missing action response");
+            if (onNext) assert.match(reply, /^1:"ok:a"$/m);
+            else {
+              const result = JSON.parse(reply).p;
+              const fields = result.v[result.k.indexOf("result")].p;
+              assert.equal(fields.v[fields.k.indexOf("value")].s, "ok:a");
+            }
+          }
           recordRow(`mounted/${name}/${operation}`, {
             ...await snapshot(mounted.page),
             action: await mounted.page.evaluate(() => document.documentElement.dataset.actionResult ?? null),
@@ -758,7 +789,7 @@ try {
             const row = rows[`mounted/${name}/revalidate`];
             assert.equal(row.rpc[0]?.page, start);
             assert.equal(row.actionRan, true);
-            assert.equal(row.action, "ok:a");
+            assert.equal(row.action, name === "unmatched" ? null : "ok:a");
             assert.equal(row.url, url);
             assert.equal(row.tree, tree);
           }

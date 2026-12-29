@@ -64,8 +64,15 @@ export function serverAction<Action extends (...args: never[]) => unknown>(
       if (body && error instanceof Error && error.message.startsWith("No Start context found")) return (await body(...args)) as Awaited<ReturnType<Action>>;
       // Next.js follows a redirect() from an action; a server function call outside a loader doesn't.
       if (isRedirect(error) && typeof window !== "undefined") {
-        const options = error.options as { href?: string; to?: string };
-        window.location.assign(options.href ?? options.to ?? "/");
+        const options = error.options as { href?: string; publicHref?: string; to?: string; reloadDocument?: boolean };
+        const href = options.href ?? options.to ?? "/";
+        // Reload even a preloaded page: the action or proxy may have changed authentication.
+        // Explicit document redirects from page checks already name the full public URL.
+        if (actionRouter && !options.reloadDocument && href.startsWith("/") && !href.startsWith("//")) {
+          const mount = actionRouter.basepath.replace(/^\/+|\/+$/g, "");
+          const publicHref = options.publicHref ?? (mount ? `/${mount}${href}` : href);
+          await actionRouter.navigate({ href: publicHref, reloadDocument: true });
+        } else window.location.assign(href);
         return new Promise<never>(() => undefined);
       }
       throw error;

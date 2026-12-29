@@ -1,5 +1,6 @@
 import { ErrorComponent, isNotFound, isRedirect, useRouter, type AnyRedirect, type AnyRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { restoreFlightControl } from "./flight-control";
 
 const redirectLimit = 20;
 interface RedirectChain {
@@ -37,7 +38,9 @@ const redirectLoopError = new Error("Too many redirects during render");
 
 /** Router handles redirects from loaders, but not redirects thrown during React render. */
 export function NavigationError({ error, fallback }: { error: unknown; fallback?: ReactNode }) {
-  if (isRedirect(error)) return <RenderRedirect error={error} fallback={fallback} />;
+  // A server-function Flight stream carries a layout redirect as a digest, not a thrown Response.
+  const control = useMemo(() => restoreFlightControl(error), [error]);
+  if (isRedirect(control)) return <RenderRedirect error={control} fallback={fallback} />;
   // The Match boundary rethrows this to its enclosing not-found boundary.
   if (isNotFound(error)) return null;
   return fallback ?? <ErrorComponent error={error} />;

@@ -492,7 +492,7 @@ export const Menu = () => <Item href="/login" />;
 });
 
 test("a caller in another file at the same byte offset as the component's declaration still counts", async () => {
-  // the declaration was told apart from its uses by offset alone.
+  // The declaration was told apart from its uses by offset alone.
   const menu = `import { Item } from "./item";\nexport const Menu = ({ docs }: { docs: string }) => <Item href={docs} />;\n`;
   const useAt = menu.indexOf("<Item") + 1;
   const tail = `import Link from "next/link";\n\nexport function Item({ href }: { href: string }) {\n  return <Link href={href}>Go</Link>;\n}\n`;
@@ -574,4 +574,29 @@ test("the next/link stand-in isn't written when every link went native and nothi
   assert.ok(out["src/start/next/navigation.ts"] === undefined);
   assert.ok(!/next\/link/.test(out["vite.config.ts"]!));
   assert.ok(!JSON.stringify(JSON.parse(out["tsconfig.json"] ?? "{}")).includes("next/link"));
+});
+
+test("native refresh preserves the void expression result and leaves unrelated promises alone", async () => {
+  const out = await migrate({
+    "components/reload.tsx": `"use client";
+import { useRouter } from "next/navigation";
+export function useReload(other: { refresh(): Promise<number> }) {
+  const router = useRouter();
+  return async (ready: boolean) => {
+    const value: void = ready ? router.refresh() : undefined;
+    await other.refresh();
+    return value;
+  };
+}`,
+  });
+  const code = out["components/reload.tsx"]!;
+  assert.ok(code.includes("await other.refresh();"));
+  const expression = code.match(/const value: void = (.+);/)![1]!;
+  let calls = 0;
+  const run = Function("ready", "router", "refreshVisiblePage", `return ${expression}`);
+  const refresh = () => { calls++; return Promise.resolve(); };
+  assert.equal(run(false, {}, refresh), undefined);
+  assert.equal(calls, 0);
+  assert.equal(run(true, {}, refresh), undefined);
+  assert.equal(calls, 1);
 });

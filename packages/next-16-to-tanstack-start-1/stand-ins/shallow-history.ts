@@ -2,7 +2,7 @@ import { createBrowserHistory, type AnyRouter, type HistoryLocation, type Router
 
 const marker = "__nextToStartShallow";
 const appState = "__nextToStartAppHistoryState";
-type ShallowEntry = { document: string; anchor: string };
+type ShallowEntry = { document: string; anchor: string; navigationId: string };
 type State = HistoryLocation["state"] & { [marker]?: ShallowEntry; [appState]?: unknown };
 const installed = Symbol.for("next-to-start.shallow-history");
 type BrowserWindow = Window & { [installed]?: ReturnType<typeof install> };
@@ -14,10 +14,48 @@ export function shallowPageAnchor(router: AnyRouter | undefined): string | undef
   return typeof window === "undefined" ? undefined : (window as BrowserWindow)[installed]?.anchor(router);
 }
 
+type Refresh = { location: AnyRouter["latestLocation"]; again: boolean; restarts: number; done: Promise<void>; successor?: Refresh };
+const refreshing = new WeakMap<AnyRouter, Refresh>();
+// Shallow writes can share a scroll key with the rendered page without owning its load.
+const refreshId = (state: State) => state[marker] ? `shallow:${state[marker].navigationId}` : state.__TSR_key;
+
 /** Next's refresh loads the visible URL; TanStack's invalidate reloads the mounted tree. */
-export function refreshVisiblePage(router: AnyRouter) {
+export function refreshVisiblePage(router: AnyRouter): Promise<void> {
+  // Invalidation alone leaves stale data readable during revalidation. Retire cached and
+  // running preloads now, then the old page if a simultaneous push moved it into the cache.
+  router.clearCache();
+  const location = router.latestLocation;
+  const current = refreshing.get(router);
+  const sameEntry = (entry: typeof location) => entry === router.latestLocation ||
+    (entry.publicHref === router.latestLocation.publicHref && refreshId(entry.state) === refreshId(router.latestLocation.state));
+  const previous = current && sameEntry(current.location) ? current : undefined;
+  const resolved = router.state?.resolvedLocation;
+  // A first load can still contain an old signed-in response. Supersede it, but cap the
+  // restarts per navigation so frequent refreshes cannot keep a slow destination off screen.
+  const entering = resolved && !sameEntry(resolved);
+  if (previous && (!entering || previous.restarts >= 3)) {
+    // Keep showing this page until its load finishes. A later cookie change must get a fresh
+    // load too, but restarting on every tick would starve a slow page indefinitely.
+    previous.again = true;
+    return previous.done;
+  }
   const browser = typeof window === "undefined" ? undefined : (window as BrowserWindow)[installed];
-  return browser?.anchor(router) ? browser.refresh(router) : router.invalidate();
+  const job: Refresh = { location, again: false, restarts: (previous?.restarts ?? 0) + 1, done: Promise.resolve() };
+  if (previous) previous.successor = job;
+  refreshing.set(router, job);
+  job.done = (async () => {
+    try {
+      do {
+        job.again = false;
+        await (browser?.anchor(router) ? browser.refresh(router) : router.invalidate({ sync: true }));
+        router.clearCache();
+      } while (job.again && refreshing.get(router) === job && sameEntry(location));
+      if (job.successor) await job.successor.done;
+    } finally {
+      if (refreshing.get(router) === job) refreshing.delete(router);
+    }
+  })();
+  return job.done;
 }
 
 /**
@@ -43,13 +81,28 @@ function install(win: BrowserWindow) {
   const readPopState = popStateDescriptor?.get;
   if (!readPopState) throw new Error("Cannot read the browser's native popstate state");
   const appValue = (state: State | null): unknown => state && Object.hasOwn(state, appState) ? state[appState] : state;
+  // A late observer may wrap the public methods after hydration. Route writes
+  // through it once; its call to the previous method finishes the native write.
+  // Shallow writes already passed through observers with the app's own state.
+  let nativeCall = false;
+  let forwarding: { push: boolean; delegated: boolean } | undefined;
+  const write = (method: "pushState" | "replaceState", original: History["pushState"]): History["pushState"] =>
+    (data: unknown, unused: string, url?: string | URL | null) => {
+      if (nativeCall) return original.call(browser, data, unused, url);
+      forwarding = { push: method === "pushState", delegated: false };
+      try {
+        return browser[method](data, unused, url);
+      } finally {
+        forwarding = undefined;
+      }
+    };
   // TanStack reads only the envelope. In particular it must not interpret the app's __tempLocation,
   // keys or index. The real History object still exposes the app's original structured-cloned value.
   const privateHistory = {
     get state() { return rawState(); },
     get length() { return browser.length; },
-    pushState: originals.push.bind(browser),
-    replaceState: originals.replace.bind(browser),
+    pushState: write("pushState", originals.push),
+    replaceState: write("replaceState", originals.replace),
     back: browser.back.bind(browser),
     forward: browser.forward.bind(browser),
     go: browser.go.bind(browser),
@@ -63,10 +116,11 @@ function install(win: BrowserWindow) {
   } });
   let router: AnyRouter | undefined;
   let disconnect: (() => void) | undefined;
-  let nativeCall = false;
   let currentIsShallow = false;
   let skipped: HistoryLocation | undefined;
   let restored: HistoryLocation | undefined;
+  // Same-tree traversals skip Router's render (and its scroll restoration).
+  const positions = new Map<string, [number, number]>();
   const shallow = (state: State | null) => state?.[marker]?.document === token ? state[marker] : undefined;
   const hrefWithoutHash = (href: string) => href.split("#", 1)[0];
   const anchoredAt = (location: HistoryLocation, href: string): HistoryLocation => {
@@ -97,7 +151,23 @@ function install(win: BrowserWindow) {
     // Native updates (and traversal between entries using the same tree) publish just the URL.
     if (nativeCall || (traversal && (entry || fromShallow) && (entry?.anchor ?? location.href) === rendered) || hashOnly) {
       skipped = location;
+      const from = router.latestLocation.state.__TSR_key;
+      const to = location.state.__TSR_key;
+      if (from && from !== to && (nativeCall || traversal)) {
+        positions.set(from, [win.scrollX, win.scrollY]);
+        if (positions.size > 100) positions.delete(positions.keys().next().value ?? "");
+      }
       publishUrl();
+      // Router snapshots the page being left under resolvedLocation's key.
+      // Keep the rendered URL as the anchor, but use the visible entry's key.
+      const resolved = router.state.resolvedLocation;
+      if (resolved && to && resolved.state.__TSR_key !== to && (nativeCall || traversal)) {
+        router.stores.resolvedLocation.set({
+          ...resolved, state: { ...resolved.state, key: to, __TSR_key: to },
+        });
+      }
+      const position = traversal && to && positions.get(to);
+      if (position) win.scrollTo(...position);
       // A real navigate() changing only this hash still needs its commit promise settled.
       if (hashOnly && !traversal) {
         router._commitPromise?.resolve();
@@ -110,25 +180,39 @@ function install(win: BrowserWindow) {
     }
   });
 
-  // Router writes go straight through privateHistory, not through these public callbacks.
   const wrap = (push: boolean, original: History["pushState"]): History["pushState"] => (data: unknown, unused: string, url?: string | URL | null) => {
-    if (!router) return original(data, unused, url);
-    underlying.flush();
+    if (forwarding && forwarding.push === push && !forwarding.delegated) {
+      forwarding.delegated = true;
+      return (push ? originals.push : originals.replace).call(browser, data, unused, url);
+    }
+    if (!router) return (push ? originals.push : originals.replace).call(browser, data, unused, url);
+    // An observer may make a separate shallow state write after forwarding.
+    // The outer flush is still on the stack; its destination owns this entry.
+    if (!forwarding) underlying.flush();
     const here = underlying.location;
-    const anchor = shallow(rawState())?.anchor ?? router.state.resolvedLocation?.publicHref ?? here.href;
-    const key = keyOf();
+    const anchor = forwarding ? here.href : shallow(rawState())?.anchor ?? router.state.resolvedLocation?.publicHref ?? here.href;
+    const navigationId = keyOf();
+    const key = push ? navigationId : here.state.__TSR_key ?? navigationId;
     const state: State = {
       [appState]: data,
       __TSR_index: here.state.__TSR_index + (push ? 1 : 0),
       __TSR_key: key,
       key,
-      [marker]: { document: token, anchor },
+      [marker]: { document: token, anchor, navigationId },
     };
+    // A separate shallow write inside an observer still has to publish its
+    // URL. TanStack suppresses notifications for its own flush, not this write.
+    const ignore = underlying._ignoreSubscribers;
+    if (forwarding) underlying._ignoreSubscribers = false;
     nativeCall = true;
     try {
       return original(state, unused, url);
     } finally {
       nativeCall = false;
+      if (forwarding) {
+        if (ignore === undefined) delete underlying._ignoreSubscribers;
+        else underlying._ignoreSubscribers = ignore;
+      }
     }
   };
   const restoreBrowser = () => {

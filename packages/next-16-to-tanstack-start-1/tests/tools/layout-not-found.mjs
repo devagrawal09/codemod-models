@@ -154,7 +154,7 @@ export default function Page() { ${ran("page:rp")} return <p data-fixture="page"
 export async function GET(request) { console.error("SYNC:" + new URL(request.url).searchParams.get("n")); return new Response("ok"); }`;
   const links = [...rows, ...metaRows, ...guardRows, ...unmatchedRows, ...paramRows, ...otherRows];
   files["app/page.tsx"] = `import Link from "next/link";
-export default function Home() { return <nav>${links.map(path => `<Link prefetch={false} href="${path}">${path}</Link>`).join("")}</nav> }`;
+export default function Home() { return <nav style={{paddingBlock: 1000}}><input aria-label="Draft" />${links.map(path => `<Link prefetch={false} href="${path}">${path}</Link>`).join("")}</nav> }`;
   return { files, rows, metaRows, guardRows, unmatchedRows, paramRows, otherRows };
 }
 
@@ -269,6 +269,10 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
   const { chromium } = await import(pathToFileURL(resolve(dir, "node_modules/playwright/index.mjs")).href);
   const browser = await chromium.launch();
   const out = {};
+  // Only addresses without a page need a document: like Next, let the server resolve
+  // files, redirects and rewrites before showing the root 404. A page can itself call notFound().
+  const { guardRows, unmatchedRows } = layoutNotFoundFixture();
+  const documents = new Set(["/vault", ...guardRows, ...unmatchedRows, "/rq", "/rp"]);
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.route("**/*", route => {
@@ -294,6 +298,11 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
     for (const [path, row] of Object.entries(expected)) {
       await page.goto(origin);
       await hydrated(page, side);
+      const document404 = documents.has(path);
+      if (document404) {
+        await page.getByLabel("Draft").fill(path);
+        await page.evaluate(() => window.scrollTo(0, 850));
+      }
       await page.evaluate(() => { window.__fixtureNavigation = true; });
       const statuses = new Set();
       const record = response => {
@@ -310,9 +319,21 @@ export async function layoutNotFoundBrowser(dir, origin, expected, side) {
         page.off("response", record);
       }
       const sameDocument = await page.evaluate(() => window.__fixtureNavigation === true);
-      if (side !== "next") assert.equal(sameDocument, true, `${side} ${path}: full navigation instead of client navigation`);
+      if (!document404 && side !== "next") assert.equal(sameDocument, true, `${side} ${path}: full navigation instead of client navigation`);
       console.log(`${side} navigation ${path}: ${sameDocument ? "client" : "document"} (${[...statuses].join(", ") || "cached"})`);
       out[path] = await snapshot();
+      if (document404) {
+        const label = `${side} ${path}`;
+        assert.equal(sameDocument, false, label);
+        assert.ok(statuses.has("document:404"), label);
+        assert.deepEqual(out[path].markers, ["root", "missing:root"], label);
+        assert.equal(out[path].data, "no-shell-data", label);
+        await page.goBack();
+        await page.waitForURL(origin + "/");
+        await hydrated(page, side);
+        assert.equal(await page.getByLabel("Draft").inputValue(), path, label);
+        assert.equal(await page.evaluate(() => window.scrollY), 850, label);
+      }
     }
     if (side === "start") for (const path of ["/grouped", "/dynamic/missing"].filter(path => path in expected)) {
       const response = await page.goto(origin + path);

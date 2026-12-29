@@ -1,7 +1,10 @@
 // Next.js's next/navigation API on TanStack Router. Written by the Next.js to TanStack Start
 // codemod: same names and behavior, so call sites keep working unchanged.
 import { useMemo, type ReactNode } from "react";
+// Server Components also import redirects from this module. Read client-only hooks from the namespace.
+import * as React from "react";
 import {
+  type AnyRouter,
   isRedirect,
   notFound as routerNotFound,
   redirect as routerRedirect,
@@ -12,9 +15,9 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { requireClientComponent } from "./client-hook";
-import { nextParams, type ParamSpec } from "./route-params";
+import { nextParams, selectedSegments, type ParamSpec, type SegmentSpec } from "./route-params";
 import { refreshVisiblePage } from "../shallow-history";
-import { interceptedHref, interceptedNavigation, useSlotParams } from "../slots";
+import { interceptedHref, interceptedNavigation, useSlotParams, useSlotSegments } from "../slots";
 
 export enum RedirectType {
   push = "push",
@@ -79,11 +82,31 @@ export function useRouter(): AppRouterInstance {
  * The path as the URL spells it (`/one/%C3%A9`, `/one/..%2F..`), without the basePath, as Next.js reports it. The
  * router's own `pathname` is decoded (`/one/é`), so this reads the public href.
  */
-export function usePathname(): string {
+export function usePathname(): string;
+export function usePathname(): string | null {
   requireClientComponent("usePathname");
-  const basepath = useTanStackRouter().basepath;
-  // While a slot shows an intercepting route, the URL is that route's, and the router's location the page under it.
-  return useLocation({ select: (location) => shownPart(location, 0) ?? publicPathname(location.publicHref, basepath) ?? location.pathname });
+  const router = useTanStackRouter({ warn: false });
+  // useLocation requires a provider. Read the same store with an unconditional hook; the
+  // client store is subscribable, while Router's SSR store only has a snapshot.
+  const store: (AnyRouter["stores"]["location"] & {
+    subscribe?(listener: () => void): { unsubscribe(): void };
+  }) | undefined = router?.stores.location;
+  const subscribe = React.useCallback((listener: () => void) => {
+    const subscription = store?.subscribe?.(listener);
+    return () => subscription?.unsubscribe();
+  }, [store]);
+  const snapshot = React.useCallback(() => {
+    // Like Next's App Router type, the public signature is string; outside the provider
+    // the runtime value is null, not the address bar of a standalone component render.
+    if (!router) return null;
+    const location = router.stores.location.get();
+    // The server matches the destination; the browser window still has the public address.
+    const context = router.options?.context as { nextToStartContext?: () => { nextToStartPublicPath?: string } | undefined } | undefined;
+    const mountedPath = typeof window === "undefined" ? context?.nextToStartContext?.()?.nextToStartPublicPath : undefined;
+    // An intercepting slot shows its URL while the router stays on the page under it.
+    return shownPart(location, 0) ?? publicPathname(mountedPath ?? location.publicHref, router.basepath) ?? location.pathname;
+  }, [router]);
+  return React.useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
 /** The pathname (0) or search (1) of the URL an intercepting route shows over `location` (src/start/slots.tsx). */
@@ -96,7 +119,8 @@ function publicPathname(href: string | undefined, basepath: string | undefined):
   if (typeof href !== "string" || !href.startsWith("/")) return null;
   const end = href.search(/[?#]/);
   const path = end < 0 ? href : href.slice(0, end);
-  const base = basepath && basepath !== "/" ? basepath.replace(/\/+$/, "") : "";
+  const mount = basepath?.replace(/^\/+|\/+$/g, "");
+  const base = mount ? `/${mount}` : "";
   if (!base) return path;
   if (path === base) return "/";
   return path.startsWith(`${base}/`) ? path.slice(base.length) : null;
@@ -149,22 +173,48 @@ export function useParams<T extends Record<string, string | string[]> = Record<s
   return useMemo(() => ({ ...(spec ? nextParams(params, path, spec, "page") : params), ...slots }), [params, path, spec, slots]) as unknown as T;
 }
 
-/**
- * The path segments below the layout that renders the calling component: the nearest route match
- * stands for that layout. Route groups aren't segments here, as they are in Next.js.
- */
-export function useSelectedLayoutSegments(parallelRoutesKey?: string): string[];
-export function useSelectedLayoutSegments(): string[] {
-  requireClientComponent("useSelectedLayoutSegments");
-  const base = useMatch({ strict: false, select: (match) => match.pathname });
-  const pathname = usePathname();
-  return useMemo(() => {
-    const rest = pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+/** The nearest match owns the layout. Its id includes one folder per source segment,
+ * even for pathless layouts. Read the actual names from the page, not from the URL:
+ * a group with a layout is spelled `_name` by the generated route tree. */
+function useLayoutSelection(parallelRoutesKey: string) {
+  const owner = useMatch({ strict: false });
+  const leaf = useRouterState({ select: (state) => state.matches.at(-1) });
+  const slot = useSlotSegments(owner.routeId, parallelRoutesKey, owner.loaderData);
+  const router = useTanStackRouter();
+  const context = router.options?.context as { nextToStartPublicMount?: string } | undefined;
+  const location = useLocation();
+  const path = useRouterState({ select: (state) => Object.hasOwn(state.location.state ?? {}, "__nextToStartShallow")
+    ? state.resolvedLocation?.pathname ?? state.location.pathname : state.location.pathname });
+  const segments = useMemo(() => {
+    if (parallelRoutesKey !== "children" && slot) return slot;
+    if (parallelRoutesKey === "children" && leaf) {
+      const data = leaf.staticData as { nextToStartPage?: true | "splat"; nextToStartSegments?: SegmentSpec; nextToStartParams?: ParamSpec };
+      const params = leaf.params as Record<string, unknown>;
+      if (!data.nextToStartPage || (data.nextToStartPage === "splat" && !params["_splat"])) return ["_not-found"];
+      if (data.nextToStartSegments) {
+        if (owner.routeId === leaf.routeId) return [];
+        const id: string = owner.routeId;
+        const depth = id === "__root__" ? 0 : id.split("/").filter(Boolean).length;
+        const values = nextParams(params, path, data.nextToStartParams ?? [], "page");
+        return selectedSegments(data.nextToStartSegments.slice(depth), values);
+      }
+    }
+    // An intercepted slot or a synthetic fixed-param page: preserve the old answer.
+    const pathname = shownPart(location, 0) ?? publicPathname(context?.nextToStartPublicMount
+      ? location.href : location.publicHref, router.basepath) ?? location.pathname;
+    const rest = pathname.startsWith(owner.pathname) ? pathname.slice(owner.pathname.length) : pathname;
     return rest.split("/").filter(Boolean).map((segment) => decodeURIComponent(segment));
-  }, [base, pathname]);
+  }, [parallelRoutesKey, slot, leaf, owner.routeId, owner.pathname, path, location, context, router.basepath]);
+  return { segments, selected: parallelRoutesKey !== "children" && slot ? segments.at(-1) : segments[0] };
 }
 
-export function useSelectedLayoutSegment(parallelRoutesKey?: string): string | null {
+export function useSelectedLayoutSegments(parallelRoutesKey = "children"): string[] {
+  requireClientComponent("useSelectedLayoutSegments");
+  return useLayoutSelection(parallelRoutesKey).segments;
+}
+
+export function useSelectedLayoutSegment(parallelRoutesKey = "children"): string | null {
   requireClientComponent("useSelectedLayoutSegment");
-  return useSelectedLayoutSegments(parallelRoutesKey)[0] ?? null;
+  const { selected } = useLayoutSelection(parallelRoutesKey);
+  return selected === "__DEFAULT__" ? null : selected ?? null;
 }

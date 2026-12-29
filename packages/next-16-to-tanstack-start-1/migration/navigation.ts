@@ -944,8 +944,12 @@ export function nativeNavigation(
       if (site.prop) edits.push(narrowed(site));
       report.navigate[proven(site) ? "typed" : "href"]++;
     }
-    for (const call of found.refreshes)
-      edits.push(replace(call, `${floating(call)}${refreshName}(${local})`));
+    for (const call of found.refreshes) {
+      // Next's refresh returns void even as part of a larger expression.
+      // Keep the helper awaitable for internal callers, not at migrated sites.
+      const refresh = `${refreshName}(${local})`;
+      edits.push(replace(call, floating(call) ? `void ${refresh}` : `(void ${refresh})`));
+    }
     for (const call of found.backs) edits.push(replace(call, `${local}.history.back()`));
     report.useRouter.native++;
   }
