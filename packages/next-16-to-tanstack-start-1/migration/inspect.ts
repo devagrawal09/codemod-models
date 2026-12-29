@@ -442,7 +442,7 @@ function conventionFileToMove(
   const eligible = candidates.filter(path => matchesConvention(app, path, names, DEFAULT_CONVENTION_EXTENSIONS));
   if (!candidates.length) return { file: null, flag: null };
   if (candidates.length !== 1 || eligible.length !== 1)
-    throw new Error(otherEndingStop(candidates, what, uncertain.why, failOpen));
+    throw new UnprovedConventionOwnership(candidates, what, uncertain, failOpen);
 
   const file = eligible[0]!;
   return {
@@ -455,8 +455,19 @@ function conventionFileToMove(
   };
 }
 
-function otherEndingStop(candidates: readonly string[], what: string, why: string, failOpen: string): string {
-  return `${candidates.join(", ")}: cannot determine the app's ${what}: ${why}. With uncertain pageExtensions the migration can only move a sole default-extension candidate beside the active router. Nothing was written: ${failOpen}. Make next.config's pageExtensions statically readable without an opaque wrapper, or leave just the intended file with a default ending (.ts, .tsx, .js, .jsx), and run the migration again`;
+export const UNPROVED_CONVENTION_OWNERSHIP =
+  "With uncertain pageExtensions the migration can only move a sole default-extension candidate beside the active router.";
+
+/** The read-only report consumes locations here, not paths parsed from a CLI exception. */
+export class UnprovedConventionOwnership extends Error {
+  readonly candidates: readonly string[];
+  readonly config: Flag;
+
+  constructor(candidates: readonly string[], what: string, config: Flag, failOpen: string) {
+    super(`${candidates.join(", ")}: cannot determine the app's ${what}: ${config.why}. ${UNPROVED_CONVENTION_OWNERSHIP} Nothing was written: ${failOpen}. Make next.config's pageExtensions statically readable without an opaque wrapper, or leave just the intended file with a default ending (.ts, .tsx, .js, .jsx), and run the migration again`);
+    this.candidates = candidates;
+    this.config = config;
+  }
 }
 
 export type ConventionApp = Pick<NextApp, "dir" | "configFile" | "inheritedConfigFile">;
@@ -499,7 +510,7 @@ export function expectedConventions(app: ConventionApp, physical: string | undef
         names.some(name => path.split("/").at(-1)!.startsWith(`${name}.`))).map(path => inApp(app, path));
     const runs = candidates.filter(path => matchesConvention(app, path, names, uncertain ? DEFAULT_CONVENTION_EXTENSIONS : pageExtensions));
     if (uncertain && candidates.length && (runs.length !== 1 || candidates.length !== 1))
-      throw new Error(otherEndingStop(candidates, what, uncertain.why, "the migration cannot choose which file to run"));
+      throw new UnprovedConventionOwnership(candidates, what, uncertain, "the migration cannot choose which file to run");
     if (runs.length > 1) {
       const ordered = names.flatMap(name => runs.filter(path => path.split("/").at(-1)!.startsWith(`${name}.`)));
       const why = names === REQUEST_BOUNDARIES ? "Next.js only allows one request boundary" : "multiple instrumentation files; cannot select one";

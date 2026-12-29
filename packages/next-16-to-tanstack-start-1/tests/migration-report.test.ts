@@ -25,6 +25,28 @@ test("one refusal reports independent output, request protection, static deploym
   assert.ok(!Object.hasOwn(report, "routes"));
 });
 
+test("an unproved convention extension reports the config and every competing candidate", async () => {
+  const files = fixtureApp({
+    "next.config.ts": `import wrap from "./adapter";
+export default wrap({});`,
+    "adapter.ts": `export default function wrap(config) {
+  return { ...config, pageExtensions: ["check.ts", "tsx"] };
+}`,
+    "middleware.ts": `export function middleware() { return new Response("ordinary"); }`,
+    "middleware.check.ts": `export function middleware() { return new Response("alternate"); }`,
+  });
+  const run = await runFixture(files);
+  assert.equal(run.status, "failed", String(run.error));
+  assert.deepEqual(run.changes, {});
+  const report = (run.output as Output).report;
+  assert.equal(report.status, "refused");
+  const issue = report.issues.find(entry => entry.id === "convention-extension-ownership");
+  assert.deepEqual(issue?.locations.map(location => location.file).sort(), [
+    "middleware.check.ts", "middleware.ts", "next.config.ts",
+  ]);
+  assert.ok(!report.issues.some(entry => entry.id === "migration-stopped"));
+});
+
 test("report-only on a supported source writes only the explicit JSON sidecar", async () => {
   const run = await runFixture(fixtureApp(), { params: { reportOnly: true, report: "compatibility.json" } });
   assert.equal(run.status, "succeeded", String(run.error));

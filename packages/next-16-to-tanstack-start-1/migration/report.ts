@@ -7,7 +7,10 @@ import {
   buildReport, renderReport, reportDestination, workflowOption,
 } from "@codemod-models/migration-report";
 import type { Check, Issue, Location, MigrationReport, WorkflowChange } from "@codemod-models/migration-report";
-import { checkConventionSources, inventoryNextApp, startFilesTaken, workspaceChildWhy } from "./inspect.ts";
+import {
+  checkConventionSources, inventoryNextApp, startFilesTaken, UNPROVED_CONVENTION_OWNERSHIP,
+  UnprovedConventionOwnership, workspaceChildWhy,
+} from "./inspect.ts";
 import { multipleDocuments } from "./multiple-documents.ts";
 import { planFileRoutes, planRootParams } from "./route-plan.ts";
 import { pathExists } from "./model-helpers.ts";
@@ -50,6 +53,11 @@ const details = {
     appChange: "Keep one real proxy or middleware and one instrumentation entry, as ordinary readable files under the selected workspace. Statically readable Next convention paths already migrate.",
     bucket: "app-specific", severity: "blocks-migration",
     verify: "Check the request boundary and startup hooks on the stock build before changing frameworks.",
+  },
+  "convention-extension-ownership": {
+    bucket: "not-yet-supported", severity: "blocks-migration",
+    appChange: "Make the effective pageExtensions provable without changing the request boundary or startup hooks. The listed files are candidates, not evidence that Next runs all of them.",
+    verify: "Observe which files run on the stock build, and verify the same allowed and denied requests and startup behavior after migration.",
   },
   botid: {
     appChange: "A source-authored Next proxy can replace the config adapter only if it enforces an independently verified equivalent protection. The supported source shape is one authored proxy. Unverified protection remains a blocker.",
@@ -320,6 +328,7 @@ const observed: Record<Kind, string> = {
   "output-conflict": "An existing file conflicts with a generated Start output path.",
   "workspace-root": "The selected target did not prove its owning workspace boundary.",
   "request-conventions": "An active config, request boundary or instrument entry could not be proved.",
+  "convention-extension-ownership": "The effective pageExtensions could not be proved; the migration cannot identify the active request boundary or instrumentation file from the candidates.",
   botid: "The Next BotID adapter was detected; equivalent request enforcement was not proved.",
   "sentry-request-integration": "The Sentry wrapper has unproved request or build effects.",
   "static-export": "The source config can select static export; an equivalent artifact was not proved.",
@@ -409,6 +418,7 @@ function reportKind(text: string, file = ""): Kind {
   if (/(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.Dockerfile)$/.test(file)) return "docker-deployment-input";
   if (/^(?:[^\n]+ launches this script; it still starts Next's standalone server|copies [^\n]+, which the migration removed; update the Docker build context inputs)/.test(text)) return "docker-deployment-input";
   if (/The report path must be/.test(text)) return "report-path";
+  if (text.includes(UNPROVED_CONVENTION_OWNERSHIP)) return "convention-extension-ownership";
   if (/botid/i.test(text)) return "botid";
   if (/withSentryConfig|Sentry/i.test(text)) return "sentry-request-integration";
   if (/static.export|output may be/.test(text)) return "static-export";
@@ -562,9 +572,12 @@ export function inspectNextReport(wanted: string | undefined, failure?: string):
       const value = run();
       checks.push({ id, status: "passed" });
       return value;
-    } catch {
+    } catch (error) {
       checks.push({ id, status: "failed", reason: "The check did not establish the required proof." });
-      add(kind, places);
+      if (error instanceof UnprovedConventionOwnership) {
+        const { file, line } = error.config;
+        add("convention-extension-ownership", [{ file, line }, ...error.candidates.map(file => ({ file }))]);
+      } else add(kind, places);
     }
   };
   const app = checked("app-selection", () => next().getAppRouterApp(wanted ?? undefined), "select-app");

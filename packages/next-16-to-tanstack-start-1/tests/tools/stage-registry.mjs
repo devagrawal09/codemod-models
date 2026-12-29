@@ -40,13 +40,30 @@ cpSync(join(pkg, "registry/README.md"), join(out, "README.md"));
 writeFileSync(join(out, "package.json"), `${JSON.stringify({ name, version, private: true, type: "module" }, null, 2)}\n`);
 // For the bundler only: publish never uploads node_modules. Copies, not links: the bundle's
 // region comments name each module by its real path from here, which must not leave this directory.
-const seen = new Set();
+// A flat staging tree must not silently replace one model’s dependency with another’s.
+// Walk the declaring package's ancestors, not the workflow's, including non-hoisted installs.
+function installedAt(dir, name) {
+  if (!/^(?:@[\w.-]+\/)?[\w-][\w.-]*$/.test(name)) throw new Error(`Invalid dependency name: ${name}`);
+  for (let parent = dir; ; parent = dirname(parent)) {
+    const path = join(parent, "node_modules", name);
+    if (existsSync(path)) return realpathSync(path);
+    if (dirname(parent) === parent) throw new Error(`Missing dependency ${name} from ${dir}`);
+  }
+}
+const seen = new Map();
 (function copyModels(manifestDir) {
   const { dependencies = {} } = JSON.parse(readFileSync(join(manifestDir, "package.json"), "utf8"));
   for (const dep of Object.keys(dependencies)) {
-    if (!dep.startsWith("@codemod-models/") || seen.has(dep)) continue;
-    seen.add(dep);
-    const from = realpathSync(join(repo, "node_modules", dep));
+    if (manifestDir === pkg && !dep.startsWith("@codemod-models/")) continue;
+    const from = installedAt(manifestDir, dep);
+    if (seen.has(dep)) {
+      if (seen.get(dep) !== from) {
+        const describe = dir => `${dir} (${JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).version})`;
+        throw new Error(`Conflicting installations of ${dep}: ${describe(seen.get(dep))} and ${describe(from)}`);
+      }
+      continue;
+    }
+    seen.set(dep, from);
     cpSync(from, join(out, "node_modules", dep), {
       recursive: true,
       filter: (path) => !/(^|\/)(node_modules|tests|docs|\.[^/]+)$/.test(relative(from, path)),

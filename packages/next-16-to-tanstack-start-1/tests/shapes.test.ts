@@ -223,8 +223,9 @@ test("app/%5Fsecret (Next.js serves /_secret) is skipped and flagged, and a link
   assert.ok(flagged.some((f) => f.file === "app/%5Fsecret/page.tsx" && /"_secret"/.test(f.why)));
 });
 
-// Next.js refuses simultaneous proxy.ts and middleware.ts; the migration stops before writing rather
-// than silently emitting an app with neither gate.
+// A migration must never build an app that silently lacks the proxy Next.js runs.
+// With both proxy.ts and middleware.ts Next.js refuses to build; the migration used to flag it and wire neither, so
+// the migrated app built and served every route ungated. Now it stops before anything is written.
 test("both proxy.ts and middleware.ts (Next.js refuses to build) stop the migration before anything is written, naming both", async () => {
   const files = {
     "proxy.ts": `import { NextResponse } from "next/server";\nexport function proxy() {\n  return NextResponse.next();\n}\n`,
@@ -330,7 +331,8 @@ test("a Next config outside the migration target stops before install", async ()
   }
 });
 
-// A monorepo robots.ts under src/app can read env through the ~ alias beside route-handler folders.
+// This regression fixture (a monorepo, src/app, robots.ts reading
+// env through the ~ alias beside route handler folders) builds and serves /robots.txt with a 200 now.
 test("robots.ts in a monorepo app's src/app becomes the /robots.txt server route beside the route handler folders", async () => {
   const handler = `export function GET() {\n  return new Response("x");\n}\n`;
   const out = await migrate({
@@ -454,6 +456,7 @@ test("spread and computed next.config options are flagged with their line", asyn
   );
 });
 
+// A config using `{ ...nextConfig, ...platformConfig }` with `export default {}` behind it skipped middleware.ts, so `/` lost its locale redirect.
 test("a spread of an imported config that is empty sets nothing: middleware.ts is wired and the spread isn't flagged", async () => {
   const files = {
     "extra.config.mjs": "/** @type {import('next').NextConfig} */\nexport default {};\n",
@@ -475,7 +478,7 @@ test("a config wrapped in a plugin whose code sets pageExtensions still wires mi
     "next.config.mjs": `import createMDX from "mdx-plugin";\nconst withMDX = createMDX();\nexport default withMDX({});\n`,
     "middleware.ts": middleware,
   };
-  // Wiring the default-extension middleware conservatively keeps the request boundary in place.
+  // Running a proxy Next.js might not have run fails closed; leaving it out failed open.
   assert.match((await migrate(sets))["src/start/rsc-requests.ts"]!, /export \* as proxyModule from "\.\.\/\.\.\/middleware\.ts";/);
   assert.ok((await outputOf(sets)).flagged.some((f) => /^withMDX \(from mdx-plugin\) may set pageExtensions: middleware\.ts is moved as the request boundary anyway/.test(f.why)));
   const missing = {
@@ -498,7 +501,7 @@ test("a single middleware under unknown pageExtensions is wired and flagged, wit
   assert.doesNotMatch(flag.why, /delete the other/);
 });
 
-// For the request boundary and instrumentation alike, when pageExtensions is uncertain,
+// For the request boundary and instrumentation: with pageExtensions uncertain,
 // a file with a default extension is moved and flagged; one with only another ending (proxy.page.ts, which Next.js runs
 // only if the plugin sets that extension) stops the migration before anything is written. Readable pageExtensions
 // that include the ending wire it as before.
@@ -613,8 +616,10 @@ test("the convention check rejects a boundary made ambiguous by source config be
   };
   const run = await runWorkflow(workflow, { host: "quickjs", target, params: { finalize: false } });
   assert.equal(run.status, "failed");
-  const report = (run.output as { report: { issues: { id: string }[] } }).report;
-  assert.ok(report.issues.some(issue => issue.id === "request-conventions"));
+  const report = (run.output as { report: { issues: { id: string; locations: { file: string }[] }[] } }).report;
+  const ownership = report.issues.find(issue => issue.id === "convention-extension-ownership");
+  assert.deepEqual(ownership?.locations.map(location => location.file).sort(),
+    ["next.config.mjs", "proxy.page.ts", "proxy.ts"]);
   assert.ok(!run.steps.some(step => step.label === "Install dependencies from the lockfile, so the modules tests import resolve"));
   assert.deepEqual(run.changes, {});
 });
